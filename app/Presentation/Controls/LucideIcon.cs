@@ -24,6 +24,17 @@ public sealed class LucideIcon : FrameworkElement
     /// <summary>Traçados de cada ícone, em coordenadas de 24×24.</summary>
     private static readonly IReadOnlyDictionary<string, string> Tracados = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
+        ["Search"] = "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z M21 21l-4.3-4.3",
+        ["HardDrive"] = "M22 12H2 M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z M6 16h.01 M10 16h.01",
+        ["ChevronRight"] = "m9 18 6-6-6-6",
+        ["ArrowLeft"] = "m12 19-7-7 7-7 M19 12H5",
+        ["Power"] = "M12 2v10 M18.4 6.6a9 9 0 1 1-12.77.04",
+        ["Droplet"] = "M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7Z",
+        ["Lock"] = "M5 11h14v10H5Z M7 11V7a5 5 0 0 1 10 0v4",
+        ["Layers"] = "m12 2 10 5-10 5L2 7Z M2 17l10 5 10-5 M2 12l10 5 10-5",
+        ["Check"] = "M20 6 9 17l-5-5",
+        ["AlertTriangle"] = "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z M12 9v4 M12 17h.01",
+        ["RotateCcw"] = "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5",
         ["Home"] = "M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1Z",
         ["Gamepad2"] = "M6 11h4 M8 9v4 M15 12h.01 M18 10h.01 M17.32 5H6.68a4 4 0 0 0-3.98 3.59C2.6 9.42 2 14.46 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.41-1.41A2 2 0 0 1 9.83 16h4.34a2 2 0 0 1 1.41.59L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.54-.6-6.58-.69-7.26A4 4 0 0 0 17.32 5Z",
         ["Sliders"] = "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6",

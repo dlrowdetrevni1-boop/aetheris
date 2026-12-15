@@ -43,7 +43,7 @@ public partial class MainWindow
         var section = new Border
         {
             Background = ThemeBrush("ThemeSurface", "#FFFFFF"),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12),
             Margin = new Thickness(0, 0, 0, 12),
             Tag = "Cleanup"
@@ -52,7 +52,7 @@ public partial class MainWindow
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock
         {
-            Text = "LIMPEZA",
+            Text = "Limpeza",
             Foreground = ThemeBrush("ThemeTextStrong", "#252529"),
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
@@ -62,7 +62,7 @@ public partial class MainWindow
         {
             Text = "Remoção seletiva de arquivos descartáveis. Nada é apagado sem o clique no botão correspondente; arquivos em uso pelo Windows são ignorados com segurança.",
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 10,
+            FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(2, 0, 0, 9)
         });
@@ -75,8 +75,6 @@ public partial class MainWindow
         var footer = new Border
         {
             Background = ThemeBrush("ThemeSurfaceAlt", "#F4F5F7"),
-            BorderBrush = ThemeBrush("ThemeBorderSubtle", "#E4E4E9"),
-            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 3, 0, 0)
@@ -118,8 +116,6 @@ public partial class MainWindow
         var card = new Border
         {
             Background = ThemeBrush("ThemeSurface", "#FFFFFF"),
-            BorderBrush = ThemeBrush("ThemeBorderSubtle", "#E4E4E9"),
-            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 6),
@@ -142,7 +138,7 @@ public partial class MainWindow
         {
             Text = info.Detail,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 9,
+            FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 520
         });
@@ -152,7 +148,7 @@ public partial class MainWindow
                 ? "Desativado por segurança; os registros de auditoria são preservados."
                 : info.RequiresAdministrator ? "Requer execução como administrador." : string.Empty,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 9,
+            FontSize = 11,
             Margin = new Thickness(0, 2, 0, 0),
             TextWrapping = TextWrapping.Wrap
         };

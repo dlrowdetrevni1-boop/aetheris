@@ -49,6 +49,7 @@ public partial class MainWindow
             var metrics = snapshot.Metrics;
             CpuValue.Text = metrics.CpuUsage is double cpu ? $"{cpu:0}%" : "n/d";
             CpuProgress.Value = metrics.CpuUsage ?? 0;
+            UpdateAetherLight(metrics.CpuUsage);
             RamValue.Text = snapshot.Memory is double ram ? $"{ram:0}%" : "n/d";
             RamProgress.Value = snapshot.Memory ?? 0;
             DiskValue.Text = metrics.DiskActiveTime is double active ? $"{active:0}%" : "n/d";
@@ -56,7 +57,7 @@ public partial class MainWindow
             var storage = metrics.DiskStorageUsage is double used ? $"{used:0}%" : "n/d";
             var throughput = metrics.DiskReadWriteMBps is double io ? $"{io:0.0} MB/s" : "n/d";
             DiskStorageDetail.Text = $"Ocupação: {storage} · E/S {throughput}";
-            ProcessValue.Text = snapshot.Processes is int count ? count.ToString("N0") : "n/d";
+            ProcessValue.Text = snapshot.Processes is int count ? $"{count:N0} processos ativos" : "Processos ativos: n/d";
             UpdateHomeHardwareCards(snapshot.HardwareTelemetry);
             UpdateHomeAppliedTweaksCard();
             UpdateHomePowerCard();
@@ -70,7 +71,7 @@ public partial class MainWindow
             RamValue.Text = "n/d";
             DiskValue.Text = "n/d";
             DiskStorageDetail.Text = "Ocupação: n/d · E/S n/d";
-            ProcessValue.Text = "n/d";
+            ProcessValue.Text = "Processos ativos: n/d";
         }
         finally { Volatile.Write(ref _metricsRefreshRunning, 0); }
     }
@@ -130,5 +131,23 @@ public partial class MainWindow
             return $"{free:0.0} GB livres de {total:0.0} GB";
         }
         catch { return "indisponível"; }
+    }
+
+    // A luz ambiente da janela acompanha a carga da CPU: repouso = brilho baixo,
+    // carga total = brilho pleno. A mudança é lenta para nunca chamar atenção.
+    private void UpdateAetherLight(double? cpuUsage)
+    {
+        if (AetherLight is null) return;
+        var target = 0.45 + 0.55 * Math.Clamp((cpuUsage ?? 0) / 100.0, 0, 1);
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            AetherLight.BeginAnimation(UIElement.OpacityProperty, null);
+            AetherLight.Opacity = target;
+            return;
+        }
+        AetherLight.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(target, TimeSpan.FromMilliseconds(1400))
+        {
+            EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut }
+        });
     }
 }

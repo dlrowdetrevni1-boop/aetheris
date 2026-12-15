@@ -541,18 +541,19 @@ public partial class MainWindow : Window
         selected.Visibility = Visibility.Visible;
         if (pageName != nameof(GamesPage)) _gamesRefreshTimer.Stop();
         if (pageName == nameof(WindowsAppsPage)) _ = RefreshDebloatAsync();
-        selected.Opacity = 0;
-        var transform = selected.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        selected.RenderTransform = transform;
-        transform.Y = 10;
-        selected.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200))
+        if (SystemParameters.ClientAreaAnimation)
         {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-        });
-        transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(200))
+            var transform = selected.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            selected.RenderTransform = transform;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            selected.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        }
+        else
         {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-        });
+            selected.BeginAnimation(UIElement.OpacityProperty, null);
+            selected.Opacity = 1;
+        }
         FindVisualChild<ScrollViewer>(selected)?.ScrollToTop();
         _currentPage = pageName;
         UpdateActiveNavigation(pageName);
@@ -627,21 +628,25 @@ public partial class MainWindow : Window
 
     private void UpdateActiveNavigation(string pageName)
     {
-        var activeBrush = ResolveThemeBrush("ThemeAccent", Color.FromRgb(52, 52, 62));
-        var idleBrush = ResolveThemeBrush("ThemeTextMid", Color.FromRgb(182, 182, 192));
+        var selectedBrush = ResolveThemeBrush("ThemeSelected", Color.FromRgb(40, 42, 51));
+        var markerBrush = ResolveThemeBrush("ThemeAccent", Color.FromRgb(174, 185, 255));
+        var activeText = ResolveThemeBrush("ThemeTextStrong", Color.FromRgb(238, 239, 243));
         foreach (var nav in FindVisualChildren<Button>(SidebarPanel).Where(b => b.Tag is string tag && tag.EndsWith("Page", StringComparison.Ordinal)))
         {
             var isComponentPage = pageName is nameof(ComponentsPage) or nameof(GpuPage) or nameof(MemoryPage) or nameof(ProcessorPage) or nameof(NetworkPage) or nameof(MousePage) or nameof(KeyboardPage) or nameof(StoragePage);
             var isActive = Equals(nav.Tag, pageName) || (isComponentPage && Equals(nav.Tag, nameof(ComponentsPage)));
             if (isActive)
             {
-                nav.Background = activeBrush;
-                nav.Foreground = Brushes.White;
+                nav.Background = selectedBrush;
+                nav.BorderBrush = markerBrush;
+                nav.Foreground = activeText;
             }
             else
             {
+                // Sem valor local, o estilo volta a mandar: texto apagado e realce no hover.
                 nav.ClearValue(Control.BackgroundProperty);
-                nav.Foreground = idleBrush;
+                nav.ClearValue(Control.BorderBrushProperty);
+                nav.ClearValue(Control.ForegroundProperty);
             }
             nav.HorizontalContentAlignment = _sidebarExpanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         }
@@ -781,7 +786,7 @@ public partial class MainWindow : Window
 
         var maximized = WindowState == WindowState.Maximized;
         WindowRoot.Margin = maximized ? new Thickness(0) : new Thickness(8);
-        WindowRoot.CornerRadius = new CornerRadius(maximized ? 0 : 18);
+        WindowRoot.CornerRadius = new CornerRadius(maximized ? 0 : 12);
         WindowRoot.ClipToBounds = true;
 
         if (maximized)
@@ -798,7 +803,7 @@ public partial class MainWindow : Window
     private void ApplyRoundedContentClip()
     {
         if (WindowRoot is null || WindowRoot.ActualWidth <= 0 || WindowRoot.ActualHeight <= 0) return;
-        const double radius = 18;
+        const double radius = 12;
         WindowRoot.Clip = new RectangleGeometry(
             new Rect(0, 0, WindowRoot.ActualWidth, WindowRoot.ActualHeight), radius, radius);
     }
@@ -813,10 +818,10 @@ public partial class MainWindow : Window
 
             var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
             // A região é do HWND inteiro, não do Border interno (que tem margem 8).
-            // Raio externo = margem 8 + raio interno 18 = 26 DIP.
+            // Raio externo = margem 8 + raio interno 12 = 20 DIP.
             var width = Math.Max(1, (int)Math.Ceiling(ActualWidth * dpi));
             var height = Math.Max(1, (int)Math.Ceiling(ActualHeight * dpi));
-            var cornerDiameter = Math.Max(2, (int)Math.Ceiling(52 * dpi));
+            var cornerDiameter = Math.Max(2, (int)Math.Ceiling(40 * dpi));
             var region = CreateRoundRectRgn(0, 0, width, height, cornerDiameter, cornerDiameter);
             if (region == IntPtr.Zero)
             {

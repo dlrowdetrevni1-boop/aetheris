@@ -413,9 +413,7 @@ public partial class MainWindow
         var content = new Border
         {
             Background = ThemeBrush("ThemeSurface", "#FFFFFFFF"),
-            BorderBrush = ThemeBrush("ThemeBorderSubtle", "#C9D0DC"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(18),
             Margin = new Thickness(10, 0, 0, 0)
         };
@@ -462,7 +460,7 @@ public partial class MainWindow
             var isActive = button.Tag is string tab &&
                            tab.Equals(_freeFireTab, StringComparison.OrdinalIgnoreCase);
             button.Style = (Style)FindResource(isActive ? "PrimaryButton" : "SecondaryButton");
-            button.Foreground = isActive ? Brushes.White : ThemeBrush("ThemeTextStrong", "#252529");
+            button.ClearValue(Control.ForegroundProperty);
         }
     }
 
@@ -481,7 +479,7 @@ public partial class MainWindow
         content.Children.Clear();
         content.Children.Add(new TextBlock
         {
-            Text = $"FREE FIRE · {_freeFireTab.ToUpperInvariant()}",
+            Text = $"Free Fire · {_freeFireTab}",
             Style = (Style)FindResource("SmallLabel"),
             FontWeight = FontWeights.SemiBold,
             Foreground = ThemeBrush("ThemeTextMuted", "#777777")

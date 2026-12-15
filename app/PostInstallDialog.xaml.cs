@@ -19,8 +19,8 @@ public partial class PostInstallDialog : Window
             var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var name = new TextBlock { Text = step, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(35, 35, 35)) };
-            var status = new TextBlock { Text = "Aguardando", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(119, 119, 119)) };
+            var name = new TextBlock { Text = step, FontSize = 13, Foreground = (Brush)FindResource("ThemeTextStrong") };
+            var status = new TextBlock { Text = "Aguardando", FontSize = 12, Foreground = (Brush)FindResource("ThemeTextMuted") };
             Grid.SetColumn(status, 1);
             row.Children.Add(name);
             row.Children.Add(status);
@@ -32,7 +32,7 @@ public partial class PostInstallDialog : Window
     public void SetRunning(int index)
     {
         _statusTexts[index].Text = "Aplicando...";
-        _statusTexts[index].Foreground = new SolidColorBrush(Color.FromRgb(35, 35, 35));
+        _statusTexts[index].Foreground = (Brush)FindResource("ThemeTextStrong");
         TitleText.Text = "Aplicando alterações";
         DescriptionText.Text = "A aplicação está em execução. Você pode fechar esta janela se precisar.";
         ProgressBar.Visibility = Visibility.Visible;
@@ -43,7 +43,7 @@ public partial class PostInstallDialog : Window
     public void SetResult(int index, bool success)
     {
         _statusTexts[index].Text = success ? "Concluída" : "Não concluída";
-        _statusTexts[index].Foreground = new SolidColorBrush(success ? Color.FromRgb(43, 154, 103) : Color.FromRgb(194, 84, 84));
+        _statusTexts[index].Foreground = (Brush)FindResource(success ? "SuccessBrush" : "DangerBrush");
     }
 
     public void Complete(bool success)

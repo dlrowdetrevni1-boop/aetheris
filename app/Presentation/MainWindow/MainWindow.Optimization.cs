@@ -274,11 +274,10 @@ public partial class MainWindow
     {
         if (FindVisualParent<Border>(tag) is not Border card) return;
         card.Background = ThemeBrush("ThemeSurface", "#FFFFFF");
-        card.BorderBrush = ThemeBrush("ThemeBorderSubtle", "#E4E4E9");
-        card.BorderThickness = new Thickness(1);
-        card.CornerRadius = new CornerRadius(14);
+        card.BorderThickness = new Thickness(0);
+        card.CornerRadius = new CornerRadius(10);
         card.Padding = new Thickness(16, 13, 16, 13);
-        card.Margin = new Thickness(0, 0, 0, 9);
+        card.Margin = new Thickness(0, 0, 0, 6);
         card.SnapsToDevicePixels = true;
         card.MouseEnter += (_, _) => card.Background = ThemeBrush("ThemeRowHover", "#F1F2F5");
         card.MouseLeave += (_, _) => card.Background = ThemeBrush("ThemeSurface", "#FFFFFF");

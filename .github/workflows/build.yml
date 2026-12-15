@@ -41,3 +41,20 @@ jobs:
         run: |
           dotnet build tests/UiAutomationSmoke/UiAutomationSmoke.csproj -c Release
           dotnet build installer/Setup/Setup.csproj -c Release
+
+      # Starts the real app, opens every page from the sidebar and saves a screenshot of each.
+      # Fails if the app exits or a page cannot be reached; the images are kept for visual review.
+      - name: Open every page and capture the interface
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem app/bin/Release -Recurse -Filter Aetheris.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Aetheris.exe was not built.' }
+          ./scripts/capture-ui.ps1 -Exe $exe.FullName -OutDir ui-captures -EmitBase64
+
+      - name: Upload interface captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-captures
+          path: ui-captures
+          if-no-files-found: ignore

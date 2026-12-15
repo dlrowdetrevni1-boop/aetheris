@@ -40,8 +40,8 @@ public partial class MainWindow
         {
             GameDaemonStatusBadge.Text = status.IsRunning ? "ATIVO (EM VIGILÂNCIA)" : "DESATIVADO";
             GameDaemonStatusBadge.Foreground = status.IsRunning 
-                ? new SolidColorBrush(Color.FromRgb(16, 185, 129)) 
-                : new SolidColorBrush(Color.FromRgb(156, 163, 175));
+                ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173)) 
+                : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
         }
 
         if (GameDaemonCurrentGameText != null)
@@ -55,8 +55,8 @@ public partial class MainWindow
         {
             GameDaemonTimerBadge.Text = status.TimerResolutionLocked ? "0.500 ms (Kernel Lock Ativo)" : "15.6 ms (Padrão Windows)";
             GameDaemonTimerBadge.Foreground = status.TimerResolutionLocked
-                ? new SolidColorBrush(Color.FromRgb(6, 182, 212))
-                : new SolidColorBrush(Color.FromRgb(156, 163, 175));
+                ? ResolveThemeBrush("ThemeAccent", Color.FromRgb(174, 185, 255))
+                : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
         }
 
         if (GameDaemonToggleButton != null)

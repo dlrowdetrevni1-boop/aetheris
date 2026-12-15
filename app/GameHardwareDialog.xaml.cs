@@ -11,7 +11,7 @@ public partial class GameHardwareDialog : Window
     {
         InitializeComponent();
         _card = card;
-        DialogTitleText.Text = $"Configurações de Hardware & CPU - {card.Name}";
+        DialogTitleText.Text = $"Hardware e CPU: {card.Name}";
         DisableCpu0CheckBox.IsChecked = false;
         DisableECoresCheckBox.IsChecked = false;
         DisableSmtCheckBox.IsChecked = false;

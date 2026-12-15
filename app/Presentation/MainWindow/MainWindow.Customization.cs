@@ -127,9 +127,7 @@ public partial class MainWindow
         var row = new Border
         {
             Background = ThemeBrush("ThemeSurface", "#FFFFFF"),
-            BorderBrush = ThemeBrush("ThemeBorderSubtle", "#E4E4E9"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(16),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(20, 14, 20, 14),
             Margin = new Thickness(0, 0, 0, 8),
             SnapsToDevicePixels = true,
@@ -177,8 +175,6 @@ public partial class MainWindow
         var badge = new Border
         {
             Background = ThemeBrush("ThemeSurfaceAlt", "#F4F5F7"),
-            BorderBrush = ThemeBrush("ThemeBorderSubtle", "#E4E4E9"),
-            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(7, 1, 7, 2),
             Margin = new Thickness(8, 0, 0, 0),
@@ -187,7 +183,7 @@ public partial class MainWindow
             {
                 Text = "Proteção preservada",
                 Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-                FontSize = 10,
+                FontSize = 11,
                 FontWeight = FontWeights.Medium
             }
         };
@@ -205,7 +201,7 @@ public partial class MainWindow
             Padding = new Thickness(7, 1, 7, 2),
             Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = text, Foreground = foreground, FontSize = 10, FontWeight = FontWeights.SemiBold }
+            Child = new TextBlock { Text = text, Foreground = foreground, FontSize = 11, FontWeight = FontWeights.SemiBold }
         };
     }
 
@@ -234,7 +230,7 @@ public partial class MainWindow
         // Categoria de desempenho recebe contraste preto/branco; as demais usam cinza neutro.
         var categoryBrush = category switch
         {
-            "Desempenho" => (ThemeBrush("ThemeAccent", "#171719"), Brushes.White),
+            "Desempenho" => (ThemeBrush("ThemeAccentSoft", "#1FAEB9FF"), ThemeBrush("ThemeAccent", "#AEB9FF")),
             _ => (ThemeBrush("ThemeSurfaceAlt", "#F4F4F5"), ThemeBrush("ThemeTextMid", "#444444"))
         };
         titleLine.Children.Add(CreateMetadataBadge(
@@ -294,7 +290,7 @@ public partial class MainWindow
         {
             Text = $"{FormatPresentation(option.Key, controller: false)} · Lendo...",
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 9.5,
+            FontSize = 11,
             Margin = new Thickness(0, 3, 0, 0)
         };
         titlePanel.Children.Add(tag);
@@ -373,7 +369,7 @@ public partial class MainWindow
         {
             Text = $"{FormatPresentation(option.Key, controller: false)} · Lendo...",
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 9.5,
+            FontSize = 11,
             Margin = new Thickness(0, 3, 0, 0)
         };
         text.Children.Add(tag);
@@ -626,16 +622,15 @@ public partial class MainWindow
             {
                 // Um valor local sempre vence o Style no WPF: para a aba inativa devolvemos o controle
                 // ao Trigger IsMouseOver do estilo OptimizationCategoryPill em vez de fixar Transparent.
-                if (selected) border.Background = ThemeBrush("ThemeAccent", "#171719");
+                if (selected) border.Background = ThemeBrush("ThemeSelected", "#282A33");
                 else border.ClearValue(Border.BackgroundProperty);
 
                 if (border.Child is TextBlock label)
                 {
-                    label.Foreground = selected ? Brushes.White : ThemeBrush("ThemeTextMid", "#4D4D52");
-                    label.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+                    label.Foreground = selected ? ThemeBrush("ThemeTextStrong", "#EEEFF3") : ThemeBrush("ThemeTextMid", "#A9ACB8");
                 }
             }
-            if (item is TextBlock text) { text.Background = selected ? ThemeBrush("ThemeAccent", "#171719") : Brushes.Transparent; text.Foreground = selected ? Brushes.White : ThemeBrush("ThemeTextMid", "#4D4D52"); }
+            if (item is TextBlock text) { text.Background = selected ? ThemeBrush("ThemeSelected", "#282A33") : Brushes.Transparent; text.Foreground = selected ? ThemeBrush("ThemeTextStrong", "#EEEFF3") : ThemeBrush("ThemeTextMid", "#A9ACB8"); }
         }
     }
 }

@@ -48,8 +48,8 @@ public sealed class ToastManager
             Message = message.Trim(),
             Icon = isWarning ? "!" : "✓",
             Accent = isWarning
-                ? new SolidColorBrush(Color.FromRgb(0xF0, 0xB4, 0x29))
-                : new SolidColorBrush(Color.FromRgb(0x3F, 0xB9, 0x50))
+                ? new SolidColorBrush(Color.FromRgb(0xE8, 0xC1, 0x77))
+                : new SolidColorBrush(Color.FromRgb(0x79, 0xD9, 0xAD))
         };
 
         if (_dispatcher.CheckAccess()) Enqueue(item);

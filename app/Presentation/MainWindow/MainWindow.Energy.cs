@@ -59,18 +59,18 @@ public partial class MainWindow
 
     private Border BuildEnergySection()
     {
-        var section = new Border { Background = ThemeBrush("ThemeSurface", "#FFFFFF"), BorderBrush = ThemeBrush("ThemeBorderSubtle", "#E4E4E9"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 12), Tag = "Energy" };
+        var section = new Border { Background = ThemeBrush("ThemeSurface", "#FFFFFF"),  CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 12), Tag = "Energy" };
         var stack = new StackPanel();
         var header = new Grid(); header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = new StackPanel(); title.Children.Add(new TextBlock { Text = "GERENCIAMENTO DE ENERGIA", Foreground = ThemeBrush("ThemeTextStrong", "#252529"), FontSize = 12, FontWeight = FontWeights.SemiBold }); title.Children.Add(new TextBlock { Text = "Esquemas reais do Windows, powercfg e estado de hibernação.", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 10 }); Grid.SetColumn(title, 0); header.Children.Add(title);
+        var title = new StackPanel(); title.Children.Add(new TextBlock { Text = "Gerenciamento de energia", Foreground = ThemeBrush("ThemeTextStrong", "#252529"), FontSize = 12, FontWeight = FontWeights.SemiBold }); title.Children.Add(new TextBlock { Text = "Esquemas reais do Windows, powercfg e estado de hibernação.", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 11 }); Grid.SetColumn(title, 0); header.Children.Add(title);
         var refresh = new Button { Content = "Atualizar", Style = (Style)FindResource("SecondaryButton"), Padding = new Thickness(9, 5, 9, 5) }; refresh.Click += RefreshPowerPlans_Click; Grid.SetColumn(refresh, 1); header.Children.Add(refresh); stack.Children.Add(header);
-        stack.Children.Add(new TextBlock { Text = "SEUS ESQUEMAS", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 10, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 6) });
+        stack.Children.Add(new TextBlock { Text = "Seus esquemas", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 6) });
         _optimizationPowerPlansHost = new StackPanel(); stack.Children.Add(_optimizationPowerPlansHost);
         var hibernation = new Border { Background = ThemeBrush("ThemeSurfaceAlt", "#F4F5F7"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Margin = new Thickness(0, 10, 0, 0) };
         var hGrid = new Grid(); hGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); hGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var hText = new StackPanel(); hText.Children.Add(new TextBlock { Text = "Hibernação", Foreground = ThemeBrush("ThemeTextStrong", "#252529"), FontSize = 12 }); hText.Children.Add(new TextBlock { Text = "powercfg /h on ou /h off · estado lido do Registro", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 10 }); hGrid.Children.Add(hText);
+        var hText = new StackPanel(); hText.Children.Add(new TextBlock { Text = "Hibernação", Foreground = ThemeBrush("ThemeTextStrong", "#252529"), FontSize = 12 }); hText.Children.Add(new TextBlock { Text = "powercfg /h on ou /h off · estado lido do Registro", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 11 }); hGrid.Children.Add(hText);
         var hToggle = new ToggleButton { Style = (Style)FindResource("GameToggleSmall"), ToolTip = "Lê e altera HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\HibernateEnabled via powercfg." }; hToggle.Checked += HibernateToggle_Changed; hToggle.Unchecked += HibernateToggle_Changed; _optimizationHibernateToggle = hToggle; Grid.SetColumn(hToggle, 1); hGrid.Children.Add(hToggle); hibernation.Child = hGrid; stack.Children.Add(hibernation);
-        stack.Children.Add(new TextBlock { Text = "PRESETS OFICIAIS DO WINDOWS", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 10, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 5) });
+        stack.Children.Add(new TextBlock { Text = "Presets oficiais do Windows", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 5) });
         var presets = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var preset in new[] { ("Equilibrado", "Balanced"), ("Alto desempenho", "HighPerformance"), ("Economia", "PowerSaver") })
         {
@@ -79,7 +79,7 @@ public partial class MainWindow
         }
         stack.Children.Add(presets);
         var unsupportedEnergy = new Border { Background = ThemeBrush("ThemeSurfaceAlt", "#F4F5F7"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Margin = new Thickness(0, 9, 0, 0) };
-        var unsupportedText = new StackPanel(); unsupportedText.Children.Add(new TextBlock { Text = "NVIDIA P-States / Limitação de energia", Foreground = ThemeBrush("ThemeTextStrong", "#252529"), FontSize = 11, FontWeight = FontWeights.SemiBold }); unsupportedText.Children.Add(new TextBlock { Text = "Dependem do driver e do modelo da GPU. Sem API documentada e perfil Nvidia real, nenhuma chave é alterada.", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 10, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }); unsupportedEnergy.Child = unsupportedText; stack.Children.Add(unsupportedEnergy);
+        var unsupportedText = new StackPanel(); unsupportedText.Children.Add(new TextBlock { Text = "NVIDIA P-States / Limitação de energia", Foreground = ThemeBrush("ThemeTextStrong", "#252529"), FontSize = 11, FontWeight = FontWeights.SemiBold }); unsupportedText.Children.Add(new TextBlock { Text = "Dependem do driver e do modelo da GPU. Sem API documentada e perfil Nvidia real, nenhuma chave é alterada.", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }); unsupportedEnergy.Child = unsupportedText; stack.Children.Add(unsupportedEnergy);
         var unlock = new Button { Content = "Desbloquear opções avançadas", Style = (Style)FindResource("SecondaryButton"), Padding = new Thickness(10, 5, 10, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 7, 0, 0) }; unlock.Click += UnlockPowerOptions_Click; stack.Children.Add(unlock);
         section.Child = stack; return section;
     }
@@ -97,10 +97,10 @@ public partial class MainWindow
             if (plans.Count == 0) plansHost.Children.Add(new TextBlock { Text = "Nenhum esquema retornado pelo Windows.", Foreground = ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
             foreach (var plan in plans)
             {
-                var row = new Border { Background = ThemeBrush("ThemeSurface", "#FFFFFF"), BorderBrush = ThemeBrush("ThemeBorderSubtle", "#E4E4E9"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 6) };
+                var row = new Border { Background = ThemeBrush("ThemeSurface", "#FFFFFF"),  CornerRadius = new CornerRadius(9), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 6) };
                 var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var text = new StackPanel(); text.Children.Add(new TextBlock { Text = plan.Name, Foreground = ThemeBrush("ThemeTextStrong", "#252529"), FontSize = 12, FontWeight = FontWeights.SemiBold });
-                text.Children.Add(new TextBlock { Text = plan.IsActive ? "Esquema ativo" : plan.Guid, Foreground = plan.IsActive ? new SolidColorBrush(Color.FromRgb(43, 154, 103)) : ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 10, Margin = new Thickness(0, 2, 0, 0) });
+                text.Children.Add(new TextBlock { Text = plan.IsActive ? "Esquema ativo" : plan.Guid, Foreground = plan.IsActive ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173)) : ThemeBrush("ThemeTextMuted", "#99999E"), FontSize = 11, Margin = new Thickness(0, 2, 0, 0) });
                 grid.Children.Add(text);
                 var actions = new StackPanel { Orientation = Orientation.Horizontal };
                 var choose = new Button { Content = "Escolher", Style = (Style)FindResource("SecondaryButton"), Padding = new Thickness(8, 4, 8, 4), IsEnabled = !plan.IsActive, Tag = plan.Guid }; choose.Click += PowerPlanChoose_Click;

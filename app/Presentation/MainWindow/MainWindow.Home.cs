@@ -19,13 +19,14 @@ public partial class MainWindow
         var dataReady = totalAvailable > 0;
 
         HomeScoreValue.Text = dataReady ? "OK" : "N/D";
-        HomeScoreLabel.Text = dataReady ? "Estado sincronizado" : "Dados parciais";
+        HomeScoreLabel.Text = !dataReady ? "Lendo o estado do Windows"
+            : totalApplied == 0 ? "Nenhum ajuste aplicado ainda"
+            : totalApplied == 1 ? "1 ajuste ativo, confirmado pelo Windows"
+            : $"{totalApplied} ajustes ativos, confirmados pelo Windows";
 
-        var cpuText = string.IsNullOrWhiteSpace(CpuValue.Text) || CpuValue.Text == "--" ? "CPU n/d" : $"CPU {CpuValue.Text}";
-        var ramText = string.IsNullOrWhiteSpace(RamValue.Text) || RamValue.Text == "--" ? "RAM n/d" : $"RAM {RamValue.Text}";
         HomeScoreDetail.Text = dataReady
-            ? $"{totalApplied} ajustes confirmados pelo Windows · {cpuText} · {ramText}"
-            : "O estado dos ajustes ainda não está disponível; as métricas de hardware são exibidas separadamente.";
+            ? "Cada ajuste é conferido no próprio sistema depois de aplicado e pode ser desfeito a qualquer momento."
+            : "O estado dos ajustes ainda não está disponível. As leituras de hardware abaixo já são reais.";
 
         if (TryFindResource("ThemeAccent") is Brush accentBrush)
             HomeScoreArc.Stroke = accentBrush;

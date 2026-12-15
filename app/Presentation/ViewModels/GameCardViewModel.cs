@@ -121,8 +121,8 @@ public sealed class GameCardViewModel : INotifyPropertyChanged
     public string StatusText { get => _status; private set { if (_status == value) return; _status = value; OnPropertyChanged(); } }
     
     public string BadgeText => Running ? "EM EXECUÇÃO" : (IsInstalled ? "INSTALADO" : "NÃO INSTALADO");
-    public string BadgeBackground => Running ? "#747982" : (IsInstalled ? "#E5E7EB" : "#F4F5F7");
-    public string BadgeForeground => Running ? "#FFFFFF" : "#454951";
+    public string BadgeBackground => Running ? "#1F79D9AD" : "#1B1D24";
+    public string BadgeForeground => Running ? "#79D9AD" : "#A9ACB8";
 
     public string InstalledBadgeText => IsInstalled ? "Instalados" : "Instalar";
 

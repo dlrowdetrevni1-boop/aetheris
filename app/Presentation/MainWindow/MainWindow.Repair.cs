@@ -173,16 +173,14 @@ public partial class MainWindow
         var catalog = new Border
         {
             Background = ResolveThemeBrush("ThemeSurface", Color.FromRgb(255, 255, 255)),
-            BorderBrush = ResolveThemeBrush("ThemeBorderSubtle", Color.FromRgb(225, 225, 229)),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(16),
             Margin = new Thickness(0, 14, 0, 0)
         };
         var content = new StackPanel();
         content.Children.Add(new TextBlock
         {
-            Text = "CATÁLOGO DE CORREÇÕES",
+            Text = "Catálogo de correções",
             Style = (Style)FindResource("SmallLabel"),
             FontWeight = FontWeights.SemiBold
         });
@@ -238,7 +236,7 @@ public partial class MainWindow
                 category = entry.Category;
                 content.Children.Add(new TextBlock
                 {
-                    Text = entry.Category.ToUpperInvariant(),
+                    Text = entry.Category,
                     Style = (Style)FindResource("SmallLabel"),
                     FontWeight = FontWeights.SemiBold,
                     Foreground = ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(119, 119, 119)),
@@ -253,9 +251,7 @@ public partial class MainWindow
             var card = new Border
             {
                 Background = ResolveThemeBrush("ThemeSurface", Color.FromRgb(255, 255, 255)),
-                BorderBrush = ResolveThemeBrush("ThemeBorderSubtle", Color.FromRgb(225, 225, 229)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(14, 11, 14, 11)
             };
             var text = new StackPanel();

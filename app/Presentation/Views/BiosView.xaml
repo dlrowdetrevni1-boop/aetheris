@@ -20,13 +20,13 @@
                         <TextBlock Text="O Aetheris não finge conseguir alterar opções de BIOS pelo Windows. Aqui você encontra o mapa das opções relevantes e acesso às configurações de recuperação/UEFI."
                                    Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,6,0,14" />
                         <UniformGrid Columns="2">
-                            <Border Background="{StaticResource ThemeSurfaceAlt}" BorderBrush="{StaticResource ThemeBorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,6,0">
+                            <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="10" Padding="12" Margin="0,0,6,0">
                                 <StackPanel>
                                     <TextBlock Text="SMT / Hyper-Threading" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" />
                                     <TextBlock Text="Opção de firmware; o estado exibido pelo Windows não substitui a configuração da BIOS." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                             </Border>
-                            <Border Background="{StaticResource ThemeSurfaceAlt}" BorderBrush="{StaticResource ThemeBorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="6,0,0,0">
+                            <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="10" Padding="12" Margin="6,0,0,0">
                                 <StackPanel>
                                     <TextBlock Text="PBO / clocks / memória" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" />
                                     <TextBlock Text="Ajustes de frequência, tensão e perfil de memória devem ser feitos na interface UEFI da placa-mãe." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />

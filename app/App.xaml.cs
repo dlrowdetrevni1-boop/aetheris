@@ -21,7 +21,6 @@ public partial class App : Application
     private void OnStartup(object sender, StartupEventArgs e)
     {
         AppLogger.InitializeTraceListener();
-        Resources["ThemeOverlay"] = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF));
         AppLogger.Info("Aplicação iniciando", new { args = e.Args });
         if (e.Args.Length >= 2 && string.Equals(e.Args[0], "--dlrow-cleanup", StringComparison.Ordinal))
         {

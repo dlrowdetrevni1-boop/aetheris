@@ -85,32 +85,32 @@ public partial class MainWindow
             {
                 StorageTrimBadge.Text = status.TrimEnabled ? "TRIM ATIVADO" : "TRIM DESATIVADO";
                 StorageTrimBadge.Foreground = status.TrimEnabled
-                    ? new SolidColorBrush(Color.FromRgb(16, 185, 129))
-                    : new SolidColorBrush(Color.FromRgb(239, 68, 68));
+                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
+                    : ResolveThemeBrush("DangerBrush", Color.FromRgb(242, 130, 138));
             }
 
             if (StorageLastAccessBadge != null)
             {
                 StorageLastAccessBadge.Text = status.DisableLastAccessEnabled ? "LASTACCESS DESATIVADO (OTIMIZADO)" : "PADRÃO ATIVO";
                 StorageLastAccessBadge.Foreground = status.DisableLastAccessEnabled
-                    ? new SolidColorBrush(Color.FromRgb(16, 185, 129))
-                    : new SolidColorBrush(Color.FromRgb(156, 163, 175));
+                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
+                    : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
             }
 
             if (Storage8dot3Badge != null)
             {
                 Storage8dot3Badge.Text = status.Disable8dot3Enabled ? "NOMES 8.3 DESATIVADOS (ALTO DESEMPENHO)" : "PADRÃO ATIVO";
                 Storage8dot3Badge.Foreground = status.Disable8dot3Enabled
-                    ? new SolidColorBrush(Color.FromRgb(16, 185, 129))
-                    : new SolidColorBrush(Color.FromRgb(156, 163, 175));
+                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
+                    : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
             }
 
             if (StorageReserveBadge != null)
             {
                 StorageReserveBadge.Text = status.StorageReserveDisabled ? "RESERVA DESATIVADA (+7GB LIVRES)" : "RESERVA PADRÃO";
                 StorageReserveBadge.Foreground = status.StorageReserveDisabled
-                    ? new SolidColorBrush(Color.FromRgb(16, 185, 129))
-                    : new SolidColorBrush(Color.FromRgb(156, 163, 175));
+                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
+                    : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
             }
         }
         catch (Exception ex)
