@@ -428,7 +428,7 @@
                     <Border Grid.Row="0" Background="#0C1222" BorderBrush="Transparent" BorderThickness="0" CornerRadius="10" Padding="14,9" Margin="0,0,0,12" Visibility="Collapsed">
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Background="{StaticResource ThemeSurfaceAlt}" BorderBrush="{StaticResource ThemeSurfaceAlt}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,10,0">
+                                <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="4" Padding="6,2" Margin="0,0,10,0">
                                     <TextBlock Text="Comunidade" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource ThemeAccent}" />
                                 </Border>
                                 <TextBlock Text="Torne-se membro da equipe no dlrow Discord e receba perfis antecipados" Foreground="#FFFFFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -540,7 +540,7 @@
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Border Width="8" Height="8" CornerRadius="4" Background="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                                 <TextBlock Text="Instalados neste PC" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" Margin="0,0,8,0" />
-                                                <Border Background="{StaticResource SuccessSoftBrush}" BorderBrush="{StaticResource SuccessBrush}" BorderThickness="1" CornerRadius="6" Padding="6,2">
+                                                <Border Background="{StaticResource SuccessSoftBrush}" CornerRadius="6" Padding="6,2">
                                                     <TextBlock Text="Detectados automaticamente" FontSize="11" FontWeight="Medium" Foreground="{StaticResource SuccessBrush}" />
                                                 </Border>
                                             </StackPanel>
@@ -699,10 +699,10 @@
                                             <StackPanel Grid.Column="1" Margin="14,0,14,0" VerticalAlignment="Center">
                                                 <TextBlock x:Name="GameSettingsTitle" Text="Escolha um jogo" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" />
                                                 <StackPanel Orientation="Horizontal" Margin="0,6,0,8">
-                                                    <Border Background="{StaticResource ThemeAccentSoft}" BorderBrush="{StaticResource ThemeAccent}" BorderThickness="1" CornerRadius="6" Padding="6,2" Margin="0,0,6,0">
+                                                    <Border Background="{StaticResource ThemeAccentSoft}" CornerRadius="6" Padding="6,2" Margin="0,0,6,0">
                                                         <TextBlock x:Name="GameDetailGenreBadge" Text="Gênero" FontSize="11" FontWeight="Medium" Foreground="{StaticResource ThemeTextMuted}" />
                                                     </Border>
-                                                    <Border Background="{StaticResource WarningSoftBrush}" BorderBrush="{StaticResource WarningBrush}" BorderThickness="1" CornerRadius="6" Padding="6,2">
+                                                    <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="6" Padding="6,2">
                                                         <TextBlock Text="" FontSize="11" FontWeight="Medium" Foreground="{StaticResource ThemeTextMuted}" />
                                                     </Border>
                                                 </StackPanel>
@@ -738,7 +738,7 @@
                                                     </Grid.RowDefinitions>
                                                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
                                                         <TextBlock Text="Ajustes do jogo" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource ThemeTextStrong}" Margin="0,0,6,0" />
-                                                        <Border Background="{StaticResource WarningSoftBrush}" BorderBrush="{StaticResource ThemeAccent}" BorderThickness="1" CornerRadius="4" Padding="4,1">
+                                                        <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="4" Padding="4,1">
                                                             <TextBlock Text="👑" FontSize="11" Foreground="{StaticResource ThemeAccent}" />
                                                         </Border>
                                                     </StackPanel>
@@ -757,7 +757,7 @@
                                                     </Grid.RowDefinitions>
                                                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
                                                         <TextBlock Text="Limpeza antes de jogar" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource ThemeTextStrong}" Margin="0,0,6,0" />
-                                                        <Border Background="{StaticResource WarningSoftBrush}" BorderBrush="{StaticResource WarningBrush}" BorderThickness="1" CornerRadius="4" Padding="4,1">
+                                                        <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="4" Padding="4,1">
                                                             <TextBlock Text="" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" />
                                                         </Border>
                                                     </StackPanel>
@@ -1458,7 +1458,7 @@
                     <StackPanel Grid.Row="0" Margin="0,0,0,16">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Engenharia vs. Tweaks de TikTok" Style="{StaticResource PageTitle}" />
-                            <Border Background="#1510B981" BorderBrush="{StaticResource SuccessBrush}" BorderThickness="1" CornerRadius="6" Padding="6,2" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <Border Background="{StaticResource SuccessSoftBrush}" CornerRadius="6" Padding="6,2" Margin="12,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="Enterprise Esports v1.5.2" Foreground="{StaticResource SuccessBrush}" FontSize="11.5" FontWeight="SemiBold" />
                             </Border>
                         </StackPanel>
