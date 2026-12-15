@@ -140,29 +140,4 @@ public partial class MainWindow
         "ClearPageFile" => _memoryService.SetClearPageFileAtShutdownAsync(enabled),
         _ => Task.FromResult(MemoryActionResult.Fail($"Ajuste de memória não reconhecido: {id}."))
     };
-
-    private async void FlushMemory_Click(object sender, RoutedEventArgs e)
-    {
-        FlushMemoryButton.IsEnabled = false;
-        SetBusy(true, "Liberando memória...");
-        try
-        {
-            var resultado = await _memoryService.FlushWorkingSetsAsync();
-            MemoryStatusText.Text = string.IsNullOrWhiteSpace(resultado.Detail)
-                ? resultado.Message
-                : $"{resultado.Message}  ·  {resultado.Detail}";
-            _toastManager.Show(resultado.Message, !resultado.Success);
-            await RefreshMemoryStateAsync();
-        }
-        catch (Exception exception)
-        {
-            MemoryStatusText.Text = $"Falha ao liberar memória: {exception.Message}";
-            _toastManager.Show($"Falha ao liberar memória: {exception.Message}", true);
-        }
-        finally
-        {
-            FlushMemoryButton.IsEnabled = true;
-            SetBusy(false, "Memória atualizada");
-        }
-    }
 }

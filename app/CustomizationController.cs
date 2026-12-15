@@ -31,12 +31,6 @@ public sealed class CustomizationController
     private const string TcpNoDelayValue = "TCPNoDelay";
     private const string PriorityControlPath = @"SYSTEM\CurrentControlSet\Control\PriorityControl";
 
-    public static IReadOnlyList<CustomizationOption> SecurityOptions { get; } = new CustomizationOption[]
-    {
-        new("Defender", "Desativar proteção em tempo real", "Permite alternar a proteção em tempo real do Microsoft Defender. Requer Administrador e confirmação; desativar reduz a proteção do sistema.", true, true),
-        new("Firewall", "Desativar Firewall do Windows", "Permite alternar o Firewall nos perfis Domain, Private e Public. Requer Administrador e confirmação; desativar reduz a proteção de rede.", true, true),
-    };
-
     public static IReadOnlyList<CustomizationOption> PrivacyOptions { get; } = new CustomizationOption[]
     {
         new("WindowsTelemetry", "Desativar Telemetria do Windows", "DiagTrack e dmwappushservice; ambos precisam existir para a ação ser aplicada.", true, true),
@@ -84,8 +78,6 @@ public sealed class CustomizationController
             return option.Key switch
             {
                 "SecurityNotifications" => Status(option, RegistryService.ReadDword(Registry.CurrentUser, PushNotificationsPath, NoToastApplicationNotificationValue) == 1, true, "NoToastApplicationNotification lido de HKCU."),
-                "Defender" => ReadDefenderState(option),
-                "Firewall" => ReadFirewallState(option),
                 "WindowsTelemetry" => Status(option, ServiceDisabled(DiagTrackServiceName) && ServiceDisabled(DmwappushserviceName), ServiceExists(DiagTrackServiceName) && ServiceExists(DmwappushserviceName), "DiagTrack e dmwappushservice lidos do SCM."),
                 "LocationTracking" => Status(option, string.Equals(RegistryService.ReadString(Registry.CurrentUser, LocationConsentPath, "Value"), "Deny", StringComparison.OrdinalIgnoreCase), true, "ConsentStore\\location\\Value lido de HKCU; ausência usa Allow como padrão do Windows."),
                 "AdvertisingId" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, AdvertisingInfoPath, "Enabled", 1) == 0, true, "AdvertisingInfo\\Enabled lido de HKCU."),
@@ -118,7 +110,7 @@ public sealed class CustomizationController
 
     private static CustomizationResult ApplyCore(string key, bool enabled, int? contextMenuDelay)
     {
-        var option = SecurityOptions.Concat(PersonalizationOptions).Concat(PrivacyOptions).Concat(TweaksOptions).FirstOrDefault(item => item.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+        var option = PersonalizationOptions.Concat(PrivacyOptions).Concat(TweaksOptions).FirstOrDefault(item => item.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (option is null) return Result(key, false, false, false, "Opção desconhecida.");
         if (!option.IsSupported) return Result(key, false, false, false, option.Detail + " Nenhuma alteração foi feita.");
         if (key.Equals("WindowsTelemetry", StringComparison.OrdinalIgnoreCase) && enabled)
@@ -129,18 +121,11 @@ public sealed class CustomizationController
             if (before.Available && before.Enabled == enabled && key != "ContextMenuDelay")
                 return new CustomizationResult(true, before, $"{option.Title}: o Windows já está neste estado; nenhuma alteração redundante foi aplicada.");
 
-            if (key is ("Defender" or "Firewall" or "WindowsTelemetry" or "MmcssGaming" or "KernelMemoryPaging" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("Esta opção requer privilégios de Administrador.");
+            if (key is ("WindowsTelemetry" or "MmcssGaming" or "KernelMemoryPaging" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("Esta opção requer privilégios de Administrador.");
             switch (key)
             {
                 case "SecurityNotifications":
                     RegistryService.SetDwordOrThrow(Registry.CurrentUser, PushNotificationsPath, NoToastApplicationNotificationValue, enabled ? 1 : 0);
-                    break;
-                case "Defender":
-                    var defenderScript = $"Set-MpPreference -DisableRealtimeMonitoring:${(enabled ? "true" : "false")}";
-                    EnsureCommandSucceeded(ProcessRunner.RunPowerShell(defenderScript, elevated: false, timeoutMs: 15000));
-                    break;
-                case "Firewall":
-                    EnsureCommandSucceeded(ProcessRunner.RunCommand("netsh.exe", $"advfirewall set allprofiles state {(enabled ? "off" : "on")}", elevated: false, timeoutMs: 10000));
                     break;
                 case "WindowsTelemetry":
                 {
@@ -293,31 +278,6 @@ public sealed class CustomizationController
             if (!string.IsNullOrEmpty(keyboardSpeedBefore)) RegistryService.SetStringOrThrow(Registry.CurrentUser, KeyboardPath, KeyboardSpeedValue, keyboardSpeedBefore);
             throw;
         }
-    }
-
-    private static CustomizationStatus ReadDefenderState(CustomizationOption option)
-    {
-        var command = ProcessRunner.RunCommand("powershell.exe", "-NoProfile -NonInteractive -Command \"(Get-MpComputerStatus).RealTimeProtectionEnabled\"", elevated: false, timeoutMs: 10000);
-        if (!command.Success) return Status(option, false, false, "O estado do Microsoft Defender não pôde ser consultado: " + command.Error);
-        var value = command.Output.Trim();
-        if (value.Equals("True", StringComparison.OrdinalIgnoreCase)) return Status(option, false, true, "Proteção em tempo real está ativa.");
-        if (value.Equals("False", StringComparison.OrdinalIgnoreCase)) return Status(option, true, true, "Proteção em tempo real está desativada.");
-        return Status(option, false, false, "O Windows não retornou um estado confiável do Microsoft Defender.");
-    }
-
-    private static CustomizationStatus ReadFirewallState(CustomizationOption option)
-    {
-        var command = ProcessRunner.RunCommand("netsh.exe", "advfirewall show allprofiles state", elevated: false, timeoutMs: 10000);
-        if (!command.Success) return Status(option, false, false, "O estado do Firewall não pôde ser consultado: " + command.Error);
-        var lines = command.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-        var states = lines.Where(line => line.Contains("State", StringComparison.OrdinalIgnoreCase) || line.Contains("Estado", StringComparison.OrdinalIgnoreCase)).Select(line => line.Trim()).ToArray();
-        // netsh respeita o idioma do Windows: "Ligado/Desligado" em pt-BR,
-        // "Ativado/Desativado" em algumas traduções e "ON/OFF" em inglês.
-        var hasOff = states.Any(line => Regex.IsMatch(line, @"\b(?:OFF|DESATIVADO|DESLIGADO|DISABLED)\s*$", RegexOptions.IgnoreCase));
-        var hasOn = states.Any(line => Regex.IsMatch(line, @"\b(?:ON|ATIVADO|LIGADO|ENABLED)\s*$", RegexOptions.IgnoreCase));
-        if (hasOff && !hasOn) return Status(option, true, true, "Firewall desativado em todos os perfis.");
-        if (hasOn) return Status(option, false, true, "Firewall ativo em pelo menos um perfil.");
-        return Status(option, false, false, "O Windows não retornou um estado confiável dos perfis do Firewall.");
     }
 
     private static CustomizationStatus Status(CustomizationOption option, bool enabled, bool available, string detail) => new(option.Key, enabled, available, detail);

@@ -44,19 +44,16 @@ public partial class MainWindow
         _customizationControls.Clear();
         _customizationRows.Clear();
 
-        var security = BuildCustomizationSection("Security", "SEGURANÇA", "Ajustes de proteção com confirmação explícita e leitura do estado real do Windows.", CustomizationController.SecurityOptions);
         var personalization = BuildCustomizationSection("Personalization", "PERSONALIZAÇÃO", "Ajustes de shell e perfil do usuário, sempre lidos de HKCU antes da aplicação.", CustomizationController.PersonalizationOptions);
         var privacy = BuildCustomizationSection("Privacy", "PRIVACIDADE", "Estados reais de privacidade por Registro e serviços existentes do Windows.", CustomizationController.PrivacyOptions);
         var tweaks = BuildCustomizationSection("Tweaks", "TWEAKS", "Ajustes reversíveis de entrada, rede e prioridade com resultado explicado.", CustomizationController.TweaksOptions);
         var energy = BuildEnergySection();
         var cleanup = BuildCleanupSection();
-        _optimizationSections["Security"] = security;
         _optimizationSections["Personalization"] = personalization;
         _optimizationSections["Privacy"] = privacy;
         _optimizationSections["Tweaks"] = tweaks;
         _optimizationSections["Energy"] = energy;
         _optimizationSections["Cleanup"] = cleanup;
-        OptimizationExtendedHost.Children.Add(security);
         OptimizationExtendedHost.Children.Add(personalization);
         OptimizationExtendedHost.Children.Add(privacy);
         OptimizationExtendedHost.Children.Add(tweaks);
@@ -71,7 +68,6 @@ public partial class MainWindow
     /// </summary>
     private static readonly Dictionary<string, string> CustomizationSectionIcons = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Security"] = "M12 2 L20 5.2 V11 C20 16 16.6 19.6 12 21.2 7.4 19.6 4 16 4 11 V5.2 Z",
         ["Personalization"] = "M3 5 h9 v2 H3 Z M16 5 h5 v2 h-5 Z M14 3.5 h2 v5 h-2 Z M3 11 h4 v2 H3 Z M11 11 h10 v2 H11 Z M9 9.5 h2 v5 H9 Z M3 17 h11 v2 H3 Z M18 17 h3 v2 h-3 Z M16 15.5 h2 v5 h-2 Z",
         ["Privacy"] = "M12 5 C6.5 5 2.7 9 1.5 12 2.7 15 6.5 19 12 19 17.5 19 21.3 15 22.5 12 21.3 9 17.5 5 12 5 Z M12 15.2 A3.2 3.2 0 1 1 12 8.8 3.2 3.2 0 0 1 12 15.2 Z",
         ["Tweaks"] = "M14.7 2 A6 6 0 0 0 9.3 10.6 L2 17.9 V22 h4.1 l7.3-7.3 A6 6 0 0 0 22 9.3 l-3.2 3.2 -3.3-3.3 3.2-3.2 A6 6 0 0 0 14.7 2 Z"
@@ -219,7 +215,7 @@ public partial class MainWindow
             return "Visual";
         if (key is "WindowsTelemetry" or "LocationTracking" or "AdvertisingId" or "DiagnosticFeedback" or "CustomerExperience" or "WebSearch")
             return "Privacidade";
-        if (key is "Defender" or "Firewall" or "FastStartup")
+        if (key is "FastStartup")
             return "Segurança";
         if (key is "MouseAcceleration" or "FullscreenOptimizations" or "GameBar" or "Hags" or "Mmcss" or "NetworkThrottling" or "PowerThrottling")
             return "Desempenho";
@@ -460,7 +456,7 @@ public partial class MainWindow
         if (!IsLoaded && OptimizationExtendedHost is null) return;
         try
         {
-            var options = CustomizationController.SecurityOptions.Concat(CustomizationController.PersonalizationOptions).Concat(CustomizationController.PrivacyOptions).Concat(CustomizationController.TweaksOptions);
+            var options = CustomizationController.PersonalizationOptions.Concat(CustomizationController.PrivacyOptions).Concat(CustomizationController.TweaksOptions);
             var statuses = await _customizationController.ReadAsync(options);
             _customizationStatuses = statuses.ToDictionary(item => item.Key, StringComparer.OrdinalIgnoreCase);
             _synchronizingCustomizationUi = true;
@@ -486,12 +482,10 @@ public partial class MainWindow
     }
 
     private static bool RequiresCustomizationConfirmation(string key) => key is
-        "Defender" or "Firewall" or "WindowsTelemetry" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick" or "FastStartup";
+        "WindowsTelemetry" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick" or "FastStartup";
 
     private static string CustomizationImpact(string key) => key switch
     {
-        "Defender" => "a proteção em tempo real do Microsoft Defender será alterada; desativar reduz a proteção contra malware",
-        "Firewall" => "o Firewall será alterado nos três perfis de rede; desativar reduz a proteção contra conexões não autorizadas",
         "WindowsTelemetry" => "serviços de diagnóstico serão alterados e alguns dados de telemetria deixarão de ser enviados",
         "NagleAlgorithm" => "as interfaces TCP/IP serão alteradas e a conexão pode oscilar",
         "Win32PrioritySeparation" => "a prioridade global de processamento será alterada para todo o sistema",
@@ -576,7 +570,7 @@ public partial class MainWindow
         if (sender is not FrameworkElement element || element.Tag is not string key) return;
         SetActiveOptimizationCategory(key, animate: true);
         if (key.Equals("Energy", StringComparison.OrdinalIgnoreCase)) _ = RefreshPowerPlansAsync();
-        if (key.Equals("Security", StringComparison.OrdinalIgnoreCase) || key.Equals("Personalization", StringComparison.OrdinalIgnoreCase) || key.Equals("Privacy", StringComparison.OrdinalIgnoreCase) || key.Equals("Tweaks", StringComparison.OrdinalIgnoreCase)) _ = RefreshCustomizationStateAsync();
+        if (key.Equals("Personalization", StringComparison.OrdinalIgnoreCase) || key.Equals("Privacy", StringComparison.OrdinalIgnoreCase) || key.Equals("Tweaks", StringComparison.OrdinalIgnoreCase)) _ = RefreshCustomizationStateAsync();
         if (key.Equals("Cleanup", StringComparison.OrdinalIgnoreCase)) _ = RefreshCleanupSizesAsync();
         e.Handled = true;
         await Task.CompletedTask;
@@ -584,8 +578,7 @@ public partial class MainWindow
 
     private void SetActiveOptimizationCategory(string key, bool animate)
     {
-        var normalized = key.Equals("Security", StringComparison.OrdinalIgnoreCase) ? "Security" :
-            key.Equals("Personalization", StringComparison.OrdinalIgnoreCase) ? "Personalization" :
+        var normalized = key.Equals("Personalization", StringComparison.OrdinalIgnoreCase) ? "Personalization" :
             key.Equals("Energy", StringComparison.OrdinalIgnoreCase) ? "Energy" :
             key.Equals("Privacy", StringComparison.OrdinalIgnoreCase) ? "Privacy" :
             key.Equals("Tweaks", StringComparison.OrdinalIgnoreCase) ? "Tweaks" :
@@ -627,7 +620,7 @@ public partial class MainWindow
         foreach (var item in FindVisualChildren<FrameworkElement>(OptimizationModernPanel))
         {
             if (_optimizationSections.Values.Any(section => ReferenceEquals(section, item))) continue;
-            if (item.Tag is not string itemKey || !new[] { "Basic", "Security", "Personalization", "Privacy", "Tweaks", "Energy", "Cleanup" }.Contains(itemKey, StringComparer.OrdinalIgnoreCase)) continue;
+            if (item.Tag is not string itemKey || !new[] { "Basic", "Personalization", "Privacy", "Tweaks", "Energy", "Cleanup" }.Contains(itemKey, StringComparer.OrdinalIgnoreCase)) continue;
             var selected = itemKey.Equals(normalized, StringComparison.OrdinalIgnoreCase);
             if (item is Border border)
             {
