@@ -538,22 +538,42 @@ public partial class MainWindow
         panel.Children.Add(button);
     }
 
-    private void ApplyFreeFirePrecision()
+    private async void ApplyFreeFirePrecision()
     {
-        using var key = Registry.CurrentUser.CreateSubKey(@"Control Panel\Mouse");
-        key?.SetValue("MouseSpeed", "0", RegistryValueKind.String);
-        key?.SetValue("MouseThreshold1", "0", RegistryValueKind.String);
-        key?.SetValue("MouseThreshold2", "0", RegistryValueKind.String);
-        key?.SetValue("MouseSensitivity", "10", RegistryValueKind.String);
-        SetStatus("Precision aplicada ao perfil do usuário.");
+        if (await ApplyFreeFirePrecisionAsync())
+            SetStatus("Precision aplicada. Para desfazer, use os ajustes de mouse na página de Hardware.");
     }
 
-    private void ApplyFreeFireMouseFix()
+    /// <summary>
+    /// Aplica a precisão pelo serviço de hardware, que guarda os valores originais
+    /// do mouse e permite restaurá-los, em vez de gravar direto no Registro.
+    /// </summary>
+    private async Task<bool> ApplyFreeFirePrecisionAsync()
     {
-        ApplyFreeFirePrecision();
+        try
+        {
+            foreach (var item in new[] { HardwareOptimizationItem.MouseAcceleration, HardwareOptimizationItem.MousePointerSpeed })
+            {
+                var result = await _hardwareService.ApplyAsync(item, true);
+                if (result.Success) continue;
+                SetStatus(result.Message);
+                return false;
+            }
+            return true;
+        }
+        catch (Exception exception)
+        {
+            SetStatus("Falha ao aplicar a precisão do mouse: " + exception.Message);
+            return false;
+        }
+    }
+
+    private async void ApplyFreeFireMouseFix()
+    {
+        if (!await ApplyFreeFirePrecisionAsync()) return;
         using var key = Registry.CurrentUser.CreateSubKey(@"Software\DlrowOptimizer\FreeFire");
         key?.SetValue("MouseFix", 1, RegistryValueKind.DWord);
-        SetStatus("Mouse Fix aplicado internamente.");
+        SetStatus("Mouse Fix aplicado. Para desfazer, use os ajustes de mouse na página de Hardware.");
     }
 
     private void ApplyFreeFireNvidiaProfile()

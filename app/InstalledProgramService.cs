@@ -153,6 +153,8 @@ public sealed class InstalledProgramService
             }
 
             var root = item.UninstallRegistryHive == RegistryHive.LocalMachine ? "HKLM" : "HKCU";
+            if (!await ExportRegistryKeyAsync($@"{root}\{item.UninstallRegistrySubKey}", item.UninstallRegistryHive, item.UninstallRegistryView, cancellationToken).ConfigureAwait(false))
+                return "chave do Registro preservada porque o backup não pôde ser criado";
             var args = new List<string> { "delete", $@"{root}\{item.UninstallRegistrySubKey}", "/f" };
             if (item.UninstallRegistryHive == RegistryHive.LocalMachine)
                 args.Add(item.UninstallRegistryView == RegistryView.Registry32 ? "/reg:32" : "/reg:64");
@@ -168,6 +170,34 @@ public sealed class InstalledProgramService
         {
             Trace.WriteLine($"[dlrow] InstalledProgramService: falha ao limpar registro de {item.Name}: {exception}");
             return "chave do Registro preservada: " + exception.Message;
+        }
+    }
+
+    private static readonly string RegistryBackupDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "DlrowOptimizer",
+        "registry-backups");
+
+    /// <summary>
+    /// Exporta a chave para um arquivo .reg antes da remoção. Sem um backup
+    /// gravado em disco a chave não é apagada; o arquivo pode ser reimportado
+    /// com um duplo clique para desfazer.
+    /// </summary>
+    private static async Task<bool> ExportRegistryKeyAsync(string keyPath, RegistryHive hive, RegistryView view, CancellationToken cancellationToken)
+    {
+        try
+        {
+            Directory.CreateDirectory(RegistryBackupDirectory);
+            var file = Path.Combine(RegistryBackupDirectory, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.reg");
+            var args = new List<string> { "export", keyPath, file, "/y" };
+            if (hive == RegistryHive.LocalMachine) args.Add(view == RegistryView.Registry32 ? "/reg:32" : "/reg:64");
+            var result = await ProcessRunner.RunCommandAsync("reg.exe", args, elevated: false, timeoutMs: 15000, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return result.Success && File.Exists(file) && new FileInfo(file).Length > 0;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Trace.WriteLine($"[dlrow] InstalledProgramService: backup do Registro falhou ({keyPath}): {exception.Message}");
+            return false;
         }
     }
 
@@ -202,6 +232,11 @@ public sealed class InstalledProgramService
         foreach (var candidate in candidates.Distinct())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!await ExportRegistryKeyAsync($@"{candidate.Prefix}\Software\{candidate.Name}", candidate.Hive, candidate.View, cancellationToken).ConfigureAwait(false))
+            {
+                Trace.WriteLine($"[dlrow] InstalledProgramService: chave de aplicativo preservada ({candidate.Name}): backup não criado.");
+                continue;
+            }
             var args = new List<string> { "delete", $@"{candidate.Prefix}\Software\{candidate.Name}", "/f" };
             if (candidate.Hive == RegistryHive.LocalMachine) args.Add(candidate.View == RegistryView.Registry32 ? "/reg:32" : "/reg:64");
             var result = await ProcessRunner.RunCommandAsync("reg.exe", args, elevated: candidate.Hive == RegistryHive.LocalMachine, timeoutMs: 15000, cancellationToken: cancellationToken).ConfigureAwait(false);
