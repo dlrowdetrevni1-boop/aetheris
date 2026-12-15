@@ -64,7 +64,9 @@ try {
     if ($timer.Code -ne 0) {
         throw "QueryTimerResolution falhou: code=$($timer.Code), Win32=$($timer.Win32Error), NTSTATUS=$($timer.NtStatus)"
     }
-    if ($min -eq 0 -or $max -eq 0 -or $current -eq 0 -or $min -gt $max -or $current -lt $min -or $current -gt $max) {
+    # O Windows informa a resolucao medida, que em hardware real fica um pouco
+    # fora dos limites nominais (ex.: 4988 com minimo 5000). Tolerancia de 1%.
+    if ($min -eq 0 -or $max -eq 0 -or $current -eq 0 -or $min -gt $max -or $current -lt ($min * 0.99) -or $current -gt ($max * 1.01)) {
         throw "Consulta de timer retornou valores inválidos/inconsistentes: min=$min max=$max current=$current"
     }
     Write-Host "PASS Timer query: min=$min max=$max current=$current (unidades de 100 ns)"
