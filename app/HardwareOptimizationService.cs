@@ -34,8 +34,6 @@ public enum HardwareOptimizationItem
     HyperThreadingControl,
     /// <summary>Bloqueia os clocks de GPU no estado P0 (anti-downclocking).</summary>
     GpuClockLock,
-    /// <summary>Desativa VBS e Isolamento de Núcleo para ganho de IPC.</summary>
-    VbsBypass,
     /// <summary>Configura timers BCD de plataforma e desativa dynamic tick.</summary>
     BcdPlatformClock
 }
@@ -261,14 +259,6 @@ public sealed class HardwareOptimizationService
                     return new HardwareActionResult(gpuSuccess, gpuSuccess
                         ? (enabled ? "Solicitação de clock enviada e aceita pelo driver NVIDIA." : "Solicitação de restauração enviada e aceita pelo driver NVIDIA.")
                         : "O driver/GPU não confirmou a operação. Nenhum sucesso será declarado; verifique compatibilidade e permissões.");
-
-                case HardwareOptimizationItem.VbsBypass:
-                    bool vbsSuccess = BiosHardwareOptimizationService.SetVbsDisabled(enabled);
-                    return new HardwareActionResult(vbsSuccess, vbsSuccess
-                        ? (enabled
-                            ? "VBS/HVCI desativado e verificado; pode exigir reinicialização e reduz proteções de segurança."
-                            : "Estado anterior de VBS/HVCI restaurado e verificado.")
-                        : "O Windows não confirmou a alteração de VBS/HVCI. Verifique permissões e políticas de segurança.");
 
                 case HardwareOptimizationItem.BcdPlatformClock:
                     bool bcdSuccess = BiosHardwareOptimizationService.SetPlatformClockTweaks(enabled);

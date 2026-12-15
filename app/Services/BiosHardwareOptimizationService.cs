@@ -38,7 +38,6 @@ public sealed class BiosHardwareOptimizationService
 {
     private const string BcdCurrent = "{current}";
     private const string DeviceGuardPath = @"SYSTEM\CurrentControlSet\Control\DeviceGuard";
-    private const string HypervisorPath = @"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 
     private sealed record BcdClockBackup(string UsePlatformClock, string DynamicTick, string PlatformTick);
 
@@ -47,12 +46,6 @@ public sealed class BiosHardwareOptimizationService
         "DlrowOptimizer",
         "bcd-clock-backup.json");
 
-    private sealed record VbsBackup(string HypervisorLaunchType, int? VbsEnabled, int? HvciEnabled);
-
-    private static string VbsBackupPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "DlrowOptimizer",
-        "vbs-backup.json");
 
     /// <summary>
     /// Consulta o estado completo de hardware, BIOS, XMP, SMT e VBS.
@@ -244,107 +237,6 @@ public sealed class BiosHardwareOptimizationService
             return false;
         }
     }
-
-    /// <summary>
-    /// Altera VBS/HVCI preservando os valores anteriores e verificando os valores gravados.
-    /// A mudança reduz proteções de segurança e pode exigir reinicialização; não promete ganho de FPS.
-    /// </summary>
-    public static bool SetVbsDisabled(bool disable)
-    {
-        try
-        {
-            VbsBackup backup;
-            if (disable)
-            {
-                if (File.Exists(VbsBackupPath))
-                {
-                    backup = JsonSerializer.Deserialize<VbsBackup>(File.ReadAllText(VbsBackupPath))
-                        ?? throw new InvalidDataException("Backup de VBS/HVCI inválido.");
-                }
-                else
-                {
-                    if (!TryReadBcdValue("hypervisorlaunchtype", out var originalBcd))
-                    {
-                        AppLogger.Warn("Não foi possível ler o BCD; nenhuma alteração de VBS/HVCI foi aplicada.");
-                        return false;
-                    }
-                    backup = new VbsBackup(
-                        originalBcd,
-                        ReadRegistryDword(DeviceGuardPath, "EnableVirtualizationBasedSecurity"),
-                        ReadRegistryDword(HypervisorPath, "Enabled"));
-                    Directory.CreateDirectory(Path.GetDirectoryName(VbsBackupPath)!);
-                    File.WriteAllText(VbsBackupPath, JsonSerializer.Serialize(backup, new JsonSerializerOptions { WriteIndented = true }));
-                }
-
-                var bcdApplied = SetBcdValue("hypervisorlaunchtype", "off");
-                var registryApplied = SetRegistryDword(DeviceGuardPath, "EnableVirtualizationBasedSecurity", 0)
-                    && SetRegistryDword(HypervisorPath, "Enabled", 0);
-                if (!bcdApplied || !registryApplied)
-                {
-                    var rolledBack = RestoreVbsBackup(backup);
-                    if (rolledBack && File.Exists(VbsBackupPath)) File.Delete(VbsBackupPath);
-                    AppLogger.Warn($"Falha ao configurar VBS/HVCI; rollback {(rolledBack ? "concluído" : "não confirmado")}.");
-                    return false;
-                }
-
-                AppLogger.Warn("Configuração de VBS/HVCI desativada e verificada; a mudança pode exigir reinicialização e reduz proteções de segurança.");
-                return true;
-            }
-
-            if (File.Exists(VbsBackupPath))
-            {
-                backup = JsonSerializer.Deserialize<VbsBackup>(File.ReadAllText(VbsBackupPath))
-                    ?? throw new InvalidDataException("Backup de VBS/HVCI inválido.");
-            }
-            else
-            {
-                // Recuperação para instalações antigas sem backup: restaura os valores padrão conhecidos.
-                backup = new VbsBackup("auto", 1, 1);
-            }
-
-            if (!RestoreVbsBackup(backup))
-            {
-                AppLogger.Warn("O Windows não confirmou a restauração de VBS/HVCI; o backup foi preservado.");
-                return false;
-            }
-
-            if (File.Exists(VbsBackupPath)) File.Delete(VbsBackupPath);
-            AppLogger.Info("Configuração anterior de VBS/HVCI restaurada e verificada.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Warn($"Erro ao configurar VBS/HVCI: {ex.Message}");
-            return false;
-        }
-    }
-
-    private static int? ReadRegistryDword(string path, string valueName)
-    {
-        using var key = Registry.LocalMachine.OpenSubKey(path);
-        return key?.GetValue(valueName) is int value ? value : null;
-    }
-
-    private static bool SetRegistryDword(string path, string valueName, int? value)
-    {
-        using (var key = Registry.LocalMachine.CreateSubKey(path))
-        {
-            if (key is null) return false;
-            if (value.HasValue) key.SetValue(valueName, value.Value, RegistryValueKind.DWord);
-            else key.DeleteValue(valueName, false);
-        }
-
-        using var verifyKey = Registry.LocalMachine.OpenSubKey(path);
-        var actual = verifyKey?.GetValue(valueName);
-        return value.HasValue
-            ? actual is int actualValue && actualValue == value.Value
-            : actual is null;
-    }
-
-    private static bool RestoreVbsBackup(VbsBackup backup) =>
-        SetBcdValue("hypervisorlaunchtype", backup.HypervisorLaunchType)
-        && SetRegistryDword(DeviceGuardPath, "EnableVirtualizationBasedSecurity", backup.VbsEnabled)
-        && SetRegistryDword(HypervisorPath, "Enabled", backup.HvciEnabled);
 
     /// <summary>
     /// Ajusta opções BCD de temporização com backup do estado original e rollback em caso de falha.

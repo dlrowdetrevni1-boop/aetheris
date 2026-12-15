@@ -25,9 +25,6 @@ public sealed record MemoryActionResult(bool Success, string Message, string Det
     public static MemoryActionResult Fail(string message, string detail = "") => new(false, message, detail);
 }
 
-/// <summary>Resultado da liberação de memória, com o total efetivamente devolvido.</summary>
-public sealed record MemoryFlushResult(bool Success, double FreedMb, string Message, string Detail = "");
-
 /// <summary>
 /// Gestão de cache, paging e serviços de memória do Windows 10 e 11.
 ///
@@ -59,14 +56,6 @@ public sealed class MemoryService
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
-
-    [DllImport("psapi.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EmptyWorkingSet(IntPtr processHandle);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetProcessWorkingSetSize(IntPtr processHandle, IntPtr minimumWorkingSetSize, IntPtr maximumWorkingSetSize);
 
     // ---------------------------------------------------------------- leitura
 
@@ -137,70 +126,6 @@ public sealed class MemoryService
     }
 
     // --------------------------------------------------------- liberar memória
-
-    /// <summary>
-    /// Esvazia o working set de todos os processos acessíveis e mede quanto de RAM
-    /// física voltou a ficar disponível.
-    ///
-    /// Processos protegidos e de outra sessão negam acesso: isso é esperado e não
-    /// é tratado como erro — a contagem de negativas entra no detalhe.
-    /// </summary>
-    public Task<MemoryFlushResult> FlushWorkingSetsAsync(CancellationToken cancellationToken = default) =>
-        Task.Run(FlushWorkingSets, cancellationToken);
-
-    private static MemoryFlushResult FlushWorkingSets()
-    {
-        var (_, antesMb, _) = LerContadores();
-        var atendidos = 0;
-        var negados = 0;
-        var proprio = Environment.ProcessId;
-
-        foreach (var processo in Process.GetProcesses())
-        {
-            try
-            {
-                if (processo.Id <= 4 || processo.Id == proprio) continue;
-
-                // EmptyWorkingSet é a API dedicada; SetProcessWorkingSetSize com -1
-                // é o caminho legado e cobre versões em que a primeira falha.
-                if (EmptyWorkingSet(processo.Handle) || SetProcessWorkingSetSize(processo.Handle, new IntPtr(-1), new IntPtr(-1)))
-                {
-                    atendidos++;
-                }
-                else
-                {
-                    negados++;
-                }
-            }
-            catch
-            {
-                negados++;
-            }
-            finally
-            {
-                processo.Dispose();
-            }
-        }
-
-        // O gerenciador de memória leva alguns instantes para contabilizar as
-        // páginas devolvidas; sem a pausa a medição sai menor do que a real.
-        Thread.Sleep(700);
-        var (_, depoisMb, _) = LerContadores();
-        var liberado = Math.Max(0, depoisMb - antesMb);
-
-        if (atendidos == 0)
-        {
-            return new MemoryFlushResult(false, 0,
-                "Nenhum processo aceitou a liberação. Execute o Aetheris como Administrador.",
-                $"{negados} processo(s) negaram acesso.");
-        }
-
-        return new MemoryFlushResult(true, liberado,
-            liberado >= 1
-                ? $"{liberado:N0} MB liberados em {atendidos} processos."
-                : $"Working sets esvaziados em {atendidos} processos; o Windows já estava com a memória compactada.",
-            $"{atendidos} processo(s) atendidos · {negados} sem permissão (protegidos pelo sistema).");
-    }
 
     // ------------------------------------------------------------- alterações
 

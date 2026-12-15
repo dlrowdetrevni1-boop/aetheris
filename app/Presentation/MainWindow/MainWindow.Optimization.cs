@@ -162,7 +162,7 @@ public partial class MainWindow
             "Hibernation" => "ATIVADO · hibernação desativada",
             "MemoryCompression" => "ATIVADO · compressão de memória ajustada",
             "Hags" => "ATIVADO · agendamento de GPU solicitado",
-            "Security" or "Privacy" or "Personalization" or "Tweaks" => "ATIVADO · ajuste aplicado e confirmado",
+            "Privacy" or "Personalization" or "Tweaks" => "ATIVADO · ajuste aplicado e confirmado",
             _ => string.IsNullOrWhiteSpace(detail) ? "ATIVADO · ajuste aplicado e confirmado" : $"ATIVADO · {detail}"
         };
         return effect.Length > 96 ? effect[..96] + "…" : effect;

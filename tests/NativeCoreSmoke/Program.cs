@@ -40,8 +40,7 @@ if (service[0] is not true)
     Fail($"NativeCoreBridge.QueryService(EventLog) falhou: {service[1]}");
 Console.WriteLine($"PASS C# service P/Invoke: EventLog startType={service[2]}, state={service[3]}.");
 
-var customizationOptions = CustomizationController.SecurityOptions
-    .Concat(CustomizationController.PrivacyOptions)
+var customizationOptions = CustomizationController.PrivacyOptions
     .Concat(CustomizationController.TweaksOptions)
     .Concat(CustomizationController.PersonalizationOptions)
     .ToArray();
