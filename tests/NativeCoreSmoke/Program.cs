@@ -26,7 +26,9 @@ if (timer[0] is not true)
 var minMs = Convert.ToDouble(timer[2]);
 var maxMs = Convert.ToDouble(timer[3]);
 var currentMs = Convert.ToDouble(timer[4]);
-if (minMs <= 0 || maxMs < minMs || currentMs < minMs || currentMs > maxMs)
+// O Windows informa a resolução medida, que em hardware real fica um pouco fora
+// dos limites nominais (ex.: 0,4988 ms com mínimo 0,5 ms). Tolerância de 1%.
+if (minMs <= 0 || maxMs < minMs || currentMs < minMs * 0.99 || currentMs > maxMs * 1.01)
     Fail($"Intervalo de timer inválido: min={minMs}, max={maxMs}, current={currentMs}");
 Console.WriteLine($"PASS C# timer P/Invoke: min={minMs:F4} ms, max={maxMs:F4} ms, current={currentMs:F4} ms.");
 
