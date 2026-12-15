@@ -90,7 +90,19 @@
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
-        <!-- ============================ TEXTO ============================= -->
+        <!-- Linha de lista: separa pelo fio, não por caixa -->
+        <Style x:Key="ListRow" TargetType="Border">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{StaticResource ThemeHairline}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="2,13" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- ============================ TEXTO =============================
+             Escala: 11.5 legenda · 12.5 apoio · 13.5 corpo · 16 seção · 22 página.
+             Ênfase é peso Medium e cor, nunca negrito.
+             ============================================================== -->
         <Style x:Key="SmallLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
@@ -99,6 +111,24 @@
 
         <Style x:Key="PageTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="22" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- Frase que acompanha o título da página -->
+        <Style x:Key="PageLead" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="MaxWidth" Value="720" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+        </Style>
+
+        <!-- Título de um grupo dentro da página -->
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
             <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
             <Setter Property="TextWrapping" Value="Wrap" />
@@ -152,10 +182,14 @@
                         <Border x:Name="Field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True">
                             <Grid>
                                 <dlrow:LucideIcon Icon="Search" Width="14" Height="14" StrokeWidth="1.6" Foreground="{StaticResource ThemeTextMuted}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
+                                <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Margin="34,0,10,0" VerticalAlignment="Center" FontSize="{TemplateBinding FontSize}" Foreground="{StaticResource ThemeTextMuted}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
                                 <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
+                            </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                 <Setter TargetName="Field" Property="BorderBrush" Value="{StaticResource ThemeAccent}" />
                             </Trigger>
@@ -299,6 +333,86 @@
         <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{StaticResource ThemeTextMid}" />
+        </Style>
+
+        <!-- Aba: a ativa ganha a superfície de seleção; a cor de destaque fica para a ação principal -->
+        <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="Padding" Value="12,7" />
+        </Style>
+
+        <Style x:Key="TabButtonActive" TargetType="Button" BasedOn="{StaticResource TabButton}">
+            <Setter Property="Background" Value="{StaticResource ThemeSelected}" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+        </Style>
+
+        <!-- Botão quadrado só com ícone -->
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+
+        <!-- Botão que é o próprio cartão: sem fundo, com o conteúdo ocupando tudo -->
+        <Style x:Key="TileButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="{TemplateBinding Background}">
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <Border x:Name="Light" Background="#FFFFFFFF" Opacity="0" IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0.06" Duration="0:0:0.12" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Opacity" Value="0.8" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.38" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Voltar: seta e destino, sem caixa -->
+        <Style x:Key="BackButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <dlrow:LucideIcon Icon="ArrowLeft" Width="14" Height="14" StrokeWidth="1.6" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center">
+                                <dlrow:LucideIcon.RenderTransform><TranslateTransform x:Name="ArrowShift" X="0" /></dlrow:LucideIcon.RenderTransform>
+                            </dlrow:LucideIcon>
+                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ArrowShift" Storyboard.TargetProperty="X" To="-3" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ArrowShift" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.18" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Opacity" Value="0.7" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="SocialIconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">

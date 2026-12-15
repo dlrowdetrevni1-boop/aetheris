@@ -86,15 +86,15 @@ public partial class MainWindow
         {
             Text = title,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
-            FontWeight = FontWeights.SemiBold,
+            FontSize = 11.5,
+            FontWeight = FontWeights.Medium,
             Margin = new Thickness(4, 0, 0, 3)
         });
         stack.Children.Add(new TextBlock
         {
             Text = subtitle,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(4, 0, 0, 10)
         });
@@ -183,7 +183,7 @@ public partial class MainWindow
             {
                 Text = "Proteção preservada",
                 Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-                FontSize = 11,
+                FontSize = 11.5,
                 FontWeight = FontWeights.Medium
             }
         };
@@ -201,7 +201,7 @@ public partial class MainWindow
             Padding = new Thickness(7, 1, 7, 2),
             Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = text, Foreground = foreground, FontSize = 11, FontWeight = FontWeights.SemiBold }
+            Child = new TextBlock { Text = text, Foreground = foreground, FontSize = 11.5, FontWeight = FontWeights.Medium }
         };
     }
 
@@ -281,7 +281,7 @@ public partial class MainWindow
         {
             Text = option.Detail,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 590,
             Margin = new Thickness(0, 3, 0, 0)
@@ -290,7 +290,7 @@ public partial class MainWindow
         {
             Text = $"{FormatPresentation(option.Key, controller: false)} · Lendo...",
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             Margin = new Thickness(0, 3, 0, 0)
         };
         titlePanel.Children.Add(tag);
@@ -361,7 +361,7 @@ public partial class MainWindow
         {
             Text = option.Detail,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 3, 0, 0)
         });
@@ -369,7 +369,7 @@ public partial class MainWindow
         {
             Text = $"{FormatPresentation(option.Key, controller: false)} · Lendo...",
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             Margin = new Thickness(0, 3, 0, 0)
         };
         text.Children.Add(tag);

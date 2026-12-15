@@ -16,19 +16,19 @@
             <StackPanel>
                 <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
                     <StackPanel>
-                        <TextBlock Text="O que esta área faz" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" />
+                        <TextBlock Text="O que esta área faz" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
                         <TextBlock Text="O Aetheris não finge conseguir alterar opções de BIOS pelo Windows. Aqui você encontra o mapa das opções relevantes e acesso às configurações de recuperação/UEFI."
                                    Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,6,0,14" />
                         <UniformGrid Columns="2">
                             <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="10" Padding="12" Margin="0,0,6,0">
                                 <StackPanel>
-                                    <TextBlock Text="SMT / Hyper-Threading" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" />
+                                    <TextBlock Text="SMT / Hyper-Threading" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
                                     <TextBlock Text="Opção de firmware; o estado exibido pelo Windows não substitui a configuração da BIOS." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                             </Border>
                             <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="10" Padding="12" Margin="6,0,0,0">
                                 <StackPanel>
-                                    <TextBlock Text="PBO / clocks / memória" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" />
+                                    <TextBlock Text="PBO / clocks / memória" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
                                     <TextBlock Text="Ajustes de frequência, tensão e perfil de memória devem ser feitos na interface UEFI da placa-mãe." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                             </Border>
@@ -36,7 +36,7 @@
                     </StackPanel>
                 </Border>                <Border Style="{StaticResource Card}" Padding="16">
                     <StackPanel>
-                        <TextBlock Text="Abrir configurações de recuperação" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" />
+                        <TextBlock Text="Abrir configurações de recuperação" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
                         <TextBlock Text="Abra a tela de recuperação do Windows para acessar as opções de inicialização avançada e, quando suportado pelo equipamento, o firmware UEFI."
                                    Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,5,0,12" />
                         <Button Content="Abrir Recuperação do Windows"

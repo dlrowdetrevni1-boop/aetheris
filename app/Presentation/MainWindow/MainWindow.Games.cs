@@ -304,13 +304,13 @@ public partial class MainWindow
 
     private void UpdateSessionProfileButtons()
     {
-        var primary = (Style)FindResource("PrimaryButton");
-        var secondary = (Style)FindResource("SecondaryButton");
+        var active = (Style)FindResource("TabButtonActive");
+        var idle = (Style)FindResource("TabButton");
         if (GameProfileBalancedButton is null || GameProfilePerformanceButton is null || GameProfileCustomButton is null) return;
 
-        GameProfileBalancedButton.Style = _selectedSessionProfile == "Equilibrado" ? primary : secondary;
-        GameProfilePerformanceButton.Style = _selectedSessionProfile == "Desempenho" ? primary : secondary;
-        GameProfileCustomButton.Style = _selectedSessionProfile == "Personalizado" ? primary : secondary;
+        GameProfileBalancedButton.Style = _selectedSessionProfile == "Equilibrado" ? active : idle;
+        GameProfilePerformanceButton.Style = _selectedSessionProfile == "Desempenho" ? active : idle;
+        GameProfileCustomButton.Style = _selectedSessionProfile == "Personalizado" ? active : idle;
     }
 
     private void ApplySessionProfileToCurrentGame()
@@ -429,10 +429,10 @@ public partial class MainWindow
             {
                 Content = tab,
                 Tag = tab,
-                Style = (Style)FindResource(tab == _freeFireTab ? "PrimaryButton" : "SecondaryButton"),
+                Style = (Style)FindResource(tab == _freeFireTab ? "TabButtonActive" : "TabButton"),
                 HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(14, 9, 14, 9),
-                Margin = new Thickness(0, 0, 0, 7)
+                Padding = new Thickness(12, 9, 12, 9),
+                Margin = new Thickness(0, 0, 0, 2)
             };
             button.Click += FreeFireTab_Click;
             navigation.Children.Add(button);
@@ -459,7 +459,7 @@ public partial class MainWindow
         {
             var isActive = button.Tag is string tab &&
                            tab.Equals(_freeFireTab, StringComparison.OrdinalIgnoreCase);
-            button.Style = (Style)FindResource(isActive ? "PrimaryButton" : "SecondaryButton");
+            button.Style = (Style)FindResource(isActive ? "TabButtonActive" : "TabButton");
             button.ClearValue(Control.ForegroundProperty);
         }
     }
@@ -481,7 +481,7 @@ public partial class MainWindow
         {
             Text = $"Free Fire · {_freeFireTab}",
             Style = (Style)FindResource("SmallLabel"),
-            FontWeight = FontWeights.SemiBold,
+            FontWeight = FontWeights.Medium,
             Foreground = ThemeBrush("ThemeTextMuted", "#777777")
         });
 
@@ -531,7 +531,7 @@ public partial class MainWindow
 
     private void AddFreeFireButton(Panel panel, string label, Action action)
     {
-        var button = new Button { Content = label, Style = (Style)FindResource("PrimaryButton"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(13, 8, 13, 8), Margin = new Thickness(0, 0, 0, 8) };
+        var button = new Button { Content = label, Style = (Style)FindResource("SecondaryButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
         button.Click += (_, _) => action();
         panel.Children.Add(button);
     }
@@ -604,9 +604,9 @@ public partial class MainWindow
 
     private void SetGameTabStyle(string activeTab)
     {
-        GameToolsTabButton.Style = (Style)FindResource(activeTab == "Tools" ? "PrimaryButton" : "SecondaryButton");
-        GameOptimizationTabButton.Style = (Style)FindResource(activeTab == "Optimization" ? "PrimaryButton" : "SecondaryButton");
-        GameOverlayTabButton.Style = (Style)FindResource(activeTab == "Overlay" ? "PrimaryButton" : "SecondaryButton");
+        GameToolsTabButton.Style = (Style)FindResource(activeTab == "Tools" ? "TabButtonActive" : "TabButton");
+        GameOptimizationTabButton.Style = (Style)FindResource(activeTab == "Optimization" ? "TabButtonActive" : "TabButton");
+        GameOverlayTabButton.Style = (Style)FindResource(activeTab == "Overlay" ? "TabButtonActive" : "TabButton");
     }
 
     private void LoadGameOptions(GameCardViewModel card)

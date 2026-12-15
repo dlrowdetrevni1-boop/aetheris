@@ -19,8 +19,8 @@ public partial class PostInstallDialog : Window
             var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var name = new TextBlock { Text = step, FontSize = 13, Foreground = (Brush)FindResource("ThemeTextStrong") };
-            var status = new TextBlock { Text = "Aguardando", FontSize = 12, Foreground = (Brush)FindResource("ThemeTextMuted") };
+            var name = new TextBlock { Text = step, FontSize = 13.5, Foreground = (Brush)FindResource("ThemeTextStrong") };
+            var status = new TextBlock { Text = "Aguardando", FontSize = 12.5, Foreground = (Brush)FindResource("ThemeTextMuted") };
             Grid.SetColumn(status, 1);
             row.Children.Add(name);
             row.Children.Add(status);

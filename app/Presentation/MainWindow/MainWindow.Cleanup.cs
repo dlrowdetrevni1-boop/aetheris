@@ -54,15 +54,15 @@ public partial class MainWindow
         {
             Text = "Limpeza",
             Foreground = ThemeBrush("ThemeTextStrong", "#252529"),
-            FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Medium,
             Margin = new Thickness(2, 0, 0, 3)
         });
         stack.Children.Add(new TextBlock
         {
             Text = "Remoção seletiva de arquivos descartáveis. Nada é apagado sem o clique no botão correspondente; arquivos em uso pelo Windows são ignorados com segurança.",
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(2, 0, 0, 9)
         });
@@ -86,7 +86,7 @@ public partial class MainWindow
         {
             Text = "Calculando espaço recuperável...",
             Foreground = ThemeBrush("ThemeTextStrong", "#252529"),
-            FontSize = 11,
+            FontSize = 11.5,
             VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(_cleanupTotalText, 0);
@@ -95,7 +95,7 @@ public partial class MainWindow
         var recalculate = new Button
         {
             Content = "Recalcular",
-            Style = TryFindResource("PrimaryButton") as Style,
+            Style = TryFindResource("SecondaryButton") as Style,
             Padding = new Thickness(13, 6, 13, 6),
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -132,13 +132,13 @@ public partial class MainWindow
         {
             Text = info.Title,
             Foreground = ThemeBrush("ThemeTextStrong", "#252529"),
-            FontSize = 12
+            FontSize = 12.5
         });
         texts.Children.Add(new TextBlock
         {
             Text = info.Detail,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 520
         });
@@ -148,7 +148,7 @@ public partial class MainWindow
                 ? "Desativado por segurança; os registros de auditoria são preservados."
                 : info.RequiresAdministrator ? "Requer execução como administrador." : string.Empty,
             Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11,
+            FontSize = 11.5,
             Margin = new Thickness(0, 2, 0, 0),
             TextWrapping = TextWrapping.Wrap
         };
@@ -160,8 +160,8 @@ public partial class MainWindow
         {
             Text = isProtectedEventLogs ? "Protegido" : "—",
             Foreground = ThemeBrush("ThemeTextStrong", "#252529"),
-            FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Medium,
             MinWidth = 84,
             TextAlignment = TextAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
@@ -174,7 +174,7 @@ public partial class MainWindow
         {
             Content = isProtectedEventLogs ? "Protegido" : "Limpar",
             IsEnabled = !isProtectedEventLogs,
-            Style = TryFindResource("PrimaryButton") as Style,
+            Style = TryFindResource("SecondaryButton") as Style,
             Padding = new Thickness(15, 6, 15, 6),
             VerticalAlignment = VerticalAlignment.Center,
             Tag = info.Target,

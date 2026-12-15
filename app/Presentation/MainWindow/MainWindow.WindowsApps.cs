@@ -85,7 +85,7 @@ public partial class MainWindow
 
     private void SetDebloatTabStyle(Button button, bool selected)
     {
-        button.Style = (Style)FindResource(selected ? "PrimaryButton" : "SecondaryButton");
+        button.Style = (Style)FindResource(selected ? "TabButtonActive" : "TabButton");
     }
 
     private void DebloatAppsSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyDebloatFilters();

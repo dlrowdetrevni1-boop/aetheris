@@ -182,13 +182,13 @@ public partial class MainWindow
         {
             Text = "Catálogo de correções",
             Style = (Style)FindResource("SmallLabel"),
-            FontWeight = FontWeights.SemiBold
+            FontWeight = FontWeights.Medium
         });
         content.Children.Add(new TextBlock
         {
             Text = "Correções para Windows, aplicativos, jogos e dispositivos",
             FontSize = 16,
-            FontWeight = FontWeights.SemiBold,
+            FontWeight = FontWeights.Medium,
             Foreground = ResolveThemeBrush("ThemeTextStrong", Color.FromRgb(17, 17, 17)),
             Margin = new Thickness(0, 8, 0, 0)
         });
@@ -238,7 +238,7 @@ public partial class MainWindow
                 {
                     Text = entry.Category,
                     Style = (Style)FindResource("SmallLabel"),
-                    FontWeight = FontWeights.SemiBold,
+                    FontWeight = FontWeights.Medium,
                     Foreground = ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(119, 119, 119)),
                     Margin = new Thickness(0, 10, 0, 4)
                 });
@@ -258,8 +258,8 @@ public partial class MainWindow
             text.Children.Add(new TextBlock
             {
                 Text = entry.Title,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Medium,
                 Foreground = ResolveThemeBrush("ThemeTextStrong", Color.FromRgb(17, 17, 17))
             });
             text.Children.Add(new TextBlock
@@ -274,8 +274,8 @@ public partial class MainWindow
             {
                 Content = entry.OpensSettings ? "Abrir" : "Corrigir",
                 Tag = entry,
-                Style = (Style)FindResource(entry.OpensSettings ? "SecondaryButton" : "PrimaryButton"),
-                Padding = new Thickness(10, 6, 10, 6),
+                Style = (Style)FindResource("SecondaryButton"),
+                Padding = new Thickness(12, 6, 12, 6),
                 VerticalAlignment = VerticalAlignment.Center
             };
             button.Click += RepairCatalogAction_Click;

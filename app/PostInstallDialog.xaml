@@ -9,12 +9,12 @@
         ShowInTaskbar="False" Background="Transparent" AllowsTransparency="True" FontFamily="{StaticResource UiFont}" UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType">
     <Border BorderBrush="{StaticResource ThemeBorderSubtle}" BorderThickness="1" CornerRadius="12" Background="{StaticResource ThemeOverlay}" Padding="28">
         <StackPanel>
-            <TextBlock Text="Pós-formatação" FontSize="12" Foreground="{StaticResource ThemeTextMuted}"/>
-            <TextBlock x:Name="TitleText" Text="Confirmar alterações" FontSize="20" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,6,0,0"/>
-            <TextBlock x:Name="DescriptionText" Text="Revise as etapas selecionadas antes de continuar." FontSize="12" Foreground="{StaticResource ThemeTextMid}" TextWrapping="Wrap" Margin="0,5,0,18"/>
+            <TextBlock Text="Pós-formatação" FontSize="12.5" Foreground="{StaticResource ThemeTextMuted}"/>
+            <TextBlock x:Name="TitleText" Text="Confirmar alterações" FontSize="22" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,6,0,0"/>
+            <TextBlock x:Name="DescriptionText" Text="Revise as etapas selecionadas antes de continuar." FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextWrapping="Wrap" Margin="0,5,0,18"/>
             <StackPanel x:Name="StepsPanel"/>
             <ProgressBar x:Name="ProgressBar" Margin="0,18,0,0" IsIndeterminate="False" Visibility="Collapsed"/>
-            <TextBlock x:Name="SummaryText" FontSize="12" Foreground="{StaticResource ThemeTextMid}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+            <TextBlock x:Name="SummaryText" FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextWrapping="Wrap" Margin="0,12,0,0"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
                 <Button x:Name="CancelButton" Content="Cancelar" MinWidth="96" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}" HorizontalContentAlignment="Center" Click="CancelButton_Click"/>
                 <Button x:Name="ConfirmButton" Content="Confirmar e aplicar" Style="{StaticResource PrimaryButton}" HorizontalContentAlignment="Center" Click="ConfirmButton_Click"/>
