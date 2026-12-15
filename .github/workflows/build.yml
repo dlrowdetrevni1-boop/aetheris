@@ -1,0 +1,43 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Hybrid build (C++20 core + WPF) and tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # Builds the native core, validates its ABI, builds the WPF app and runs the
+      # read-only native smoke tests plus the isolated HKCU transaction/rollback tests.
+      - name: Hybrid build and tests
+        shell: pwsh
+        run: ./scripts/build-all.ps1 -Configuration Release -Runtime win-x64 -SkipPublish
+
+      - name: Telemetry failure tests
+        shell: pwsh
+        run: dotnet run --project tests/TelemetryFailureTests/TelemetryFailureTests.csproj -c Release
+
+      # These are not executed here (the UI smoke test needs the published app and an
+      # interactive desktop), but they must keep compiling.
+      - name: Compile UI automation tests and setup bootstrapper
+        shell: pwsh
+        run: |
+          dotnet build tests/UiAutomationSmoke/UiAutomationSmoke.csproj -c Release
+          dotnet build installer/Setup/Setup.csproj -c Release

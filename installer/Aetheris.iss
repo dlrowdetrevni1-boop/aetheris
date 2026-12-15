@@ -49,7 +49,7 @@ begin
     DotnetPath := 'dotnet.exe';
   if Exec('cmd.exe', '/C ""' + DotnetPath + '" --list-runtimes > "' + OutputFile + '""', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     if (ResultCode = 0) and FileExists(OutputFile) and LoadStringFromFile(OutputFile, Content) then
-      Result := Pos('Microsoft.WindowsDesktop.App 8.', Content) > 0;
+      Result := Pos('Microsoft.WindowsDesktop.App 10.', Content) > 0;
   DeleteFile(OutputFile);
 end;
 
@@ -59,9 +59,9 @@ var
 begin
   Result := HasRequiredDesktopRuntime();
   if not Result then begin
-    MsgBox('O .NET 8 Desktop Runtime (x64) é necessário para executar o Aetheris.' + #13#10#13#10 +
+    MsgBox('O .NET 10 Desktop Runtime (x64) é necessário para executar o Aetheris.' + #13#10#13#10 +
            'Clique em OK para abrir o download oficial da Microsoft e instale o runtime. Depois execute este Setup novamente.',
            mbInformation, MB_OK);
-    ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/8.0', '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+    ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/10.0', '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
   end;
 end;

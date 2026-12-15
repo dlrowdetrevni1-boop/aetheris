@@ -106,6 +106,11 @@ if ($LASTEXITCODE -ne 0) { throw "Smoke test do core nativo falhou: $LASTEXITCOD
 Write-Host '[4/7] Restaurando dependências para o runtime alvo...'
 & $dotnet restore $project --runtime $Runtime
 if ($LASTEXITCODE -ne 0) { throw "dotnet restore falhou: $LASTEXITCODE" }
+# The test projects are built with --no-restore below, so a clean checkout (CI) needs them restored here too.
+foreach ($testProject in @('tests\NativeCoreSmoke\NativeCoreSmoke.csproj', 'tests\TransactionIntegration\TransactionIntegration.csproj')) {
+    & $dotnet restore (Join-Path $root $testProject) --runtime $Runtime
+    if ($LASTEXITCODE -ne 0) { throw "dotnet restore falhou para ${testProject}: $LASTEXITCODE" }
+}
 
 Write-Host '[5/7] Compilando o aplicativo WPF...'
 & $dotnet build $project -c $Configuration --no-restore
@@ -114,16 +119,16 @@ if ($LASTEXITCODE -ne 0) { throw "Build WPF falhou: $LASTEXITCODE" }
 Write-Host '[6/7] Testando a ponte CSharp para C++ com chamadas reais somente de leitura...'
 $managedTest = Join-Path $root 'tests\NativeCoreSmoke\NativeCoreSmoke.csproj'
 & $dotnet build $managedTest -c $Configuration -r $Runtime --no-restore
-$nativeSmokeDll = Join-Path $root "tests\NativeCoreSmoke\bin\$Configuration\net8.0-windows\NativeCoreSmoke.dll"
-if (-not (Test-Path $nativeSmokeDll)) { $nativeSmokeDll = Join-Path $root "tests\NativeCoreSmoke\bin\$Configuration\net8.0-windows\$Runtime\NativeCoreSmoke.dll" }
+$nativeSmokeDll = Join-Path $root "tests\NativeCoreSmoke\bin\$Configuration\net10.0-windows\NativeCoreSmoke.dll"
+if (-not (Test-Path $nativeSmokeDll)) { $nativeSmokeDll = Join-Path $root "tests\NativeCoreSmoke\bin\$Configuration\net10.0-windows\$Runtime\NativeCoreSmoke.dll" }
 & $dotnet exec $nativeSmokeDll
 if ($LASTEXITCODE -ne 0) { throw "Smoke test da ponte CSharp para C++ falhou: $LASTEXITCODE" }
 
 Write-Host '[6/7] Testando backup/rollback real em chaves isoladas do HKCU...'
 $transactionTest = Join-Path $root 'tests\TransactionIntegration\TransactionIntegration.csproj'
 & $dotnet build $transactionTest -c $Configuration -r $Runtime --no-restore
-$txDll = Join-Path $root "tests\TransactionIntegration\bin\$Configuration\net8.0-windows\TransactionIntegration.dll"
-if (-not (Test-Path $txDll)) { $txDll = Join-Path $root "tests\TransactionIntegration\bin\$Configuration\net8.0-windows\$Runtime\TransactionIntegration.dll" }
+$txDll = Join-Path $root "tests\TransactionIntegration\bin\$Configuration\net10.0-windows\TransactionIntegration.dll"
+if (-not (Test-Path $txDll)) { $txDll = Join-Path $root "tests\TransactionIntegration\bin\$Configuration\net10.0-windows\$Runtime\TransactionIntegration.dll" }
 & $dotnet exec $txDll
 if ($LASTEXITCODE -ne 0) { throw "Teste de transação/rollback falhou: $LASTEXITCODE" }
 
