@@ -1,9 +1,6 @@
 # Build artifacts
 app/bin/
 app/obj/
-license-api/bin/
-license-api/obj/
-license-api/data/
 
 # Release output kept outside the source tree
 /dist/
