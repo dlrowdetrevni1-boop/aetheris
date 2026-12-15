@@ -62,7 +62,9 @@ if ($cmakeCommand) {
 }
 $dotnet = Require-Command 'dotnet'
 
-$cmakeVersionText = (& $cmake --version | Select-Object -First 1)
+# Read all output before taking the first line: 'Select-Object -First 1' stops the pipeline early,
+# which in PowerShell 7 can leave $LASTEXITCODE unset and fails under strict mode in a fresh session.
+$cmakeVersionText = @(& $cmake --version)[0]
 if ($LASTEXITCODE -ne 0 -or $cmakeVersionText -notmatch '(\d+)\.(\d+)\.(\d+)') {
     throw "Não foi possível identificar a versão do CMake: $cmakeVersionText"
 }
