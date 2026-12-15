@@ -2,7 +2,7 @@
 
 ## Estado atual
 
-O Aetheris e um aplicativo desktop WPF em C#/.NET 8, com nucleo nativo C++20 e ABI C chamada por P/Invoke. O projeto principal e pp/Aetheris.csproj; a solucao e Aetheris.sln.
+O Aetheris e um aplicativo desktop WPF em C#/.NET 10, com nucleo nativo C++20 e ABI C chamada por P/Invoke. O projeto principal e pp/Aetheris.csproj; a solucao e Aetheris.sln.
 
 Em 17/10/2026, o pipeline Release passou na compilacao C++20/WPF, nos smoke tests de leitura, nos testes de reversao em sandbox (28/28) e na automacao de interface (40/40). Isso nao substitui a validacao manual de cada operacao real de aplicar/desfazer nem a revisao final antes da publicacao.
 
@@ -21,7 +21,7 @@ Detalhes e decisões: `docs/ARQUITETURA_HIBRIDA.md`.
 ## Pré-requisitos do build híbrido
 
 - Windows 10/11 x64.
-- .NET 8 SDK.
+- .NET 10 SDK.
 - Visual Studio 2022 Build Tools com **Desktop development with C++**.
 - Windows SDK.
 - CMake 3.25 ou superior.

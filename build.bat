@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-title Aetheris - Build Hibrido (.NET 8 WPF + C++20)
+title Aetheris - Build Hibrido (.NET 10 WPF + C++20)
 color 0b
 
 set "ROOT=%~dp0"
