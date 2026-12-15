@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Aetheris-Setup</AssemblyName>
+    <RootNamespace>DlrowOptimizerSetup</RootNamespace>
+    <ApplicationIcon>..\..\app\Assets\aetheris.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\..\app\Assets\aetheris.ico" Link="aetheris.ico" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="app.manifest" />
+    <Resource Include="..\..\app\Assets\aetheris-mark.png" Link="aetheris-mark.png" />
+  </ItemGroup>
+</Project>

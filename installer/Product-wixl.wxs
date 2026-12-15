@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="dlrow Optimizer" Language="1046" Version="1.5.2" Manufacturer="dlrow" UpgradeCode="7D75D8B4-7E2D-4B9D-8F6B-6F7E65AA7E21">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="DlrowIcon" SourceFile="../app/Assets/logo.ico" />
+    <Property Id="ARPPRODUCTICON" Value="DlrowIcon" />
+    <MajorUpgrade DowngradeErrorMessage="Uma versão mais recente do dlrow Optimizer já está instalada." />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="dlrow Optimizer" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="APPLICATIONMENU" Name="dlrow Optimizer" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="MainFeature" Title="dlrow Optimizer" Level="1">
+      <ComponentRef Id="ApplicationFilesComponent" />
+      <ComponentRef Id="StartMenuShortcutComponent" />
+      <ComponentRef Id="DesktopShortcutComponent" />
+    </Feature>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="ApplicationFilesComponent" Guid="*">
+        <File Id="DlrowOptimizerExe" Source="../dist/DlrowOptimizer.exe" KeyPath="yes" />
+        <File Id="DlrowCoreDll" Source="../dist/dlrow-core.dll" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="APPLICATIONMENU">
+      <Component Id="StartMenuShortcutComponent" Guid="*">
+        <Shortcut Id="StartMenuShortcut" Name="dlrow Optimizer" Description="Painel de otimização do Windows" Target="[INSTALLFOLDER]DlrowOptimizer.exe" WorkingDirectory="INSTALLFOLDER" Icon="DlrowIcon" />
+        <RemoveFolder Id="RemoveApplicationMenu" On="uninstall" />
+        <RegistryValue Root="HKLM" Key="Software\dlrow Optimizer" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcutComponent" Guid="*">
+        <Shortcut Id="DesktopShortcut" Name="dlrow Optimizer" Description="Painel de otimização do Windows" Target="[INSTALLFOLDER]DlrowOptimizer.exe" WorkingDirectory="INSTALLFOLDER" Icon="DlrowIcon" />
+        <RegistryValue Root="HKLM" Key="Software\dlrow Optimizer" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Product>
+</Wix>

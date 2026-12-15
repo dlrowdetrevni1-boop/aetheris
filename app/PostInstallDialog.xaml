@@ -1,0 +1,25 @@
+<Window x:Class="DlrowOptimizer.PostInstallDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Central de pós-formatação"
+        Width="560" SizeToContent="Height" MinHeight="300"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        ShowInTaskbar="False"
+        Background="{StaticResource ThemeWindowBg}">
+    <Border BorderBrush="{StaticResource ThemeBorderSubtle}" BorderThickness="1" CornerRadius="14" Background="{StaticResource ThemeSurface}" Padding="24">
+        <StackPanel>
+            <TextBlock Text="CENTRAL DE PÓS-FORMATAÇÃO" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextMuted}"/>
+            <TextBlock x:Name="TitleText" Text="Confirmar alterações" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource ThemeTextStrong}" Margin="0,8,0,0"/>
+            <TextBlock x:Name="DescriptionText" Text="Revise as etapas selecionadas antes de continuar." FontSize="12" Foreground="{StaticResource ThemeTextMid}" TextWrapping="Wrap" Margin="0,5,0,18"/>
+            <StackPanel x:Name="StepsPanel"/>
+            <ProgressBar x:Name="ProgressBar" Height="4" Margin="0,18,0,0" IsIndeterminate="False" Visibility="Collapsed" Foreground="{StaticResource ThemeTextStrong}" Background="{StaticResource ThemeBorderSubtle}"/>
+            <TextBlock x:Name="SummaryText" FontSize="12" Foreground="{StaticResource ThemeTextMid}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                <Button x:Name="CancelButton" Content="Cancelar" Width="92" Padding="10,7" Margin="0,0,8,0" Click="CancelButton_Click"/>
+                <Button x:Name="ConfirmButton" Content="Confirmar e aplicar" Width="142" Padding="10,7" Background="{StaticResource ThemeAccent}" Foreground="White" BorderThickness="0" Click="ConfirmButton_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

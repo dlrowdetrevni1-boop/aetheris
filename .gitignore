@@ -1,0 +1,69 @@
+# Build artifacts
+app/bin/
+app/obj/
+license-api/bin/
+license-api/obj/
+license-api/data/
+
+# Release output kept outside the source tree
+/dist/
+
+# Installer output
+installer/out-inno-*/
+
+# Local IDE/user files
+.vs/
+*.user
+*.suo
+
+# Local logs/temp files
+*.log
+*.tmp
+
+# Native build output and temporary publication/test stages
+/native-core/build/
+/_publish_staging/
+/staging-audit/
+/staging-autonomy/
+/staging-flaui/
+/dist-backup-*/
+/dist-backup-flaui-*/
+/dist-backup-hardwarefix-*/
+/audit-backups-*/
+/ui-backup-*/
+/ux-backup-*/
+/games-ui-backup-*/
+/branding-backup-*/
+
+# Generated native staging; rebuilt by scripts/build-all.ps1
+/app/native/dlrow-core.dll
+
+# Local historical snapshots and editor-created backup files
+/archives/
+*.bak
+
+
+# Test build outputs
+/tests/**/bin/
+/tests/**/obj/
+
+# IDE and generated diagnostics
+.vscode/
+.idea/
+*.stackdump
+*.dmp
+
+# Build output of every project (tests, installer bootstrapper)
+**/bin/
+**/obj/
+
+# Backups never belong in the source tree; history lives in Git
+*.bak
+
+# Secrets and signing material
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
