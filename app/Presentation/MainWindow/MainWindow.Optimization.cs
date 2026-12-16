@@ -6,6 +6,7 @@ using Microsoft.Win32;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media.Animation;
@@ -17,7 +18,7 @@ using System.Windows.Threading;
 namespace DlrowOptimizer;
 
 /// <summary>
-/// Painel de Otimização: toggles do OptimizationController, presets Básico/Otimizado/Extremo e aplicação em lote.
+/// Tela de Otimizações: interruptores do OptimizationController, perfis Padrão/Otimizado/Avançado e aplicação em lote.
 /// Parte de <see cref="MainWindow"/> extraída do monólito original de 2.841 linhas.
 /// </summary>
 public partial class MainWindow
@@ -29,6 +30,13 @@ public partial class MainWindow
     private bool _synchronizingControllerUi;
 
     private readonly Dictionary<string, (ToggleButton Toggle, TextBlock Tag)> _controllerControls = new();
+
+    private readonly Dictionary<string, OptionRow> _controllerRows = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly string[] OptimizedPresetKeys =
+    {
+        "MouseAcceleration", "GlobalNotifications", "UwpBackground", "StoreAutoDownload", "GameBar", "WindowsSearch", "EdgeBackground", "Hags"
+    };
 
     private IReadOnlyDictionary<string, OptimizationToggleStatus> _controllerStatuses = new Dictionary<string, OptimizationToggleStatus>();
 
@@ -62,7 +70,7 @@ public partial class MainWindow
     {
         ["WindowsTelemetry"] = (false, false), ["LocationTracking"] = (false, false), ["AdvertisingId"] = (true, false), ["DiagnosticFeedback"] = (false, false),
         ["KeyboardResponse"] = (true, false), ["NagleAlgorithm"] = (false, true), ["Win32PrioritySeparation"] = (false, true), ["DynamicTick"] = (false, true),
-        ["VisualEffects"] = (false, false), ["Transparency"] = (false, false), ["WebSearch"] = (false, false), ["CustomerExperience"] = (false, false),
+        ["VisualEffects"] = (false, false), ["Transparency"] = (false, false), ["WebSearch"] = (false, false),
         ["RecommendedApps"] = (false, false), ["NewsInterests"] = (false, false), ["TaskbarIcons"] = (false, false), ["FastStartup"] = (false, true),
         ["RecentItems"] = (false, false), ["RecentDocsTracking"] = (false, false), ["ContextMenuDelay"] = (false, false), ["TaskView"] = (false, false), ["Spotlight"] = (false, false)
     };
@@ -73,45 +81,53 @@ public partial class MainWindow
         return map.TryGetValue(key, out var metadata) ? metadata : (false, false);
     }
 
-    private static string FormatPresentation(string key, bool controller)
+    /// <summary>Opções que o controlador se recusa a ligar; a tela só permite devolvê-las ao padrão do Windows.</summary>
+    private static bool IsProtectedController(string key) => key is "SysMain" or "DiagnosticServices";
+
+    private static string StateWord(bool enabled) => enabled ? "Ativado" : "Desativado";
+
+    /// <summary>
+    /// Escreve o estado lido do Windows ao lado do interruptor. Uma linha com alteração
+    /// marcada e ainda não aplicada mostra "Pendente"; o nome acessível continua começando
+    /// pelo estado real, que é o que um leitor de tela precisa ouvir primeiro.
+    /// </summary>
+    private void SetRowState(TextBlock tag, bool enabled, bool pending = false)
     {
-        var metadata = GetPresentation(key, controller);
-        return $"{(metadata.Recommended ? "RECOMENDADO" : "OPCIONAL")} · {(metadata.RestartRequired ? "REINÍCIO NECESSÁRIO" : "SEM REINÍCIO")}";
+        tag.Text = pending ? "Pendente" : StateWord(enabled);
+        tag.Foreground = pending ? ThemeBrush("ThemeAccent", "#AEB9FF") : ThemeBrush("ThemeTextMuted", "#7D808D");
+        AutomationProperties.SetName(tag, pending ? $"{StateWord(enabled)}, alteração pendente" : StateWord(enabled));
     }
 
-    private static string FormatControllerState(OptimizationToggleStatus status)
+    private void SetRowBusy(TextBlock tag, bool enabling)
     {
-        if (!status.Available) return "Estado não exibido";
-        var presentation = FormatPresentation(status.OptionKey, controller: true);
-        var state = status.Enabled ? "ATIVADO" : "DESATIVADO";
-        return $"{state} · {presentation}\n{status.Detail}";
+        tag.Text = enabling ? "Aplicando" : "Restaurando";
+        tag.Foreground = ThemeBrush("ThemeTextMuted", "#7D808D");
+        AutomationProperties.SetName(tag, tag.Text);
     }
 
-    private static string FormatCustomizationState(string key, CustomizationStatus status)
+    /// <summary>
+    /// Liga ou desliga o indicador de trabalho da tela. Enquanto algo é aplicado, a barra
+    /// de ação descreve a operação; ao terminar, volta ao resumo lido do Windows.
+    /// </summary>
+    private void SetOptimizationProgress(bool active, string activity = "")
     {
-        if (!status.Available) return "Estado não exibido";
-        var state = status.Enabled ? "ATIVADO" : "DESATIVADO";
-        return $"{state} · {FormatPresentation(key, controller: false)}\n{status.Detail}";
+        if (OptimizationModernProgress is null) return;
+        OptimizationModernProgress.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (!active)
+        {
+            UpdateControllerSummary();
+            return;
+        }
+        OptimizationModernStateText.Text = activity;
+        OptimizationModernStateDetail.Text = "O estado é relido do Windows ao terminar.";
+        ApplyOptimizationControllerButton.IsEnabled = false;
     }
 
-    private void SetOptimizationProgress(bool active, string detail)
-    {
-        if (OptimizationModernProgress is not null)
-            OptimizationModernProgress.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        if (active && OptimizationModernStateDetail is not null)
-            OptimizationModernStateDetail.Text = detail;
-    }
-
-    private static string PendingToggleState(bool enabling) => enabling
-        ? "ATIVANDO… aplicando e confirmando no Windows"
-        : "RESTAURANDO… devolvendo o padrão do Windows";
-
-    private void MarkControllerPending(string optionKey, bool enabling)
-    {
-        if (!_controllerControls.TryGetValue(optionKey, out var control)) return;
-        control.Tag.Text = PendingToggleState(enabling);
-        control.Tag.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
-    }
+    /// <summary>Título da linha como o usuário lê, para mensagens. O interruptor carrega o título como nome acessível.</summary>
+    private string ControllerTitle(string optionKey) =>
+        _controllerControls.TryGetValue(optionKey, out var control) && AutomationProperties.GetName(control.Toggle) is { Length: > 0 } name
+            ? name
+            : optionKey;
 
     private TextBlock? GetLegacyOptimizationTag(OptimizationItem item) => item switch
     {
@@ -129,43 +145,7 @@ public partial class MainWindow
 
     private void MarkLegacyPending(OptimizationItem item, bool enabling)
     {
-        var tag = GetLegacyOptimizationTag(item);
-        if (tag is null) return;
-        tag.Text = PendingToggleState(enabling);
-        tag.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
-    }
-
-    private static string FormatToggleState(string key, bool enabled, string detail = "")
-    {
-        if (!enabled) return "DESATIVADO · Padrão do Windows mantido";
-        var effect = key switch
-        {
-            "MouseAcceleration" => "ATIVADO · entrada 1:1 sem aceleração",
-            "DriverUpdates" => "ATIVADO · atualizações automáticas limitadas",
-            "GlobalNotifications" => "ATIVADO · notificações globais reduzidas",
-            "UwpBackground" => "ATIVADO · apps UWP em segundo plano bloqueados",
-            "MapsAutoUpdate" => "ATIVADO · atualização automática de mapas pausada",
-            "StoreAutoDownload" => "ATIVADO · downloads automáticos da Store limitados",
-            "FullscreenOptimizations" => "ATIVADO · otimizações de tela cheia aplicadas",
-            "GameBar" => "ATIVADO · Game Bar/DVR desabilitado",
-            "WindowsSearch" => "ATIVADO · indexação do Windows Search pausada",
-            "SysMain" => "ATIVADO · pré-carregamento SysMain reduzido",
-            "PrintSpooler" => "ATIVADO · Spooler de impressão pausado",
-            "DiagnosticServices" => "ATIVADO · serviços de diagnóstico reduzidos",
-            "WindowsUpdatePause" => "ATIVADO · atualização do Windows pausada",
-            "DeliveryOptimization" => "ATIVADO · entrega otimizada reduzida",
-            "EdgeBackground" => "ATIVADO · execução em segundo plano limitada",
-            "Telemetry" => "ATIVADO · Telemetry/DiagTrack reduzida",
-            "Mmcss" => "ATIVADO · prioridade multimídia ajustada",
-            "NetworkThrottling" => "ATIVADO · throttling de rede reduzido",
-            "PowerThrottling" => "ATIVADO · power throttling desativado",
-            "Hibernation" => "ATIVADO · hibernação desativada",
-            "MemoryCompression" => "ATIVADO · compressão de memória ajustada",
-            "Hags" => "ATIVADO · agendamento de GPU solicitado",
-            "Privacy" or "Personalization" or "Tweaks" => "ATIVADO · ajuste aplicado e confirmado",
-            _ => string.IsNullOrWhiteSpace(detail) ? "ATIVADO · ajuste aplicado e confirmado" : $"ATIVADO · {detail}"
-        };
-        return effect.Length > 96 ? effect[..96] + "…" : effect;
+        if (GetLegacyOptimizationTag(item) is { } tag) SetRowBusy(tag, enabling);
     }
 
     private async void QuickOptimize_Click(object sender, RoutedEventArgs e)
@@ -227,9 +207,7 @@ public partial class MainWindow
         if (card is not null) card.Visibility = Visibility.Visible;
         toggle.IsChecked = state.IsOptimized;
         toggle.IsEnabled = true;
-        tag.Text = $"{(state.IsOptimized ? "ATIVADO" : "DESATIVADO")} · {FormatPresentation(item.ToString(), controller: true)}\n{state.Detail}";
-        tag.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
-        tag.TextWrapping = TextWrapping.Wrap;
+        SetRowState(tag, state.IsOptimized);
         toggle.ToolTip = state.Detail;
     }
 
@@ -247,6 +225,7 @@ public partial class MainWindow
     private void InitializeOptimizationControllerControls()
     {
         _controllerControls.Clear();
+        _controllerRows.Clear();
         _controllerControls["MouseAcceleration"] = (Opt24MouseAccelerationToggle, Opt24MouseAccelerationTag);
         _controllerControls["DriverUpdates"] = (Opt24DriverUpdatesToggle, Opt24DriverUpdatesTag);
         _controllerControls["GlobalNotifications"] = (Opt24NotificationsToggle, Opt24NotificationsTag);
@@ -265,57 +244,104 @@ public partial class MainWindow
         _controllerControls["Hags"] = (Opt24HagsToggle, Opt24HagsTag);
         foreach (var pair in _controllerControls)
         {
-            StyleLegacyOptimizationCard(pair.Value.Tag);
+            // Roda no construtor, antes de existir árvore visual: a linha é achada pela árvore lógica.
+            if (FindLogicalAncestor<OptionRow>(pair.Value.Toggle) is not { } row) continue;
+            _controllerRows[pair.Key] = row;
+            if (FindLogicalDescendant<TextBlock>(row) is { } title) AddRowSignals(title, pair.Key, controller: true);
         }
-        AddControllerPresentationBadges();
     }
 
-    private void StyleLegacyOptimizationCard(TextBlock tag)
+    /// <summary>
+    /// Uma opção protegida nunca é ligada pelo Aetheris. Se outro programa já a alterou,
+    /// o interruptor fica disponível só para devolver o padrão do Windows.
+    /// </summary>
+    private static void SyncControllerToggle(string key, ToggleButton toggle, OptimizationToggleStatus status)
     {
-        if (FindVisualParent<Border>(tag) is not Border card) return;
-        card.Background = ThemeBrush("ThemeSurface", "#FFFFFF");
-        card.BorderThickness = new Thickness(0);
-        card.CornerRadius = new CornerRadius(10);
-        card.Padding = new Thickness(16, 13, 16, 13);
-        card.Margin = new Thickness(0, 0, 0, 6);
-        card.SnapsToDevicePixels = true;
-        card.MouseEnter += (_, _) => card.Background = ThemeBrush("ThemeRowHover", "#F1F2F5");
-        card.MouseLeave += (_, _) => card.Background = ThemeBrush("ThemeSurface", "#FFFFFF");
+        var isProtected = IsProtectedController(key);
+        toggle.IsEnabled = !isProtected || status.Enabled;
+        toggle.ToolTip = !isProtected
+            ? status.Detail
+            : status.Enabled
+                ? "Alterado por outro programa. Desligue para restaurar o padrão do Windows; o Aetheris não volta a desativar."
+                : "Protegido: o Aetheris não desativa este serviço.";
     }
 
-    private void AddControllerPresentationBadges()
+    /// <summary>Linhas cujo interruptor difere do estado lido do Windows e que ainda não estão sendo aplicadas.</summary>
+    private List<KeyValuePair<string, (ToggleButton Toggle, TextBlock Tag)>> PendingControllerChanges() =>
+        _controllerControls
+            .Where(pair => pair.Value.Toggle.IsEnabled
+                && !_controllerApplying.Contains(pair.Key)
+                && _controllerStatuses.TryGetValue(pair.Key, out var status)
+                && status.Available
+                && pair.Value.Toggle.IsChecked == true != status.Enabled)
+            .ToList();
+
+    /// <summary>Perfil que coincide com os interruptores como estão agora, se houver.</summary>
+    private Button? MatchingPresetButton()
     {
+        var toggles = _controllerControls.Where(pair => pair.Value.Toggle.IsEnabled).ToList();
+        if (toggles.Count == 0) return null;
+        bool Matches(Func<string, bool> expected) => toggles.All(pair => pair.Value.Toggle.IsChecked == true == expected(pair.Key));
+        if (Matches(_ => false)) return OptimizationPresetDefaultButton;
+        if (Matches(key => OptimizedPresetKeys.Contains(key, StringComparer.OrdinalIgnoreCase))) return OptimizationPresetOptimizedButton;
+        if (Matches(_ => true)) return OptimizationPresetAdvancedButton;
+        return null;
+    }
+
+    /// <summary>
+    /// Relê a seleção e atualiza o que depende dela: o estado de cada linha, o perfil que
+    /// coincide com os interruptores e a barra de ação. O botão de aplicar só acende quando
+    /// existe diferença entre a seleção e o Windows.
+    /// </summary>
+    private void UpdateControllerSummary()
+    {
+        if (OptimizationModernStateText is null || _controllerStatuses.Count == 0) return;
+        var pending = PendingControllerChanges().Select(change => change.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in _controllerControls)
         {
-            AddPresentationBadgesToTag(pair.Key, pair.Value.Tag, controller: true);
+            if (_controllerApplying.Contains(pair.Key) || !_controllerStatuses.TryGetValue(pair.Key, out var status) || !status.Available) continue;
+            SetRowState(pair.Value.Tag, status.Enabled, pending.Contains(pair.Key));
         }
 
-        foreach (var item in Enum.GetValues<OptimizationItem>())
+        var preset = MatchingPresetButton();
+        foreach (var button in new[] { OptimizationPresetDefaultButton, OptimizationPresetOptimizedButton, OptimizationPresetAdvancedButton })
         {
-            var tag = GetLegacyOptimizationTag(item);
-            if (tag is not null)
-                AddPresentationBadgesToTag(item.ToString(), tag, controller: true);
+            button.Style = (Style)FindResource(ReferenceEquals(button, preset) ? "TabButtonActive" : "TabButton");
         }
-    }
 
-    private void AddPresentationBadgesToTag(string key, TextBlock tag, bool controller)
-    {
-        if (FindVisualParent<StackPanel>(tag) is not StackPanel stack ||
-            stack.Children.OfType<Panel>().Any(panel => panel.Tag as string == $"presentation:{key}"))
-            return;
+        // Com uma aplicação em curso, a barra continua descrevendo a operação.
+        if (_controllerBatchApplying || _controllerApplying.Count > 0) return;
 
-        var badges = new StackPanel
+        var presetName = preset?.Content as string;
+        if (pending.Count > 0)
         {
-            Orientation = Orientation.Horizontal,
-            Tag = $"presentation:{key}",
-            Margin = new Thickness(0, 4, 0, 0)
-        };
-        AddPresentationBadges(badges, key, controller);
-        var tagIndex = stack.Children.IndexOf(tag);
-        stack.Children.Insert(Math.Max(1, tagIndex - 1), badges);
+            OptimizationModernStateText.Text = pending.Count == 1 ? "1 alteração pendente" : $"{pending.Count} alterações pendentes";
+            OptimizationModernStateDetail.Text = presetName is null
+                ? "Nada foi aplicado ainda."
+                : $"Perfil {presetName} marcado. Nada foi aplicado ainda.";
+        }
+        else
+        {
+            var shown = _controllerStatuses.Values.Where(status => status.Available && !_unavailableOptimizationOptions.Contains(status.OptionKey)).ToList();
+            OptimizationModernStateText.Text = $"{shown.Count(status => status.Enabled)} de {shown.Count} ajustes ativos";
+            OptimizationModernStateDetail.Text = presetName is null
+                ? "Interruptores aplicam na hora. Perfis esperam o botão Aplicar."
+                : $"Perfil {presetName} em uso. Interruptores aplicam na hora.";
+        }
+        ApplyOptimizationControllerButton.IsEnabled = pending.Count > 0;
     }
 
-    private async Task RefreshOptimizationControllerStateAsync()
+    private Task? _controllerRefresh;
+
+    /// <summary>
+    /// Relê do Windows o estado das otimizações e sincroniza os interruptores com ele.
+    /// Chamadas simultâneas compartilham a mesma leitura, para que quem espera por ela
+    /// (como o atalho da tela inicial) só continue depois que a tela estiver sincronizada.
+    /// </summary>
+    private Task RefreshOptimizationControllerStateAsync() =>
+        _controllerRefresh is { IsCompleted: false } running ? running : _controllerRefresh = ReadOptimizationControllerStateAsync();
+
+    private async Task ReadOptimizationControllerStateAsync()
     {
         if (!IsLoaded) return;
         try
@@ -326,45 +352,26 @@ public partial class MainWindow
             foreach (var pair in _controllerControls)
             {
                 if (!_controllerStatuses.TryGetValue(pair.Key, out var status)) continue;
-                var card = FindVisualParent<Border>(pair.Value.Tag);
-                if (_unavailableOptimizationOptions.Contains(pair.Key))
+                var shown = status.Available && !_unavailableOptimizationOptions.Contains(pair.Key);
+                if (_controllerRows.TryGetValue(pair.Key, out var row)) row.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+                if (!shown)
                 {
-                    if (card is not null) card.Visibility = Visibility.Collapsed;
+                    // Uma linha escondida não pode entrar num perfil nem num lote.
                     pair.Value.Toggle.IsEnabled = false;
                     continue;
                 }
-                if (!status.Available)
-                {
-                    if (card is not null) card.Visibility = Visibility.Collapsed;
-                    continue;
-                }
-                if (card is not null) card.Visibility = Visibility.Visible;
                 pair.Value.Toggle.IsChecked = status.Enabled;
-
-                var isProtectedSysMain = pair.Key.Equals("SysMain", StringComparison.OrdinalIgnoreCase);
-                // SysMain nunca pode ser desativado pelo Dlrow. Se já estiver alterado
-                // externamente, o usuário ainda pode desmarcar para restaurar o padrão.
-                pair.Value.Toggle.IsEnabled = !isProtectedSysMain || status.Enabled;
-                pair.Value.Toggle.ToolTip = isProtectedSysMain
-                    ? status.Enabled
-                        ? "SysMain está alterado. Desmarque apenas para restaurar o padrão do Windows; o Dlrow não voltará a desativá-lo."
-                        : "Protegido: o Dlrow não permite desativar o SysMain."
-                    : status.Detail;
-                pair.Value.Tag.Text = isProtectedSysMain
-                    ? $"{FormatControllerState(status)}\n{(status.Enabled ? "Protegido: desmarque para restaurar o padrão do Windows." : "Protegido: o Dlrow não desativa o SysMain.")}"
-                    : FormatControllerState(status);
-                pair.Value.Tag.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
+                SyncControllerToggle(pair.Key, pair.Value.Toggle, status);
             }
-            var available = _controllerStatuses.Values.Count(status => status.Available);
-            var enabled = _controllerStatuses.Values.Count(status => status.Available && status.Enabled);
-            OptimizationModernStateDetail.Text = $"{enabled} de {available} estados confirmados pelo Windows · leitura sem alteração";
-            OptimizationModernStateText.Text = $"{enabled} opção(ões) ativas no SO · {_controllerStatuses.Count} verificadas";
+            _synchronizingControllerUi = false;
+            UpdateControllerSummary();
             UpdateHomeAppliedTweaksCard();
         }
         catch (Exception exception)
         {
-            OptimizationModernStateDetail.Text = $"Falha ao consultar estado real: {exception.Message}";
-            _toastManager.Show("Não foi possível consultar todos os estados de Otimização.", true);
+            OptimizationModernStateText.Text = "O estado do Windows não foi lido";
+            OptimizationModernStateDetail.Text = exception.Message;
+            _toastManager.Show("Não foi possível ler o estado das otimizações.", true);
         }
         finally { _synchronizingControllerUi = false; }
     }
@@ -398,17 +405,23 @@ public partial class MainWindow
     {
         if (_synchronizingControllerUi || !IsLoaded || sender is not ToggleButton toggle || toggle.Tag is not string optionKey || _unavailableOptimizationOptions.Contains(optionKey)) return;
         var desired = toggle.IsChecked == true;
+        // Desfazer à mão a marcação de um perfil devolve a linha ao estado do Windows: não há o que aplicar.
+        if (_controllerStatuses.TryGetValue(optionKey, out var current) && current.Enabled == desired)
+        {
+            UpdateControllerSummary();
+            return;
+        }
         if (RequiresControllerConfirmation(optionKey) && !ConfirmControllerChanges(new[] { optionKey }))
         {
             _synchronizingControllerUi = true;
             if (_controllerStatuses.TryGetValue(optionKey, out var previousState)) toggle.IsChecked = previousState.Enabled;
             _synchronizingControllerUi = false;
+            UpdateControllerSummary();
             return;
         }
-        OptimizationModernStateText.Text = desired ? "ATIVANDO… a alteração está sendo aplicada" : "RESTAURANDO… o padrão do Windows está sendo devolvido";
-        MarkControllerPending(optionKey, desired);
-        SetOptimizationProgress(true, PendingToggleState(desired));
-        SetStatus("Aplicando alteração de Otimização em segundo plano...");
+        if (_controllerControls.TryGetValue(optionKey, out var control)) SetRowBusy(control.Tag, desired);
+        SetOptimizationProgress(true, desired ? "Aplicando 1 ajuste" : "Restaurando 1 ajuste");
+        SetStatus(desired ? "Aplicando ajuste" : "Restaurando o padrão do Windows");
         _ = ApplyControllerToggleAsync(optionKey, toggle);
     }
 
@@ -416,6 +429,7 @@ public partial class MainWindow
     {
         if (!_controllerStatuses.TryGetValue(optionKey, out var previous) || !_controllerApplying.Add(optionKey)) return;
         var desired = toggle.IsChecked == true;
+        var title = ControllerTitle(optionKey);
         try
         {
             var result = await _optimizationController.ApplyOptimization(optionKey, desired);
@@ -425,19 +439,13 @@ public partial class MainWindow
                 toggle.IsChecked = previous.Enabled;
                 _synchronizingControllerUi = false;
                 await SuppressUnavailableOptimizationAsync(optionKey, result.Message);
-                _toastManager.Show($"{optionKey}: removida do painel porque não pôde ser ativada. {result.Message}", true);
+                _toastManager.Show($"{title} saiu da lista: o Windows recusou a alteração. {result.Message}", true);
                 return;
             }
 
-            var updated = new Dictionary<string, OptimizationToggleStatus>(_controllerStatuses, StringComparer.OrdinalIgnoreCase) { [optionKey] = result.Status };
-            _controllerStatuses = updated;
-            if (_controllerControls.TryGetValue(optionKey, out var control))
-            {
-                control.Tag.Text = FormatControllerState(result.Status);
-                control.Tag.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
-                toggle.ToolTip = result.Status.Detail;
-            }
-            _toastManager.Show($"{optionKey}: {result.Message}");
+            _controllerStatuses = new Dictionary<string, OptimizationToggleStatus>(_controllerStatuses, StringComparer.OrdinalIgnoreCase) { [optionKey] = result.Status };
+            SyncControllerToggle(optionKey, toggle, result.Status);
+            _toastManager.Show($"{title}: {result.Message}");
         }
         catch (Exception exception)
         {
@@ -445,15 +453,13 @@ public partial class MainWindow
             toggle.IsChecked = previous.Enabled;
             _synchronizingControllerUi = false;
             await SuppressUnavailableOptimizationAsync(optionKey, exception.Message);
-            _toastManager.Show($"{optionKey}: removida do painel porque ocorreu uma falha: {exception.Message}", true);
+            _toastManager.Show($"{title} saiu da lista por uma falha: {exception.Message}", true);
         }
         finally
         {
             _controllerApplying.Remove(optionKey);
-            var enabled = _controllerStatuses.Values.Count(status => status.Available && status.Enabled);
-            OptimizationModernStateText.Text = $"{enabled} opção(ões) ativas no SO · {_controllerStatuses.Count} verificadas";
-            if (_controllerApplying.Count == 0 && !_controllerBatchApplying)
-                SetOptimizationProgress(false, "Estado real confirmado pelo Windows");
+            if (_controllerApplying.Count == 0 && !_controllerBatchApplying) SetOptimizationProgress(false);
+            else UpdateControllerSummary();
         }
     }
 
@@ -462,18 +468,15 @@ public partial class MainWindow
         _unavailableOptimizationOptions.Add(optionKey);
         AppLogger.Warning("Opção removida do painel após falha de aplicação", new { optionKey, reason });
         await UnavailableFeatureStore.SaveAsync(_unavailableOptimizationOptions);
-        if (_controllerControls.TryGetValue(optionKey, out var control))
-        {
-            control.Toggle.IsEnabled = false;
-            var card = FindVisualParent<Border>(control.Tag);
-            if (card is not null) card.Visibility = Visibility.Collapsed;
-        }
+        if (_controllerControls.TryGetValue(optionKey, out var control)) control.Toggle.IsEnabled = false;
+        if (_controllerRows.TryGetValue(optionKey, out var row)) row.Visibility = Visibility.Collapsed;
     }
 
-    private void OptimizationCard_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    /// <summary>A linha inteira aciona o interruptor que ela contém.</summary>
+    private void OptimizationRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (sender is not Border card || e.OriginalSource is ToggleButton) return;
-        var toggle = FindVisualChild<ToggleButton>(card);
+        if (sender is not OptionRow row || e.OriginalSource is ToggleButton) return;
+        var toggle = FindVisualChild<ToggleButton>(row);
         if (toggle is null || !toggle.IsEnabled) return;
         toggle.IsChecked = !toggle.IsChecked;
         e.Handled = true;
@@ -488,7 +491,7 @@ public partial class MainWindow
         try
         {
             if (_controllerStatuses.Count == 0) await RefreshOptimizationControllerStateAsync();
-            var changes = _controllerControls.Where(pair => pair.Value.Toggle.IsEnabled && _controllerStatuses.TryGetValue(pair.Key, out var status) && pair.Value.Toggle.IsChecked == true != status.Enabled).ToList();
+            var changes = PendingControllerChanges();
             if (!ConfirmControllerChanges(changes.Select(change => change.Key)))
             {
                 _synchronizingControllerUi = true;
@@ -501,7 +504,7 @@ public partial class MainWindow
             }
             if (changes.Count == 0)
             {
-                _toastManager.Show("Nenhuma alteração pendente nos toggles da aba Otimização.");
+                _toastManager.Show("Nenhuma alteração pendente.");
                 return;
             }
 
@@ -542,26 +545,27 @@ public partial class MainWindow
             SetBusy(true, "Aplicando otimizações em segundo plano...");
             BeginOperationProgress("Aplicando otimizações", $"Preparando {changes.Count} ajustes selecionados...");
             UpdateOperationProgress(5, "Iniciando a aplicação após a confirmação do ponto de restauração.");
-            SetOptimizationProgress(true, $"ATIVANDO… aplicando {changes.Count} alteração(ões)");
+            SetOptimizationProgress(true, changes.Count == 1 ? "Aplicando 1 alteração" : $"Aplicando {changes.Count} alterações");
             var failures = new List<string>();
             var changeIndex = 0;
             foreach (var change in changes)
             {
                 changeIndex++;
                 var desired = change.Value.Toggle.IsChecked == true;
-                MarkControllerPending(change.Key, desired);
-                UpdateOperationProgress((changeIndex - 1) * 90d / changes.Count + 5, $"Aplicando {changeIndex}/{changes.Count}: {change.Key}...");
-                SetOptimizationProgress(true, PendingToggleState(desired));
+                var title = ControllerTitle(change.Key);
+                SetRowBusy(change.Value.Tag, desired);
+                UpdateOperationProgress((changeIndex - 1) * 90d / changes.Count + 5, $"Aplicando {changeIndex}/{changes.Count}: {title}...");
+                SetOptimizationProgress(true, $"Aplicando {changeIndex} de {changes.Count}");
                 var result = await _optimizationController.ApplyOptimization(change.Key, desired);
                 if (!result.Success)
                 {
-                    failures.Add($"{change.Key}: {result.Message}");
-                    UpdateOperationProgress(changeIndex * 90d / changes.Count + 5, $"Ajuste não confirmado: {change.Key}. Atualizando o estado real...");
+                    failures.Add($"{title}: {result.Message}");
+                    UpdateOperationProgress(changeIndex * 90d / changes.Count + 5, $"Ajuste não confirmado: {title}. Atualizando o estado real...");
                     await SuppressUnavailableOptimizationAsync(change.Key, result.Message);
                 }
                 else
                 {
-                    UpdateOperationProgress(changeIndex * 90d / changes.Count + 5, $"Ajuste processado: {change.Key}. Confirmando o estado...");
+                    UpdateOperationProgress(changeIndex * 90d / changes.Count + 5, $"Ajuste processado: {title}. Confirmando o estado...");
                 }
             }
             UpdateOperationProgress(97, "Relendo o estado real do Windows...");
@@ -588,7 +592,7 @@ public partial class MainWindow
         finally
         {
             _controllerBatchApplying = false;
-            SetOptimizationProgress(false, "Estado real confirmado pelo Windows");
+            SetOptimizationProgress(false);
         }
     }
 
@@ -597,7 +601,7 @@ public partial class MainWindow
         if (_synchronizingOptimizationUi || !IsLoaded) return;
         OptimizationProfileText.Text = "Personalizado";
         OptimizationProfileDetail.Text = "Seleção alterada. O estado será verificado novamente após aplicar.";
-        SetStatus("Seleção de Optimization alterada");
+        SetStatus("Seleção alterada");
     }
 
     private async void RefreshOptimization_Click(object sender, RoutedEventArgs e)
@@ -607,26 +611,29 @@ public partial class MainWindow
         SetStatus("Estado do Windows consultado novamente");
     }
 
-    private void SetControllerPreset(IEnumerable<string> enabledKeys, string title, string detail)
+    /// <summary>
+    /// Marca os interruptores de um perfil sem aplicar nada: a diferença em relação ao
+    /// Windows vira alteração pendente e só é gravada pelo botão de aplicar.
+    /// </summary>
+    private void SetControllerPreset(IEnumerable<string> enabledKeys, string title)
     {
         var enabled = enabledKeys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         _synchronizingControllerUi = true;
         foreach (var pair in _controllerControls)
         {
-            // Presets nunca marcam controles indisponíveis/protegidos; o estado visual
-            // continua refletindo o Windows em vez de uma seleção que não pode ser aplicada.
+            // Perfis nunca marcam controles indisponíveis ou protegidos; a linha continua
+            // refletindo o Windows em vez de uma seleção que não pode ser aplicada.
             if (!pair.Value.Toggle.IsEnabled) continue;
             pair.Value.Toggle.IsChecked = enabled.Contains(pair.Key);
         }
         _synchronizingControllerUi = false;
-        OptimizationModernStateText.Text = $"Preset {title} selecionado · aguardando confirmação";
-        OptimizationModernStateDetail.Text = detail;
-        SetStatus($"Preset {title} selecionado; clique em Aplicar alterações para executar.");
+        UpdateControllerSummary();
+        SetStatus($"Perfil {title} marcado");
     }
 
     private void OptimizedProfile_Click(object sender, RoutedEventArgs e)
     {
-        SetControllerPreset(new[] { "MouseAcceleration", "GlobalNotifications", "UwpBackground", "StoreAutoDownload", "GameBar", "WindowsSearch", "EdgeBackground", "Hags" }, "Otimizado", "Ajustes gerais de entrada, captura, background e HAGS selecionados; serviços críticos permanecem intactos.");
+        SetControllerPreset(OptimizedPresetKeys, "Otimizado");
         _synchronizingOptimizationUi = true;
         OptTelemetryToggle.IsChecked = true;
         OptMmcssToggle.IsChecked = true;
@@ -644,7 +651,7 @@ public partial class MainWindow
 
     private void ExtremeProfile_Click(object sender, RoutedEventArgs e)
     {
-        SetControllerPreset(OptimizationController.OptionKeys, "Máximo", "Todas as opções disponíveis foram selecionadas; serviços opcionais e atualizações podem ser afetados.");
+        SetControllerPreset(OptimizationController.OptionKeys, "Avançado");
         _synchronizingOptimizationUi = true;
         OptTelemetryToggle.IsChecked = true;
         OptMmcssToggle.IsChecked = true;
@@ -658,12 +665,11 @@ public partial class MainWindow
         _synchronizingOptimizationUi = false;
         OptimizationProfileText.Text = "Desempenho Extremo";
         OptimizationProfileDetail.Text = "Opções de sistema selecionadas; Spooler e WSearch ficam fora por segurança de uso.";
-        SetStatus("Perfil extremo selecionado");
     }
 
     private void BalancedProfile_Click(object sender, RoutedEventArgs e)
     {
-        SetControllerPreset(Array.Empty<string>(), "Padrão", "Nenhum tweak adicional selecionado; o Windows será consultado novamente antes de qualquer aplicação.");
+        SetControllerPreset(Array.Empty<string>(), "Padrão");
         _synchronizingOptimizationUi = true;
         OptTelemetryToggle.IsChecked = false;
         OptMmcssToggle.IsChecked = false;
@@ -677,7 +683,6 @@ public partial class MainWindow
         _synchronizingOptimizationUi = false;
         OptimizationProfileText.Text = "Equilibrado/Padrão";
         OptimizationProfileDetail.Text = "Retorna os ajustes gerenciados ao comportamento padrão do Windows.";
-        SetStatus("Perfil equilibrado selecionado");
     }
 
     private async void ApplyOptimization_Click(object sender, RoutedEventArgs e)
@@ -704,11 +709,11 @@ public partial class MainWindow
         if (changes.Count == 0)
         {
             await RefreshOptimizationStateAsync();
-            SetOptimizationProgress(false, "Estado real confirmado pelo Windows");
+            SetOptimizationProgress(false);
             SetStatus("Nenhuma alteração pendente");
             return;
         }
-        SetOptimizationProgress(true, $"ATIVANDO… preparando {changes.Count} alteração(ões)");
+        SetOptimizationProgress(true, $"Preparando {changes.Count} alterações");
 
         if (changes.Contains(OptimizationItem.PrintSpooler) || changes.Contains(OptimizationItem.WindowsSearch))
         {
@@ -720,7 +725,7 @@ public partial class MainWindow
         if (!restorePoint.Success)
         {
             SetBusy(false, "Aplicação cancelada");
-            SetOptimizationProgress(false, "Aplicação cancelada antes de alterar o Windows");
+            SetOptimizationProgress(false);
             _toastManager.Show("O ponto de restauração não foi criado; nenhuma alteração foi aplicada. " + restorePoint.Message, true);
             return;
         }
@@ -731,13 +736,13 @@ public partial class MainWindow
             SetBusy(true, $"Aplicando {GetOptimizationDisplayName(item)}...");
             var target = targets[item];
             MarkLegacyPending(item, target);
-            SetOptimizationProgress(true, $"ATIVANDO… {GetOptimizationDisplayName(item)}");
+            SetOptimizationProgress(true, $"Aplicando {GetOptimizationDisplayName(item)}");
             var result = target ? await _optimizationService.ApplyAsync(item) : await _optimizationService.RestoreAsync(item);
             results.Add(result.Success ? result.Message : $"Falhou: {GetOptimizationDisplayName(item)} — {result.Message}");
             await VerifyLegacyOptimizationAsync(item, target);
         }
-        SetBusy(false, "Optimization atualizada");
-        SetOptimizationProgress(false, "Estado real confirmado pelo Windows");
+        SetBusy(false, "Otimização atualizada");
+        SetOptimizationProgress(false);
         LastActionText.Text = "Estado do sistema atualizado";
         LastActionDetail.Text = string.Join(" ", results);
         _toastManager.Show(string.Join(" ", results), results.Any(r => r.StartsWith("Falhou", StringComparison.OrdinalIgnoreCase)));
@@ -835,7 +840,7 @@ public partial class MainWindow
         if (clickedButton is not null)
         {
             clickedButton.IsEnabled = true;
-            clickedButton.Content = originalContent ?? "Criar Ponto de Restauração";
+            clickedButton.Content = originalContent ?? "Criar ponto de restauração";
         }
         if (HomeRestoreTaskButton is not null && HomeRestoreTaskButton != clickedButton)
         {

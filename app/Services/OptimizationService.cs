@@ -103,7 +103,7 @@ public sealed class OptimizationService
     private static async Task<OptimizationActionResult> AjustarTelemetriaAsync(bool aplicar, CancellationToken cancellationToken)
     {
         if (aplicar && SystemSafeguard.IsNeverDisableService("DiagTrack"))
-            return OptimizationActionResult.Fail("Telemetria: operação bloqueada pela política de segurança do Dlrow. DiagTrack será preservado e nenhum serviço foi alterado.");
+            return OptimizationActionResult.Fail("Telemetria: operação bloqueada. O Aetheris preserva o DiagTrack e nenhum serviço foi alterado.");
 
         var mensagens = new List<string>();
         var falhou = false;

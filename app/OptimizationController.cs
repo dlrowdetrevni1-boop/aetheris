@@ -134,8 +134,8 @@ public sealed class OptimizationController
         cancellationToken.ThrowIfCancellationRequested();
         if (state && optionKey is "SysMain" or "DiagnosticServices")
             return OptimizationToggleResult.From(optionKey, false, false, true,
-                "Serviço protegido pela política de segurança do Dlrow.",
-                "Operação bloqueada: o Dlrow não desativa SysMain nem DiagTrack. Nenhuma alteração foi feita.");
+                "Serviço protegido pelo Aetheris.",
+                "Operação bloqueada: o Aetheris não desativa SysMain nem DiagTrack. Nenhuma alteração foi feita.");
         try
         {
             var before = GetStatusCore(optionKey, cancellationToken);
@@ -300,8 +300,8 @@ public sealed class OptimizationController
                 "Operação bloqueada: esse serviço é essencial para a estabilidade do Windows.");
         if (state && SystemSafeguard.IsNeverDisableService(serviceName))
             return OptimizationToggleResult.From(serviceName, false, false, true,
-                $"Serviço {serviceName} protegido pela política de segurança do Dlrow.",
-                "Operação bloqueada: o Dlrow não desativa este serviço. Nenhuma alteração foi feita.");
+                $"Serviço {serviceName} protegido pelo Aetheris.",
+                "Operação bloqueada: o Aetheris não desativa este serviço. Nenhuma alteração foi feita.");
 
         var servicePath = ServicesPath + serviceName;
         var startType = RegistryService.ReadDword(Registry.LocalMachine, servicePath, "Start");

@@ -899,38 +899,313 @@
                         <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><StackPanel><TextBlock Text="Configurações de energia" Style="{StaticResource SectionTitle}" /><Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Hibernação" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="powercfg /h on ou /h off" Style="{StaticResource SmallLabel}" /></StackPanel><ToggleButton x:Name="HibernateToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="HibernateToggle_Changed" Unchecked="HibernateToggle_Changed" /></Grid><Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Desbloquear opções avançadas" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="Exibe atributos ocultos conhecidos do plano de energia." Style="{StaticResource SmallLabel}" /></StackPanel><Button Grid.Column="1" Content="Aplicar" Style="{StaticResource SecondaryButton}" Click="UnlockPowerOptions_Click" Padding="10,5" /></Grid></StackPanel></Border>
                     </StackPanel></ScrollViewer>
                 </Grid>
-                <Grid x:Name="OptimizationPage" Visibility="Collapsed" Margin="34,22,24,14" ClipToBounds="True" UseLayoutRounding="True">
-                    <Grid x:Name="OptimizationModernPanel" Grid.RowSpan="3" Panel.ZIndex="20" Background="Transparent" Margin="0"><Grid><Grid.Resources>
-                    <Style x:Key="OptimizationOptionCard" TargetType="Border">
-                        <Setter Property="Background" Value="{StaticResource ThemeSurface}" />
-                        <Setter Property="CornerRadius" Value="10" />
-                        <Setter Property="Padding" Value="16,13" />
-                        <Setter Property="Margin" Value="0,0,0,6" />
-                        <Setter Property="SnapsToDevicePixels" Value="True" />
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{StaticResource ThemeRowHover}" />
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                    <Style x:Key="OptimizationCategoryPill" TargetType="Border">
-                        <Setter Property="Background" Value="Transparent" />
-                        <Setter Property="CornerRadius" Value="8" />
-                        <Setter Property="Padding" Value="12,9" />
-                        <Setter Property="Margin" Value="0,2,0,0" />
-                        <Setter Property="Cursor" Value="Hand" />
-                        <Setter Property="SnapsToDevicePixels" Value="True" />
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{StaticResource ThemeNavHover}" />
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                    <Style x:Key="OptimizationPillButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
-                        <Setter Property="Padding" Value="12,9" />
-                        <Setter Property="HorizontalContentAlignment" Value="Left" />
-                    </Style>
-                    </Grid.Resources><Grid.ColumnDefinitions><ColumnDefinition Width="222" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><StackPanel Grid.Column="0"><TextBlock Text="Otimização" Style="{StaticResource PageTitle}" Margin="12,34,0,18" /><Border><StackPanel><Border x:Name="OptimizationBasicCategoryItem" Style="{StaticResource OptimizationCategoryPill}" Background="{StaticResource ThemeSelected}" Tag="Basic" MouseLeftButtonUp="OptimizationCategory_MouseLeftButtonUp"><TextBlock Text="Básico" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /></Border><Border Style="{StaticResource OptimizationCategoryPill}" MouseLeftButtonUp="OptimizationCategory_MouseLeftButtonUp" Tag="Personalization"><TextBlock Text="Personalização" Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" /></Border><Border Style="{StaticResource OptimizationCategoryPill}" MouseLeftButtonUp="OptimizationCategory_MouseLeftButtonUp" Tag="Nvidia"><TextBlock Text="Painel NVIDIA" Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" /></Border><Border Style="{StaticResource OptimizationCategoryPill}" MouseLeftButtonUp="OptimizationCategory_MouseLeftButtonUp" Tag="Energy"><TextBlock Text="Energia" Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" /></Border><Border Style="{StaticResource OptimizationCategoryPill}" MouseLeftButtonUp="OptimizationCategory_MouseLeftButtonUp" Tag="Privacy"><TextBlock Text="Privacidade" Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" /></Border><Border Style="{StaticResource OptimizationCategoryPill}" MouseLeftButtonUp="OptimizationCategory_MouseLeftButtonUp" Tag="Tweaks"><TextBlock Text="Tweaks" Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" /></Border><Border Style="{StaticResource OptimizationCategoryPill}" MouseLeftButtonUp="OptimizationCategory_MouseLeftButtonUp" Tag="Cleanup"><TextBlock Text="Limpeza" Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" /></Border></StackPanel></Border><Border Margin="0,26,0,0"><StackPanel><TextBlock Text="Aplicar um perfil" Foreground="{StaticResource ThemeTextMuted}" FontSize="12.5" Margin="12,0,0,8" /><Button Content="Padrão" Style="{StaticResource OptimizationPillButton}" Click="BalancedProfile_Click" /><Button Content="Otimizado" Style="{StaticResource OptimizationPillButton}" Margin="0,2,0,0" Click="OptimizedProfile_Click" /><Button Content="Avançado" Style="{StaticResource OptimizationPillButton}" Margin="0,2,0,0" Click="ExtremeProfile_Click" /></StackPanel></Border></StackPanel><Grid Grid.Column="1" Margin="16,0,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions><Grid Grid.Row="0" Margin="0,0,0,12"><StackPanel><TextBlock Text="Configurações básicas" Foreground="{StaticResource ThemeTextStrong}" FontSize="16" FontWeight="Medium" /><TextBlock x:Name="OptimizationModernStateDetail" Text="Consultando o estado real do Windows..." Foreground="{StaticResource ThemeTextMid}" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap" /></StackPanel><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><ProgressBar x:Name="OptimizationModernProgress" Width="72" Height="4" IsIndeterminate="True" Style="{StaticResource FluidLoader}" Visibility="Collapsed" Margin="0,0,10,0" /></StackPanel></Grid><ScrollViewer x:Name="OptimizationExtendedScrollViewer" Grid.Row="2" Panel.ZIndex="2" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel x:Name="OptimizationExtendedHost" /></ScrollViewer><ScrollViewer x:Name="OptimizationBasicScrollViewer" Grid.Row="2" Panel.ZIndex="1" VerticalScrollBarVisibility="Auto"><StackPanel><TextBlock Text="Básico" Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" FontWeight="Medium" Margin="3,0,0,7" /><StackPanel><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Aceleração do mouse" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="MouseSpeed / Thresholds" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24MouseAccelerationTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24MouseAccelerationToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="MouseAcceleration" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Atualização automática de drivers" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" TextWrapping="Wrap" /><TextBlock Text="ExcludeWODriversInQualityUpdate" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24DriverUpdatesTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24DriverUpdatesToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="DriverUpdates" /></Grid></Border></StackPanel><TextBlock Text="Sistema e privacidade" Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" FontWeight="Medium" Margin="3,9,0,7" /><StackPanel><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Notificações globais" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="NoToastApplicationNotification" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24NotificationsTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24NotificationsToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="GlobalNotifications" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Apps UWP em segundo plano" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="GlobalUserDisabled" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24UwpBackgroundTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24UwpBackgroundToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="UwpBackground" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Atualização automática de mapas" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="mapsvc" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24MapsTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24MapsToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="MapsAutoUpdate" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Atualização da Microsoft Store" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="AutoDownload" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24StoreTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24StoreToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="StoreAutoDownload" /></Grid></Border></StackPanel><TextBlock Text="Desempenho e jogos" Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" FontWeight="Medium" Margin="3,9,0,7" /><StackPanel><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Otimizações de Tela Cheia (FSO)" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" TextWrapping="Wrap" /><TextBlock Text="GameDVR_FSEBehaviorMode / DisabledDXMAXAptitudes" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" TextWrapping="Wrap" /><TextBlock x:Name="Opt24FsoTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24FsoToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="FullscreenOptimizations" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Game Bar / DVR" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="AllowGameDVR / AppCaptureEnabled" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24GameBarTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24GameBarToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="GameBar" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Indexação Windows Search" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="Serviço WSearch" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24SearchTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24SearchToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="WindowsSearch" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="HAGS" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="HwSchMode = 2" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24HagsTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24HagsToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="Hags" /></Grid></Border></StackPanel><TextBlock Text="Serviços e background" Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" FontWeight="Medium" Margin="3,9,0,7" /><StackPanel><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="SysMain / Superfetch" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="SysMain + EnableSuperfetch" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24SysMainTag" AutomationProperties.AutomationId="Opt24SysMainTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24SysMainToggle" AutomationProperties.Name="SysMain (protegido)" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="SysMain" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Serviços de impressão" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="Print Spooler" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24SpoolerTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24SpoolerToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="PrintSpooler" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Serviços de diagnóstico" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" TextWrapping="Wrap" /><TextBlock Text="DiagTrack + diagnosticshub.standardcollector.service" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" TextWrapping="Wrap" /><TextBlock x:Name="Opt24DiagnosticsTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24DiagnosticsToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="DiagnosticServices" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Pausar Atualizações do Windows" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" TextWrapping="Wrap" /><TextBlock Text="Serviço wuauserv" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24WindowsUpdateTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24WindowsUpdateToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="WindowsUpdatePause" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Otimização de entrega" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="Serviço DoSvc" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24DeliveryTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24DeliveryToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="DeliveryOptimization" /></Grid></Border><Border Style="{StaticResource OptimizationOptionCard}" MouseLeftButtonUp="OptimizationCard_MouseLeftButtonUp"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Inicialização do Microsoft Edge" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" TextWrapping="Wrap" /><TextBlock Text="StartupBoost / BackgroundMode" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /><TextBlock x:Name="Opt24EdgeTag" Text="Verificando" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></StackPanel><ToggleButton x:Name="Opt24EdgeToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="EdgeBackground" /></Grid></Border></StackPanel><StackPanel Margin="0,14,0,0" /><Border Background="{StaticResource ThemeSurface}" CornerRadius="8" Padding="12" Margin="0,7,0,20"><Grid><TextBlock x:Name="OptimizationModernStateText" Text="0 opções selecionadas" Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" VerticalAlignment="Center" /><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Criar Ponto de Restauração" Style="{StaticResource SecondaryButton}" Padding="13,8" Margin="0,0,8,0" Click="CreateRestorePoint_Click" ToolTip="Cria um ponto de restauração oficial do Windows (VSS Safe Fallback) antes de aplicar os ajustes" /><Button Content="Aplicar alterações" Style="{StaticResource PrimaryButton}" Padding="15,8" Click="ApplyOptimizationController_Click" /></StackPanel></Grid></Border></StackPanel></ScrollViewer></Grid></Grid></Grid>
+                <Grid x:Name="OptimizationPage" Visibility="Collapsed" Margin="34,22,24,14" UseLayoutRounding="True">
+                    <Grid x:Name="OptimizationModernPanel" Grid.RowSpan="3" Panel.ZIndex="20" Background="Transparent">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Otimizações" Style="{StaticResource PageTitle}" />
+                                <TextBlock Text="O estado de cada ajuste é lido do Windows antes e depois de aplicar." Style="{StaticResource PageLead}" />
+                            </StackPanel>
+                            <ProgressBar x:Name="OptimizationModernProgress" Width="72" Height="4" HorizontalAlignment="Right" VerticalAlignment="Center" IsIndeterminate="True" Style="{StaticResource FluidLoader}" Visibility="Collapsed" />
+                        </Grid>
+                        <StackPanel x:Name="OptimizationTabs" Grid.Row="1" Orientation="Horizontal" Margin="-12,18,0,22">
+                            <Button Content="Essenciais" Tag="Basic" Style="{StaticResource TabButtonActive}" Click="OptimizationCategory_Click" />
+                            <Button Content="Personalização" Tag="Personalization" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="OptimizationCategory_Click" />
+                            <Button Content="Energia" Tag="Energy" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="OptimizationCategory_Click" />
+                            <Button Content="Privacidade" Tag="Privacy" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="OptimizationCategory_Click" />
+                            <Button Content="Kernel" Tag="Tweaks" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="OptimizationCategory_Click" />
+                            <Button Content="Limpeza" Tag="Cleanup" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="OptimizationCategory_Click" />
+                        </StackPanel>
+                        <ScrollViewer x:Name="OptimizationExtendedScrollViewer" Grid.Row="2" Margin="-12,0,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <StackPanel x:Name="OptimizationExtendedHost" Margin="12,0,22,16" />
+                        </ScrollViewer>
+                        <Grid x:Name="OptimizationBasicPanel" Grid.Row="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ScrollViewer x:Name="OptimizationBasicScrollViewer" Margin="-12,0,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="12,0,22,16">
+                                    <TextBlock Text="Entrada e drivers" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar aceleração do mouse" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="O ponteiro percorre sempre a mesma distância para o mesmo movimento da mão." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24MouseAccelerationTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24MouseAccelerationToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar aceleração do mouse" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="MouseAcceleration" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Tirar drivers do Windows Update" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="O Windows deixa de trocar drivers por conta própria junto com as atualizações." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24DriverUpdatesTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24DriverUpdatesToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Tirar drivers do Windows Update" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="DriverUpdates" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <TextBlock Text="Sistema e privacidade" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar notificações de aplicativos" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Nenhum aplicativo mostra avisos na tela nem na central de notificações." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24NotificationsTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24NotificationsToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar notificações de aplicativos" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="GlobalNotifications" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Impedir apps em segundo plano" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Aplicativos da Microsoft Store param de rodar quando estão fechados." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24UwpBackgroundTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24UwpBackgroundToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Impedir apps em segundo plano" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="UwpBackground" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar atualização de mapas" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Para o serviço que baixa mapas offline do Windows." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24MapsTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24MapsToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar atualização de mapas" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="MapsAutoUpdate" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar atualização automática da Store" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Aplicativos da Store só atualizam quando você pedir." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24StoreTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24StoreToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar atualização automática da Store" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="StoreAutoDownload" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <TextBlock Text="Desempenho e jogos" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar otimizações de tela cheia" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Jogos em tela cheia usam o modo exclusivo, sem a camada de composição do Windows." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24FsoTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24FsoToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar otimizações de tela cheia" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="FullscreenOptimizations" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar Game Bar e gravação" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Desliga a sobreposição do Xbox e a captura em segundo plano." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24GameBarTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24GameBarToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar Game Bar e gravação" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="GameBar" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar indexação de pesquisa" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Para o serviço que indexa arquivos. A pesquisa do Windows fica mais lenta." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24SearchTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24SearchToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar indexação de pesquisa" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="WindowsSearch" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Ativar agendamento de GPU por hardware" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="A placa de vídeo passa a gerenciar a própria fila de quadros (HAGS)." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24HagsTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24HagsToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Ativar agendamento de GPU por hardware" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="Hags" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <TextBlock Text="Serviços em segundo plano" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar SysMain" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="O Aetheris não desativa o pré-carregamento de aplicativos. Se outro programa desativou, desligue aqui para restaurar." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24SysMainTag" AutomationProperties.AutomationId="Opt24SysMainTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24SysMainToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="SysMain (protegido)" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="SysMain" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar spooler de impressão" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Só para quem não usa impressora neste PC." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24SpoolerTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24SpoolerToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar spooler de impressão" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="PrintSpooler" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar serviços de diagnóstico" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="O Aetheris não para o DiagTrack. Se outro programa parou, desligue aqui para restaurar." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24DiagnosticsTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24DiagnosticsToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar serviços de diagnóstico" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="DiagnosticServices" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Pausar o Windows Update" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="Para o serviço de atualização até você religar. Correções de segurança deixam de chegar." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24WindowsUpdateTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24WindowsUpdateToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Pausar o Windows Update" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="WindowsUpdatePause" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Desativar otimização de entrega" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="O PC deixa de trocar partes de atualizações com outros computadores." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24DeliveryTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24DeliveryToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Desativar otimização de entrega" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="DeliveryOptimization" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                    <dlrow:OptionRow MouseLeftButtonUp="OptimizationRow_MouseLeftButtonUp">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0">
+                                                <TextBlock Text="Impedir o Edge em segundo plano" Style="{StaticResource RowTitle}" />
+                                                <TextBlock Text="O Edge não inicia com o Windows nem continua rodando depois de fechado." Style="{StaticResource RowDetail}" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="Opt24EdgeTag" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                            <ToggleButton x:Name="Opt24EdgeToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Impedir o Edge em segundo plano" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="EdgeBackground" />
+                                        </Grid>
+                                    </dlrow:OptionRow>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Border Grid.Row="1" Style="{StaticResource ActionBar}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Perfil" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Border Style="{StaticResource SegmentTrack}" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="OptimizationPresetDefaultButton" Content="Padrão" Style="{StaticResource TabButton}" Click="BalancedProfile_Click" ToolTip="Desliga todos os ajustes desta lista e volta ao comportamento do Windows." />
+                                                <Button x:Name="OptimizationPresetOptimizedButton" Content="Otimizado" Style="{StaticResource TabButton}" Click="OptimizedProfile_Click" ToolTip="Entrada, captura, segundo plano e agendamento de GPU. Não mexe em serviços críticos." />
+                                                <Button x:Name="OptimizationPresetAdvancedButton" Content="Avançado" Style="{StaticResource TabButton}" Click="ExtremeProfile_Click" ToolTip="Liga tudo o que está disponível. Pode afetar atualizações e serviços opcionais." />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="20,0,16,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="OptimizationModernStateText" Text="Lendo o estado do Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="OptimizationModernStateDetail" Text="Os interruptores aparecem como o Windows está agora." Style="{StaticResource RowDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Criar ponto de restauração" Style="{StaticResource SecondaryButton}" Click="CreateRestorePoint_Click" ToolTip="Pede ao Windows um ponto de restauração agora, sem aplicar nada." />
+                                        <Button x:Name="ApplyOptimizationControllerButton" Content="Aplicar alterações" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" IsEnabled="False" Click="ApplyOptimizationController_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
                     <StackPanel Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,14"><TextBlock Text="Otimizações" Style="{StaticResource PageTitle}" /><TextBlock Text="Estado real do Windows 10: Registro, serviços e APIs consultados antes de cada ação." Style="{StaticResource PageLead}" /></StackPanel>
                     <Border Grid.Row="1" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,12" Padding="16,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock x:Name="OptimizationStateHeadline" Text="Consultando o estado do Windows..." FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,4,0,1" /><TextBlock x:Name="OptimizationStateDetail" Text="Os controles serão sincronizados antes de serem exibidos." Style="{StaticResource SmallLabel}" /></StackPanel><Button Grid.Column="1" Content="Atualizar estado" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Click="RefreshOptimization_Click" /></Grid></Border>
                     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed"><Grid Margin="0,0,4,0"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

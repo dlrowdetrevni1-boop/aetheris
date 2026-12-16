@@ -81,7 +81,11 @@
             </Setter>
         </Style>
 
-        <!-- ============================ SUPERFÍCIE ======================== -->
+        <!-- ============================ SUPERFÍCIE ========================
+             A tela é o próprio campo: seções ficam direto sobre ele, separadas
+             por título, espaço e fio. Superfície só existe para o que é objeto
+             (um bloco de jogo, a barra de ação, uma saída de comando, um aviso).
+             ============================================================== -->
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource ThemeSurface}" />
             <Setter Property="BorderThickness" Value="0" />
@@ -95,13 +99,73 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="{StaticResource ThemeHairline}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
-            <Setter Property="Padding" Value="2,13" />
+            <Setter Property="Padding" Value="0,13" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- Linha de opção: a linha inteira responde ao ponteiro e ao clique -->
+        <Style TargetType="{x:Type dlrow:OptionRow}">
+            <Setter Property="Padding" Value="0,13" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type dlrow:OptionRow}">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Wash" CornerRadius="8" Margin="-12,0" Background="{StaticResource ThemeNavHover}" Opacity="0" IsHitTestVisible="False" />
+                            <Border BorderBrush="{StaticResource ThemeHairline}" BorderThickness="0,0,0,1" IsHitTestVisible="False" />
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Wash" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Wash" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Barra de ação presa ao pé da tela: resumo à esquerda, a ação principal à direita -->
+        <Style x:Key="ActionBar" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource ThemeSurface}" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="Margin" Value="0,12,0,0" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- Saída de comando, relatório ou leitura longa -->
+        <Style x:Key="Well" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource ThemeSurface}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- Aviso: fundo tingido só quando há um risco real a comunicar -->
+        <Style x:Key="Notice" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- Grupo de abas ou de opções exclusivas dentro de uma trilha -->
+        <Style x:Key="SegmentTrack" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource ThemeSurfaceAlt}" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
         <!-- ============================ TEXTO =============================
              Escala: 11.5 legenda · 12.5 apoio · 13.5 corpo · 16 seção · 22 página.
-             Ênfase é peso Medium e cor, nunca negrito.
+             Ênfase é peso Medium e cor, nunca negrito. Sem caixas, é a escala
+             que dá a estrutura: página, seção, linha, apoio.
              ============================================================== -->
         <Style x:Key="SmallLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5" />
@@ -126,11 +190,69 @@
             <Setter Property="Margin" Value="0,6,0,0" />
         </Style>
 
-        <!-- Título de um grupo dentro da página -->
+        <!-- Título de uma seção da página -->
         <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- Frase que acompanha o título de uma seção -->
+        <Style x:Key="SectionLead" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="MaxWidth" Value="720" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+
+        <!-- Linha de lista: o nome em cima, a explicação embaixo -->
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="RowDetail" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+        </Style>
+
+        <!-- Estado lido do Windows, ao lado do controle que o altera -->
+        <Style x:Key="RowState" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+
+        <!-- Rótulo e valor de uma leitura -->
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+        </Style>
+
+        <Style x:Key="FieldValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="NoticeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="MonoText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMid}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
 

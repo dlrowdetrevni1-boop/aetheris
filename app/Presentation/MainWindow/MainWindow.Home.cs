@@ -59,8 +59,12 @@ public partial class MainWindow
     private async void OptimizeAllFromHome_Click(object sender, RoutedEventArgs e)
     {
         await SwitchPageAsync(nameof(OptimizationPage));
+        SetActiveOptimizationCategory("Basic", animate: false);
+        // A troca de página dispara uma releitura do Windows. O perfil só é marcado depois
+        // dela; marcado antes, a releitura devolveria os interruptores ao estado atual.
+        await RefreshOptimizationControllerStateAsync();
         OptimizedProfile_Click(sender, e);
-        _toastManager.Show("Perfil \"Otimizado\" selecionado. Revise os ajustes e clique em Aplicar para confirmar.");
+        _toastManager.Show("Perfil Otimizado marcado. Revise a lista e aplique.");
     }
 
     private void UpdateHomeHardwareCards(HardwareTelemetrySnapshot snapshot)

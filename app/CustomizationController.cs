@@ -31,36 +31,37 @@ public sealed class CustomizationController
     private const string TcpNoDelayValue = "TCPNoDelay";
     private const string PriorityControlPath = @"SYSTEM\CurrentControlSet\Control\PriorityControl";
 
+    // O título diz o que acontece ao ligar o interruptor; o detalhe, o que muda para quem usa o PC.
+    // A chave de Registro ou o serviço lido aparece no estado devolvido por ReadCore.
     public static IReadOnlyList<CustomizationOption> PrivacyOptions { get; } = new CustomizationOption[]
     {
-        new("WindowsTelemetry", "Desativar Telemetria do Windows", "DiagTrack e dmwappushservice; ambos precisam existir para a ação ser aplicada.", true, true),
-        new("LocationTracking", "Desativar rastreamento de localização", "ConsentStore\\location\\Value em HKCU; somente o valor existente é alterado.", false, true),
-        new("AdvertisingId", "Desativar identificador de anúncios", "AdvertisingInfo\\Enabled em HKCU.", false, true),
-        new("DiagnosticFeedback", "Desativar diagnóstico e feedback", "NumberOfSIUFInPeriod em HKCU; valor padrão é usado quando a regra não existe.", false, true)
+        new("WindowsTelemetry", "Desativar telemetria do Windows", "O Aetheris não para os serviços de telemetria. Se outro programa parou, desligue aqui para restaurar.", true, true),
+        new("LocationTracking", "Negar acesso à localização", "Aplicativos e sites deixam de receber a posição deste PC.", false, true),
+        new("AdvertisingId", "Desativar identificador de anúncios", "Aplicativos deixam de usar um identificador único para personalizar anúncios.", false, true),
+        new("DiagnosticFeedback", "Desativar pedidos de feedback", "O Windows para de pedir avaliações e opiniões.", false, true)
     };
 
     public static IReadOnlyList<CustomizationOption> TweaksOptions { get; } = new CustomizationOption[]
     {
-        new("MmcssGaming", "Agendador Multimídia MMCSS para Jogos", "NetworkThrottlingIndex=0xFFFFFFFF e SystemResponsiveness=0 em HKLM Multimedia SystemProfile.", false, true),
-        new("KernelMemoryPaging", "Retenção de Kernel na RAM (DisablePagingExecutive)", "DisablePagingExecutive=1 em Session Manager Memory Management; elimina stutter de paginação.", false, true),
-        new("Win32PrioritySeparation", "Prioridade de processamento para jogos", "Win32PrioritySeparation em HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl.", false, true),
-        new("DynamicTick", "Desativar Dynamic Tick", "Configuração BCD do carregador atual; exige reinicialização para produzir efeito completo.", false, true)
+        new("MmcssGaming", "Priorizar jogos no agendador multimídia", "O Windows deixa de reservar CPU para tarefas de fundo e de limitar a rede enquanto há áudio ou vídeo tocando.", false, true),
+        new("KernelMemoryPaging", "Manter o núcleo do Windows na RAM", "Drivers e o núcleo do sistema ficam sempre na memória, sem ir para o arquivo de paginação.", false, true),
+        new("Win32PrioritySeparation", "Priorizar o programa em primeiro plano", "O jogo ou aplicativo em foco recebe mais tempo de CPU que os de fundo.", false, true),
+        new("DynamicTick", "Desativar dynamic tick", "O relógio do sistema passa a bater em intervalo fixo. Só vale depois de reiniciar.", false, true)
     };
 
     public static IReadOnlyList<CustomizationOption> PersonalizationOptions { get; } = new CustomizationOption[]
     {
-        new("VisualEffects", "Reduzir efeitos visuais", "VisualFXSetting em HKCU; restauração usa o valor padrão existente.", false, true),
-        new("Transparency", "Transparência do Windows", "EnableTransparency em HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize.", false, true),
-        new("WebSearch", "Resultados da internet na Pesquisa", "BingSearchEnabled quando a política já existe no Windows.", false, true),
-        new("CustomerExperience", "Experiência do Cliente", "NumberOfSIUFInPeriod em HKCU; o estado é compartilhado com diagnóstico/feedback.", false, true),
-        new("RecommendedApps", "Aplicativos recomendados no menu Iniciar", "ContentDeliveryManager: sugestões e instalações silenciosas já existentes.", false, true),
-        new("NewsInterests", "Notícias e Interesses", "Feeds\\ShellFeedsTaskbarViewMode, quando exposto pela versão do Windows.", false, true),
-        new("TaskbarIcons", "Mostrar todos os ícones na barra de tarefas", "EnableAutoTray em Explorer\\Advanced.", false, true),
-        new("FastStartup", "Inicialização rápida do Windows", "HiberbootEnabled em HKLM; a alteração pode afetar desligamento híbrido.", false, true),
-        new("RecentItems", "Exibir itens recentes e frequentemente usados", "Start_TrackDocs em Explorer\\Advanced.", false, true),
-        new("ContextMenuDelay", "Atraso do menu de contexto", "MenuShowDelay em milissegundos; use o seletor de valor.", false, true),
-        new("TaskView", "Mostrar Visão de Tarefas", "ShowTaskViewButton em Explorer\\Advanced.", false, true),
-        new("Spotlight", "Spotlight", "ContentDeliveryManager: conteúdo rotativo quando os valores existem.", false, true),
+        new("VisualEffects", "Reduzir efeitos visuais", "Troca animações e sombras do Windows pelo modo de melhor desempenho.", false, true),
+        new("Transparency", "Desativar transparência", "Barra de tarefas, menu Iniciar e janelas ficam com fundo sólido.", false, true),
+        new("WebSearch", "Tirar resultados da web da pesquisa", "A pesquisa do menu Iniciar mostra só o que está neste PC.", false, true),
+        new("RecommendedApps", "Tirar aplicativos sugeridos do menu Iniciar", "O Windows para de sugerir e de instalar aplicativos por conta própria.", false, true),
+        new("NewsInterests", "Ocultar Notícias e interesses", "Remove o painel de notícias da barra de tarefas.", false, true),
+        new("TaskbarIcons", "Mostrar todos os ícones da bandeja", "Nenhum ícone fica escondido atrás da seta da barra de tarefas.", false, true),
+        new("FastStartup", "Inicialização rápida do Windows", "O Windows guarda parte da sessão ao desligar para ligar mais depressa. É o padrão do sistema.", false, true),
+        new("RecentItems", "Mostrar itens recentes", "Arquivos e pastas usados há pouco aparecem no menu Iniciar e no Explorador.", false, true),
+        new("ContextMenuDelay", "Atraso dos menus", "Tempo que um submenu leva para abrir depois que o ponteiro para sobre ele.", false, true),
+        new("TaskView", "Mostrar o botão Visão de Tarefas", "Mantém o botão de áreas de trabalho na barra de tarefas.", false, true),
+        new("Spotlight", "Desativar Windows Spotlight", "A tela de bloqueio para de trocar imagens e de mostrar dicas.", false, true),
     };
 
     /// <summary>Lê os estados das opções informadas sem bloquear a interface.</summary>
@@ -95,7 +96,6 @@ public sealed class CustomizationController
                 "VisualEffects" => Status(option, RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects", "VisualFXSetting") == 2, true, "VisualFXSetting lido de HKCU."),
                 "Transparency" => Status(option, RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency") == 0, true, "EnableTransparency lido de HKCU."),
                 "WebSearch" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 1) == 0, true, "BingSearchEnabled lido de HKCU; valor ausente usa o padrão do Windows."),
-                "CustomerExperience" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, SiufRulesPath, "NumberOfSIUFInPeriod", 1) == 0, true, "Regra SIUF lida de HKCU; valor ausente usa o padrão do Windows."),
                 "RecentItems" => Status(option, RegistryService.ReadString(Registry.CurrentUser, ExplorerAdvancedPath, "Start_TrackDocs") != "0", true, "Start_TrackDocs lido de Explorer\\Advanced."),
                 "ContextMenuDelay" => Status(option, RegistryService.ReadString(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay") == "0", true, "MenuShowDelay lido de HKCU."),
                 _ => new CustomizationStatus(option.Key, false, option.IsSupported, option.Detail + (option.IsSupported ? " Estado não exposto nesta edição." : " Não suportado com segurança."))
@@ -114,7 +114,7 @@ public sealed class CustomizationController
         if (option is null) return Result(key, false, false, false, "Opção desconhecida.");
         if (!option.IsSupported) return Result(key, false, false, false, option.Detail + " Nenhuma alteração foi feita.");
         if (key.Equals("WindowsTelemetry", StringComparison.OrdinalIgnoreCase) && enabled)
-            return Result(key, false, false, true, "Operação bloqueada: DiagTrack é preservado pela política de segurança do Dlrow. Nenhum serviço foi alterado.");
+            return Result(key, false, false, true, "Operação bloqueada: o Aetheris preserva o DiagTrack. Nenhum serviço foi alterado.");
         try
         {
             var before = ReadCore(option);
@@ -185,9 +185,6 @@ public sealed class CustomizationController
                     break;
                 case "WebSearch":
                     RegistryService.SetDwordOrThrow(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", enabled ? 0 : 1);
-                    break;
-                case "CustomerExperience":
-                    RegistryService.SetDwordOrThrow(Registry.CurrentUser, SiufRulesPath, "NumberOfSIUFInPeriod", enabled ? 0 : 1);
                     break;
                 case "RecentItems":
                 case "RecentDocsTracking":

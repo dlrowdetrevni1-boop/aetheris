@@ -84,7 +84,7 @@ public sealed class StartupService
                         Id = $"disabled:{hiveName}:{name}",
                         Name = name,
                         Command = command,
-                        Location = $"Backup dlrow · {hiveName}",
+                        Location = $"Guardado pelo Aetheris ({hiveName})",
                         Detail = command,
                         Status = "Desativado",
                         Enabled = false,
@@ -113,7 +113,7 @@ public sealed class StartupService
                     Id = $"folder-disabled:{backup}",
                     Name = Path.GetFileName(original),
                     Command = original,
-                    Location = "Backup dlrow · pasta Startup",
+                    Location = "Guardado pelo Aetheris (pasta Inicializar)",
                     Detail = original,
                     Status = "Desativado",
                     Enabled = false,
@@ -200,7 +200,7 @@ public sealed class StartupService
             using var writable = root.OpenSubKey(RunPath, writable: true);
             if (writable is null) return new(false, $"{item.Name}: chave Run sem permissão de escrita.");
             writable.DeleteValue(valueName, throwOnMissingValue: false);
-            return new(true, $"{item.Name} desativado e guardado no backup do dlrow.");
+            return new(true, $"{item.Name} desativado e guardado pelo Aetheris.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível desativar.", exception.Message); }
     }
@@ -273,7 +273,7 @@ public sealed class StartupService
             if (File.Exists(destination)) destination = Path.Combine(backupFolder, Guid.NewGuid().ToString("N") + "-" + Path.GetFileName(original));
             File.Move(original, destination);
             File.WriteAllText(destination + ".source", original);
-            return new(true, $"{item.Name} desativado e movido para o backup do dlrow.");
+            return new(true, $"{item.Name} desativado e guardado pelo Aetheris.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível desativar o arquivo.", exception.Message); }
     }

@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    Abre o Aetheris, percorre todas as páginas pela barra lateral e salva uma captura de cada uma.
+    Abre o Aetheris, percorre as páginas, as subpáginas e as abas, e salva uma captura de cada uma.
 
 .DESCRIPTION
-    Serve a dois propósitos: prova que o app inicia e que cada página abre sem derrubar o processo,
+    Serve a dois propósitos: prova que o app inicia e que cada tela abre sem derrubar o processo,
     e deixa imagens reais da interface para revisão visual. Usa UI Automation, então precisa de uma
     sessão de desktop interativa (o runner windows-latest do GitHub Actions tem uma).
 #>
@@ -45,6 +45,25 @@ function Find-Element([System.Windows.Automation.AutomationProperty]$Property, [
 
 function Invoke-Element($Element) {
     $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+# Um passo é o nome exato de um botão ou, com '#' na frente, o AutomationId de um elemento.
+# Procurar só por botões evita cair no título da página, que costuma ter o mesmo texto do item de navegação.
+function Find-Step([string]$Step) {
+    if ($Step.StartsWith('#')) {
+        return Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $Step.Substring(1)
+    }
+    $byName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Step)
+    $isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $condition = New-Object System.Windows.Automation.AndCondition($byName, $isButton)
+    return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
+function Open-Step([string]$Step, [int]$WaitMs) {
+    $element = Find-Step $Step
+    if (-not $element) { throw "Elemento não encontrado: $Step" }
+    Invoke-Element $element
+    Start-Sleep -Milliseconds $WaitMs
 }
 
 function Save-Capture([string]$Name) {
@@ -97,15 +116,34 @@ try {
         '11-ajustes'        = 'Perfil e ajustes'
     }
     foreach ($entry in $pages.GetEnumerator()) {
-        $button = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) $entry.Value
-        if (-not $button) { throw "Item de navegação não encontrado: $($entry.Value)" }
-        Invoke-Element $button
-        Start-Sleep -Milliseconds 2500
+        Open-Step $entry.Value 2500
         Save-Capture $entry.Key
     }
 
+    # Subpáginas e abas: cada caminho parte de um item da barra lateral.
+    $views = [ordered]@{
+        '02a-processador'               = @('Componentes', 'Processador')
+        '02b-placa-de-video'            = @('Componentes', 'Placa de vídeo')
+        '02c-memoria'                   = @('Componentes', 'Memória')
+        '02d-armazenamento'             = @('Componentes', 'Armazenamento')
+        '02e-entrada'                   = @('Componentes', 'Entrada')
+        '05a-otimizacoes-perfil'        = @('Otimizações', 'Avançado')
+        '05b-otimizacoes-personalizacao' = @('Otimizações', 'Personalização')
+        '05c-otimizacoes-energia'       = @('Otimizações', 'Energia')
+        '05d-otimizacoes-privacidade'   = @('Otimizações', 'Privacidade')
+        '05e-otimizacoes-kernel'        = @('Otimizações', 'Kernel')
+        '05f-otimizacoes-limpeza'       = @('Otimizações', 'Limpeza')
+        '06a-debloat-inicializacao'     = @('Debloat', '#DebloatStartupTabButton')
+        '06b-debloat-servicos'          = @('Debloat', '#DebloatServicesTabButton')
+        '06c-debloat-padroes'           = @('Debloat', '#DebloatDefaultsTabButton')
+    }
+    foreach ($view in $views.GetEnumerator()) {
+        foreach ($step in $view.Value) { Open-Step $step 1800 }
+        Save-Capture $view.Key
+    }
+
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
-    Invoke-Element (Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Início')
+    Open-Step 'Início' 600
     $bounds = $window.Current.BoundingRectangle
     [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 44)), ([int]($bounds.Y + 240))
     Start-Sleep -Milliseconds 1500

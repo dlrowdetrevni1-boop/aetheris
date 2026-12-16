@@ -43,7 +43,7 @@ public sealed class AdvancedHardwareService
         var power = RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff") == 1;
         var hags = RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode") == 2;
         // O nome "Desempenho Máximo" é ambíguo no Windows localizado e pode ser um plano customizado.
-        // Identificamos o plano oficial pelo GUID ou pelo GUID que o próprio Dlrow criou.
+        // Identificamos o plano oficial pelo GUID ou pelo GUID que o próprio Aetheris criou.
         var activeScheme = ProcessRunner.RunCommand("powercfg.exe", "/getactivescheme", timeoutMs: 3000).Combined;
         var activeGuid = ExtractSchemeGuid(activeScheme);
         var managedGuid = ReadManagedUltimateGuid();

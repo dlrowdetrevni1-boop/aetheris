@@ -23,7 +23,7 @@ public static class SystemSafeguard
 
     private static readonly HashSet<string> NeverDisableServices = new(StringComparer.OrdinalIgnoreCase)
     {
-        // User-requested safety policy: these diagnostic/compatibility services must never be disabled by Dlrow.
+        // User-requested safety policy: these diagnostic/compatibility services must never be disabled by Aetheris.
         "PcaSvc", "DPS", "DiagTrack", "SysMain", "Sysmon"
     };
 

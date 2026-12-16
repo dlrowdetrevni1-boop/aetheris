@@ -6,8 +6,10 @@ using Microsoft.Win32;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media.Animation;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -17,7 +19,7 @@ using System.Windows.Threading;
 namespace DlrowOptimizer;
 
 /// <summary>
-/// Construção da UI dinâmica das sub-abas de Otimização e toggles de Personalização, Segurança, Privacidade e Tweaks.
+/// Abas da tela de Otimizações montadas em código: Personalização, Privacidade e Kernel, e a troca entre abas.
 /// Parte de <see cref="MainWindow"/> extraída do monólito original de 2.841 linhas.
 /// </summary>
 public partial class MainWindow
@@ -28,7 +30,7 @@ public partial class MainWindow
 
     private readonly Dictionary<string, FrameworkElement> _optimizationSections = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly Dictionary<string, Border> _customizationRows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, OptionRow> _customizationRows = new(StringComparer.OrdinalIgnoreCase);
 
     private string _activeOptimizationCategory = "Basic";
 
@@ -44,68 +46,32 @@ public partial class MainWindow
         _customizationControls.Clear();
         _customizationRows.Clear();
 
-        var personalization = BuildCustomizationSection("Personalization", "PERSONALIZAÇÃO", "Ajustes de shell e perfil do usuário, sempre lidos de HKCU antes da aplicação.", CustomizationController.PersonalizationOptions);
-        var privacy = BuildCustomizationSection("Privacy", "PRIVACIDADE", "Estados reais de privacidade por Registro e serviços existentes do Windows.", CustomizationController.PrivacyOptions);
-        var tweaks = BuildCustomizationSection("Tweaks", "TWEAKS", "Ajustes reversíveis de entrada, rede e prioridade com resultado explicado.", CustomizationController.TweaksOptions);
-        var energy = BuildEnergySection();
-        var cleanup = BuildCleanupSection();
-        _optimizationSections["Personalization"] = personalization;
-        _optimizationSections["Privacy"] = privacy;
-        _optimizationSections["Tweaks"] = tweaks;
-        _optimizationSections["Energy"] = energy;
-        _optimizationSections["Cleanup"] = cleanup;
-        OptimizationExtendedHost.Children.Add(personalization);
-        OptimizationExtendedHost.Children.Add(privacy);
-        OptimizationExtendedHost.Children.Add(tweaks);
-        OptimizationExtendedHost.Children.Add(energy);
-        OptimizationExtendedHost.Children.Add(cleanup);
+        _optimizationSections["Personalization"] = BuildCustomizationSection("Personalization", "Barra de tarefas, menu Iniciar e efeitos do Windows. Cada interruptor aplica na hora.", CustomizationController.PersonalizationOptions);
+        _optimizationSections["Privacy"] = BuildCustomizationSection("Privacy", "O que o Windows coleta e compartilha deste PC. Cada interruptor aplica na hora.", CustomizationController.PrivacyOptions);
+        _optimizationSections["Tweaks"] = BuildCustomizationSection("Tweaks", "Agendador, memória e relógio do sistema. Mexa só se souber o que cada ajuste faz.", CustomizationController.TweaksOptions);
+        _optimizationSections["Energy"] = BuildEnergySection();
+        _optimizationSections["Cleanup"] = BuildCleanupSection();
+        foreach (var section in _optimizationSections.Values)
+        {
+            OptimizationExtendedHost.Children.Add(section);
+        }
         SetActiveOptimizationCategory(_activeOptimizationCategory, animate: false);
     }
 
     /// <summary>
-    /// Geometrias vetoriais dos icones das linhas de opcao. Sao Path preenchidos,
-    /// entao permanecem nitidos em qualquer DPI e nao dependem de fonte de icones.
+    /// Monta o conteúdo de uma aba: uma frase de contexto e as linhas de opção direto sobre
+    /// o fundo da tela. O nome da seção é a própria aba, então o conteúdo não o repete.
     /// </summary>
-    private static readonly Dictionary<string, string> CustomizationSectionIcons = new(StringComparer.OrdinalIgnoreCase)
+    private StackPanel BuildCustomizationSection(string key, string lead, IReadOnlyList<CustomizationOption> options)
     {
-        ["Personalization"] = "M3 5 h9 v2 H3 Z M16 5 h5 v2 h-5 Z M14 3.5 h2 v5 h-2 Z M3 11 h4 v2 H3 Z M11 11 h10 v2 H11 Z M9 9.5 h2 v5 H9 Z M3 17 h11 v2 H3 Z M18 17 h3 v2 h-3 Z M16 15.5 h2 v5 h-2 Z",
-        ["Privacy"] = "M12 5 C6.5 5 2.7 9 1.5 12 2.7 15 6.5 19 12 19 17.5 19 21.3 15 22.5 12 21.3 9 17.5 5 12 5 Z M12 15.2 A3.2 3.2 0 1 1 12 8.8 3.2 3.2 0 0 1 12 15.2 Z",
-        ["Tweaks"] = "M14.7 2 A6 6 0 0 0 9.3 10.6 L2 17.9 V22 h4.1 l7.3-7.3 A6 6 0 0 0 22 9.3 l-3.2 3.2 -3.3-3.3 3.2-3.2 A6 6 0 0 0 14.7 2 Z"
-    };
-
-    /// <summary>
-    /// Monta uma seção de opções. O contêiner em si é transparente: o peso visual
-    /// fica nas linhas, conforme o redesign — cada opção é uma linha arredondada
-    /// própria em vez de um card dentro de outro card.
-    /// </summary>
-    private Border BuildCustomizationSection(string key, string title, string subtitle, IReadOnlyList<CustomizationOption> options)
-    {
-        var section = new Border { Background = Brushes.Transparent, Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 18), Tag = key };
-        var stack = new StackPanel();
-        stack.Children.Add(new TextBlock
-        {
-            Text = title,
-            Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11.5,
-            FontWeight = FontWeights.Medium,
-            Margin = new Thickness(4, 0, 0, 3)
-        });
-        stack.Children.Add(new TextBlock
-        {
-            Text = subtitle,
-            Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11.5,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(4, 0, 0, 10)
-        });
+        var section = new StackPanel { Tag = key };
+        section.Children.Add(new TextBlock { Text = lead, Style = (Style)FindResource("SectionLead"), Margin = new Thickness(0, 0, 0, 6) });
         foreach (var option in options.Where(option => option.IsSupported))
         {
-            var row = option.Key.Equals("ContextMenuDelay", StringComparison.OrdinalIgnoreCase)
-                ? CreateOptimizationSelectRow(option, key)
-                : CreateOptimizationToggleRow(option, key);
-            stack.Children.Add(row);
+            section.Children.Add(option.Key.Equals("ContextMenuDelay", StringComparison.OrdinalIgnoreCase)
+                ? CreateOptimizationSelectRow(option)
+                : CreateOptimizationToggleRow(option));
         }
-        section.Child = stack;
         return section;
     }
 
@@ -118,296 +84,125 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Casca comum das linhas de opção: cantos suaves, borda discreta, respiro
-    /// generoso e realce sutil ao passar o mouse. Todas as cores saem da paleta
-    /// da aplicação, sem reconstrução de recursos em runtime.
+    /// Conteúdo de uma linha montada em código, igual ao das declaradas no XAML: título e
+    /// explicação à esquerda, o estado lido do Windows e o controle à direita.
     /// </summary>
-    private Border CreateOptionShell(string tagKey)
-    {
-        var row = new Border
-        {
-            Background = ThemeBrush("ThemeSurface", "#FFFFFF"),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(20, 14, 20, 14),
-            Margin = new Thickness(0, 0, 0, 8),
-            SnapsToDevicePixels = true,
-            Tag = tagKey
-        };
-        row.MouseEnter += (_, _) => row.Background = ThemeBrush("ThemeRowHover", "#F1F2F5");
-        row.MouseLeave += (_, _) => row.Background = ThemeBrush("ThemeSurface", "#FFFFFF");
-        return row;
-    }
-
-    /// <summary>Grade padrão da linha: ícone, texto elástico e controle à direita, todos centralizados verticalmente.</summary>
-    private Grid CreateOptionGrid(string sectionKey, out StackPanel textPanel)
+    private Grid CreateRowContent(string title, string detail, FrameworkElement control, out TextBlock titleBlock, out TextBlock state)
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        if (CustomizationSectionIcons.TryGetValue(sectionKey, out var geometry))
-        {
-            var icon = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse(geometry),
-                Fill = ThemeBrush("ThemeTextMid", "#4D4D52"),
-                Stretch = Stretch.Uniform,
-                Width = 16,
-                Height = 16,
-                Opacity = 0.75,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 14, 0)
-            };
-            Grid.SetColumn(icon, 0);
-            grid.Children.Add(icon);
-        }
+        var text = new StackPanel { Margin = new Thickness(0, 0, 24, 0), VerticalAlignment = VerticalAlignment.Center };
+        titleBlock = new TextBlock { Text = title, Style = (Style)FindResource("RowTitle") };
+        text.Children.Add(titleBlock);
+        if (!string.IsNullOrWhiteSpace(detail)) text.Children.Add(new TextBlock { Text = detail, Style = (Style)FindResource("RowDetail") });
+        grid.Children.Add(text);
 
-        textPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(textPanel, 1);
-        grid.Children.Add(textPanel);
+        state = new TextBlock { Style = (Style)FindResource("RowState") };
+        Grid.SetColumn(state, 1);
+        grid.Children.Add(state);
+
+        control.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(control, 2);
+        grid.Children.Add(control);
         return grid;
     }
 
-    /// <summary>Pílula de aviso usada quando uma proteção do Windows não pode ser alterada pelo painel.</summary>
-    private Border CreatePreservedBadge()
+    /// <summary>Linha que responde ao ponteiro e ao clique: o controle dela é um interruptor ou um seletor.</summary>
+    private OptionRow CreateOptionRow(string title, string detail, FrameworkElement control, out TextBlock titleBlock, out TextBlock state) =>
+        new() { Content = CreateRowContent(title, detail, control, out titleBlock, out state) };
+
+    /// <summary>Linha parada, para quando a ação está num botão próprio e clicar na linha não faz nada.</summary>
+    private Border CreateListRow(string title, string detail, FrameworkElement control)
     {
-        var badge = new Border
+        var content = CreateRowContent(title, detail, control, out _, out var state);
+        state.Visibility = Visibility.Collapsed;
+        return new Border { Style = (Style)FindResource("ListRow"), Child = content };
+    }
+
+    /// <summary>
+    /// Sinais discretos depois do título, só quando há algo a dizer: recomendado, exige
+    /// atenção ou pede reinício. Ficam no mesmo bloco de texto para seguir a linha de base.
+    /// </summary>
+    private void AddRowSignals(TextBlock title, string key, bool controller)
+    {
+        void Add(string text, string brushKey, string fallback) =>
+            title.Inlines.Add(new Run("\u2003" + text) { FontSize = 11.5, Foreground = ThemeBrush(brushKey, fallback) });
+
+        if (controller ? IsProtectedController(key) : IsProtectedCustomization(key))
         {
-            Background = ThemeBrush("ThemeSurfaceAlt", "#F4F5F7"),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(7, 1, 7, 2),
-            Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = "Proteção preservada",
-                Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-                FontSize = 11.5,
-                FontWeight = FontWeights.Medium
-            }
-        };
-        return badge;
-    }
-
-    private Border CreateMetadataBadge(string text, Brush background, Brush foreground)
-    {
-        return new Border
-        {
-            Background = background,
-            BorderBrush = background,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(7, 1, 7, 2),
-            Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = text, Foreground = foreground, FontSize = 11.5, FontWeight = FontWeights.Medium }
-        };
-    }
-
-    private static string PresentationCategory(string key, bool controller)
-    {
-        if (key is "VisualEffects" or "Transparency" or "TaskbarIcons" or "RecommendedApps" or "NewsInterests" or "Spotlight")
-            return "Visual";
-        if (key is "WindowsTelemetry" or "LocationTracking" or "AdvertisingId" or "DiagnosticFeedback" or "CustomerExperience" or "WebSearch")
-            return "Privacidade";
-        if (key is "FastStartup")
-            return "Segurança";
-        if (key is "MouseAcceleration" or "FullscreenOptimizations" or "GameBar" or "Hags" or "Mmcss" or "NetworkThrottling" or "PowerThrottling")
-            return "Desempenho";
-        if (key is "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick" or "KeyboardResponse" or "ContextMenuDelay")
-            return "Sistema";
-        if (controller && key is "DriverUpdates" or "GlobalNotifications" or "UwpBackground" or "MapsAutoUpdate" or "StoreAutoDownload" or "WindowsSearch" or "SysMain" or "PrintSpooler" or "DiagnosticServices" or "WindowsUpdatePause" or "DeliveryOptimization" or "EdgeBackground")
-            return "Windows";
-        return "Sistema";
-    }
-
-    private void AddPresentationBadges(Panel titleLine, string key, bool controller)
-    {
+            Add("Protegido", "ThemeTextMuted", "#7D808D");
+            return;
+        }
         var presentation = GetPresentation(key, controller);
-        var category = PresentationCategory(key, controller);
-        // Mantém os metadados dentro da identidade monocromática do produto.
-        // Categoria de desempenho recebe contraste preto/branco; as demais usam cinza neutro.
-        var categoryBrush = category switch
-        {
-            "Desempenho" => (ThemeBrush("ThemeAccentSoft", "#1FAEB9FF"), ThemeBrush("ThemeAccent", "#AEB9FF")),
-            _ => (ThemeBrush("ThemeSurfaceAlt", "#F4F4F5"), ThemeBrush("ThemeTextMid", "#444444"))
-        };
-        titleLine.Children.Add(CreateMetadataBadge(
-            category,
-            categoryBrush.Item1,
-            categoryBrush.Item2));
-        var neutralBadgeBackground = ThemeBrush("ThemeSurfaceAlt", "#F4F4F5");
-        var neutralBadgeForeground = ThemeBrush("ThemeTextMid", "#444444");
-        titleLine.Children.Add(CreateMetadataBadge(
-            presentation.Recommended ? "Recomendado" : "Opcional",
-            neutralBadgeBackground,
-            neutralBadgeForeground));
-        titleLine.Children.Add(CreateMetadataBadge(
-            IsSafePresentation(key, controller) ? "Seguro" : "Atenção",
-            neutralBadgeBackground,
-            neutralBadgeForeground));
-        titleLine.Children.Add(CreateMetadataBadge(
-            presentation.RestartRequired ? "Reinício necessário" : "Aplicação imediata",
-            neutralBadgeBackground,
-            neutralBadgeForeground));
+        if (presentation.Recommended) Add("Recomendado", "ThemeTextMid", "#A9ACB8");
+        if (!IsSafePresentation(key)) Add("Atenção", "WarningBrush", "#E8C177");
+        if (presentation.RestartRequired) Add("Requer reinício", "ThemeTextMuted", "#7D808D");
     }
 
-    private static bool IsSafePresentation(string key, bool controller) => key switch
+    /// <summary>A telemetria do Windows é preservada pelo controlador: a tela só permite restaurá-la.</summary>
+    private static bool IsProtectedCustomization(string key) => key is "WindowsTelemetry";
+
+    private static bool IsSafePresentation(string key) => key is not
+        ("WindowsUpdatePause" or "DriverUpdates" or "SysMain" or "PrintSpooler" or
+         "Hibernation" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick");
+
+    /// <summary>
+    /// Uma opção protegida nunca é ligada pelo Aetheris. Se outro programa já a alterou,
+    /// o interruptor fica disponível só para devolver o padrão do Windows.
+    /// </summary>
+    private static void SyncCustomizationToggle(string key, ToggleButton toggle, CustomizationStatus status)
     {
-        "WindowsUpdatePause" or "DriverUpdates" or "SysMain" or "PrintSpooler" or
-        "Hibernation" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick" => false,
-        _ => true
-    };
+        var isProtected = IsProtectedCustomization(key);
+        toggle.IsEnabled = status.Available && (!isProtected || status.Enabled);
+        toggle.ToolTip = !isProtected
+            ? status.Detail
+            : status.Enabled
+                ? "Alterado por outro programa. Desligue para restaurar o padrão do Windows; o Aetheris não volta a desativar."
+                : "Protegido: o Aetheris não desativa a telemetria do Windows.";
+    }
 
-    private Border CreateOptimizationToggleRow(CustomizationOption option, string sectionKey)
+    private OptionRow CreateOptimizationToggleRow(CustomizationOption option)
     {
-        var card = CreateOptionShell(option.Key);
-        var grid = CreateOptionGrid(sectionKey, out var titlePanel);
+        var toggle = new ToggleButton { Style = (Style)FindResource("ToggleSwitch"), Tag = option.Key };
+        AutomationProperties.SetName(toggle, option.Title);
+        toggle.Checked += CustomizationToggle_Changed;
+        toggle.Unchecked += CustomizationToggle_Changed;
 
-        var titleLine = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        titleLine.Children.Add(new TextBlock
-        {
-            Text = option.Title,
-            Foreground = ThemeBrush("ThemeTextStrong", "#252529"),
-            FontSize = 12.5,
-            FontWeight = FontWeights.Medium,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        AddPresentationBadges(titleLine, option.Key, controller: false);
-        if (option.IsSecurity && !option.IsSupported) titleLine.Children.Add(CreatePreservedBadge());
-        titlePanel.Children.Add(titleLine);
-        titlePanel.Children.Add(new TextBlock
-        {
-            Text = option.Detail,
-            Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11.5,
-            TextWrapping = TextWrapping.Wrap,
-            MaxWidth = 590,
-            Margin = new Thickness(0, 3, 0, 0)
-        });
-        var tag = new TextBlock
-        {
-            Text = $"{FormatPresentation(option.Key, controller: false)} · Lendo...",
-            Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11.5,
-            Margin = new Thickness(0, 3, 0, 0)
-        };
-        titlePanel.Children.Add(tag);
-
-        ToggleButton toggle;
-        if (option.IsSecurity && !option.IsSupported)
-        {
-            var openSecurityButton = new Button
-            {
-                Content = "Abrir Segurança",
-                Style = (Style)FindResource("SecondaryButton"),
-                Padding = new Thickness(10, 6, 10, 6),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(16, 0, 0, 0),
-                ToolTip = "Abre o painel oficial para ativar ou configurar esta proteção manualmente"
-            };
-            openSecurityButton.Click += OpenWindowsSecurity_Click;
-            Grid.SetColumn(openSecurityButton, 2);
-            grid.Children.Add(openSecurityButton);
-            toggle = new ToggleButton { IsEnabled = false };
-        }
-        else
-        {
-            toggle = new ToggleButton
-            {
-                Style = (Style)FindResource("ToggleSwitch"),
-                Tag = option.Key,
-                IsEnabled = option.IsSupported,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(16, 0, 0, 0)
-            };
-            toggle.Checked += CustomizationToggle_Changed;
-            toggle.Unchecked += CustomizationToggle_Changed;
-            toggle.ToolTip = option.Detail;
-            Grid.SetColumn(toggle, 2);
-            grid.Children.Add(toggle);
-        }
-
-        card.Child = grid;
-        card.MouseLeftButtonUp += (sender, args) =>
+        var row = CreateOptionRow(option.Title, option.Detail, toggle, out var title, out var state);
+        state.Text = "Verificando";
+        AddRowSignals(title, option.Key, controller: false);
+        row.MouseLeftButtonUp += (_, args) =>
         {
             if (args.OriginalSource is ToggleButton || !toggle.IsEnabled) return;
             toggle.IsChecked = !toggle.IsChecked;
             args.Handled = true;
         };
-        _customizationControls[option.Key] = (toggle, tag);
-        _customizationRows[option.Key] = card;
-        return card;
+        _customizationControls[option.Key] = (toggle, state);
+        _customizationRows[option.Key] = row;
+        return row;
     }
 
-    private Border CreateOptimizationSelectRow(CustomizationOption option, string sectionKey)
+    private OptionRow CreateOptimizationSelectRow(CustomizationOption option)
     {
-        var card = CreateOptionShell(option.Key);
-        var grid = CreateOptionGrid(sectionKey, out var text);
-
-        var titleLine = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        titleLine.Children.Add(new TextBlock
+        var selector = new ComboBox { Width = 120, Tag = option.Key };
+        AutomationProperties.SetName(selector, option.Title);
+        foreach (var value in new[] { "0 ms", "100 ms", "200 ms", "400 ms" })
         {
-            Text = option.Title,
-            Foreground = ThemeBrush("ThemeTextStrong", "#252529"),
-            FontSize = 12.5,
-            FontWeight = FontWeights.Medium,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        AddPresentationBadges(titleLine, option.Key, controller: false);
-        text.Children.Add(titleLine);
-        text.Children.Add(new TextBlock
-        {
-            Text = option.Detail,
-            Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11.5,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 3, 0, 0)
-        });
-        var tag = new TextBlock
-        {
-            Text = $"{FormatPresentation(option.Key, controller: false)} · Lendo...",
-            Foreground = ThemeBrush("ThemeTextMuted", "#99999E"),
-            FontSize = 11.5,
-            Margin = new Thickness(0, 3, 0, 0)
-        };
-        text.Children.Add(tag);
-
-        var selector = new ComboBox
-        {
-            Width = 120,
-            Tag = option.Key,
-            SelectedIndex = 0,
-            ToolTip = option.Detail,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(16, 0, 0, 0)
-        };
-        selector.Items.Add("0 ms");
-        selector.Items.Add("100 ms");
-        selector.Items.Add("200 ms");
-        selector.Items.Add("400 ms");
+            selector.Items.Add(value);
+        }
+        selector.SelectedIndex = 0;
         selector.SelectionChanged += ContextMenuDelay_Changed;
-        Grid.SetColumn(selector, 2);
-        grid.Children.Add(selector);
 
-        card.Child = grid;
-        _customizationControls[option.Key] = (new ToggleButton { IsEnabled = false }, tag);
-        _customizationRows[option.Key] = card;
+        var row = CreateOptionRow(option.Title, option.Detail, selector, out var title, out var state);
+        // O seletor já mostra o valor em vigor; a linha não repete o estado em texto.
+        state.Visibility = Visibility.Collapsed;
+        AddRowSignals(title, option.Key, controller: false);
+        _customizationRows[option.Key] = row;
         _contextMenuDelaySelector = selector;
-        return card;
-    }
-
-    private void OpenWindowsSecurity_Click(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = "windowsdefender:", UseShellExecute = true });
-        }
-        catch (Exception exception)
-        {
-            _toastManager.Show($"Não foi possível abrir a Segurança do Windows: {exception.Message}", true);
-        }
+        return row;
     }
 
     private ComboBox? _contextMenuDelaySelector;
@@ -417,7 +212,6 @@ public partial class MainWindow
         if (_synchronizingCustomizationUi || sender is not ComboBox selector || selector.SelectedItem is not string value || !_customizationStatuses.TryGetValue("ContextMenuDelay", out var previous)) return;
         if (!int.TryParse(value.Replace(" ms", string.Empty, StringComparison.OrdinalIgnoreCase), out var delay) || !_customizationApplying.Add("ContextMenuDelay")) return;
         selector.IsEnabled = false;
-        if (_customizationControls.TryGetValue("ContextMenuDelay", out var pendingControl)) pendingControl.Tag.Text = "Aplicando...";
         try
         {
             var result = await _customizationController.ApplyAsync("ContextMenuDelay", delay == 0, delay);
@@ -430,7 +224,6 @@ public partial class MainWindow
                 return;
             }
             _customizationStatuses = new Dictionary<string, CustomizationStatus>(_customizationStatuses, StringComparer.OrdinalIgnoreCase) { ["ContextMenuDelay"] = result.Status };
-            if (_customizationControls.TryGetValue("ContextMenuDelay", out var control)) control.Tag.Text = result.Status.Enabled ? "0 ms · Ativado" : $"{delay} ms";
             _toastManager.Show(result.Message);
         }
         catch (Exception exception)
@@ -456,24 +249,27 @@ public partial class MainWindow
             var statuses = await _customizationController.ReadAsync(options);
             _customizationStatuses = statuses.ToDictionary(item => item.Key, StringComparer.OrdinalIgnoreCase);
             _synchronizingCustomizationUi = true;
+            foreach (var pair in _customizationRows)
+            {
+                if (_customizationStatuses.TryGetValue(pair.Key, out var status))
+                    pair.Value.Visibility = status.Available ? Visibility.Visible : Visibility.Collapsed;
+            }
             foreach (var pair in _customizationControls)
             {
                 if (!_customizationStatuses.TryGetValue(pair.Key, out var status)) continue;
-                if (_customizationRows.TryGetValue(pair.Key, out var row)) row.Visibility = status.Available ? Visibility.Visible : Visibility.Collapsed;
                 pair.Value.Toggle.IsChecked = status.Enabled;
-                pair.Value.Toggle.IsEnabled = status.Available;
-                pair.Value.Toggle.ToolTip = status.Detail;
-                if (pair.Key.Equals("ContextMenuDelay", StringComparison.OrdinalIgnoreCase) && _contextMenuDelaySelector is not null)
-                {
-                    _contextMenuDelaySelector.SelectedIndex = status.Enabled ? 0 : 3;
-                    _contextMenuDelaySelector.IsEnabled = status.Available;
-                }
-                pair.Value.Tag.Text = FormatCustomizationState(pair.Key, status);
-                pair.Value.Tag.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
+                SyncCustomizationToggle(pair.Key, pair.Value.Toggle, status);
+                SetRowState(pair.Value.Tag, status.Enabled);
+            }
+            if (_contextMenuDelaySelector is not null && _customizationStatuses.TryGetValue("ContextMenuDelay", out var menuDelay))
+            {
+                _contextMenuDelaySelector.SelectedIndex = menuDelay.Enabled ? 0 : 3;
+                _contextMenuDelaySelector.IsEnabled = menuDelay.Available;
+                _contextMenuDelaySelector.ToolTip = menuDelay.Detail;
             }
             _synchronizingCustomizationUi = false;
         }
-        catch (Exception exception) { _toastManager.Show("Falha ao consultar Segurança/Personalização: " + exception.Message, true); }
+        catch (Exception exception) { _toastManager.Show("Não foi possível ler estes ajustes: " + exception.Message, true); }
         finally { _synchronizingCustomizationUi = false; }
     }
 
@@ -512,9 +308,9 @@ public partial class MainWindow
         try
         {
             toggle.IsEnabled = false;
-            if (_customizationControls.TryGetValue(key, out var pendingControl)) pendingControl.Tag.Text = "Aplicando...";
+            if (_customizationControls.TryGetValue(key, out var pendingControl)) SetRowBusy(pendingControl.Tag, desired);
 
-            BeginOperationProgress("Ajuste do Windows", $"Aplicando {key}...");
+            BeginOperationProgress("Ajuste do Windows", $"Aplicando {AutomationProperties.GetName(toggle)}...");
             UpdateOperationProgress(20, "Gravando a configuração...");
             var result = await _customizationController.ApplyAsync(key, desired);
             UpdateOperationProgress(72, "Relendo o estado real do Windows...");
@@ -540,11 +336,6 @@ public partial class MainWindow
 
             UpdateOperationProgress(100, "Estado confirmado pelo Windows.");
             _customizationStatuses = new Dictionary<string, CustomizationStatus>(_customizationStatuses, StringComparer.OrdinalIgnoreCase) { [key] = result.Status };
-            if (_customizationControls.TryGetValue(key, out var control))
-            {
-                control.Tag.Text = FormatCustomizationState(key, result.Status);
-                control.Tag.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
-            }
             await CompleteOperationProgressAsync("Alteração confirmada", result.Message, true);
             _toastManager.Show(result.Message);
         }
@@ -556,81 +347,63 @@ public partial class MainWindow
         }
         finally
         {
-            if (_customizationControls.TryGetValue(key, out var control)) control.Toggle.IsEnabled = _customizationStatuses.TryGetValue(key, out var status) && status.Available;
+            // Sucesso ou falha, a linha volta a mostrar o que o Windows informa.
+            if (_customizationControls.TryGetValue(key, out var control) && _customizationStatuses.TryGetValue(key, out var status))
+            {
+                SyncCustomizationToggle(key, control.Toggle, status);
+                SetRowState(control.Tag, status.Enabled);
+            }
             _customizationApplying.Remove(key);
         }
     }
 
-    private async void OptimizationCategory_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void OptimizationCategory_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement element || element.Tag is not string key) return;
         SetActiveOptimizationCategory(key, animate: true);
         if (key.Equals("Energy", StringComparison.OrdinalIgnoreCase)) _ = RefreshPowerPlansAsync();
         if (key.Equals("Personalization", StringComparison.OrdinalIgnoreCase) || key.Equals("Privacy", StringComparison.OrdinalIgnoreCase) || key.Equals("Tweaks", StringComparison.OrdinalIgnoreCase)) _ = RefreshCustomizationStateAsync();
         if (key.Equals("Cleanup", StringComparison.OrdinalIgnoreCase)) _ = RefreshCleanupSizesAsync();
-        e.Handled = true;
-        await Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Mostra uma aba da tela. "Basic" é a lista de essenciais, com a barra de perfis e de
+    /// aplicação; as demais vivem no painel montado em código.
+    /// </summary>
     private void SetActiveOptimizationCategory(string key, bool animate)
     {
-        var normalized = key.Equals("Personalization", StringComparison.OrdinalIgnoreCase) ? "Personalization" :
-            key.Equals("Energy", StringComparison.OrdinalIgnoreCase) ? "Energy" :
-            key.Equals("Privacy", StringComparison.OrdinalIgnoreCase) ? "Privacy" :
-            key.Equals("Tweaks", StringComparison.OrdinalIgnoreCase) ? "Tweaks" :
-            key.Equals("Cleanup", StringComparison.OrdinalIgnoreCase) ? "Cleanup" : "Basic";
+        var normalized = _optimizationSections.Keys.FirstOrDefault(name => name.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? "Basic";
         _activeOptimizationCategory = normalized;
+        var basic = normalized == "Basic";
 
-        if (OptimizationBasicScrollViewer is not null)
+        if (OptimizationBasicPanel is not null)
         {
-            OptimizationBasicScrollViewer.Visibility = normalized.Equals("Basic", StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
-            if (normalized.Equals("Basic", StringComparison.OrdinalIgnoreCase)) OptimizationBasicScrollViewer.ScrollToTop();
+            OptimizationBasicPanel.Visibility = basic ? Visibility.Visible : Visibility.Collapsed;
+            if (basic) OptimizationBasicScrollViewer.ScrollToTop();
         }
 
         if (OptimizationExtendedScrollViewer is not null)
         {
-            OptimizationExtendedScrollViewer.Visibility = normalized.Equals("Basic", StringComparison.OrdinalIgnoreCase) ? Visibility.Collapsed : Visibility.Visible;
+            OptimizationExtendedScrollViewer.Visibility = basic ? Visibility.Collapsed : Visibility.Visible;
             OptimizationExtendedScrollViewer.ScrollToTop();
         }
 
-        if (OptimizationExtendedHost is not null)
+        foreach (var section in _optimizationSections)
         {
-            OptimizationExtendedHost.Visibility = Visibility.Visible;
-            if (!normalized.Equals("Basic", StringComparison.OrdinalIgnoreCase))
-            {
-                OptimizationExtendedHost.Children.OfType<FrameworkElement>().ToList().ForEach(section =>
-                {
-                    section.Visibility = section.Tag is string sectionKey && sectionKey.Equals(normalized, StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
-                    if (section.Visibility == Visibility.Visible)
-                    {
-                        section.Opacity = animate ? 0.72 : 1;
-                        if (animate)
-                        {
-                            section.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.72, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
-                        }
-                    }
-                });
-            }
+            var visible = section.Key.Equals(normalized, StringComparison.OrdinalIgnoreCase);
+            section.Value.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (!visible) continue;
+            // O conteúdo da aba surge em 160 ms; sem animação quando o Windows pede movimento reduzido.
+            section.Value.BeginAnimation(UIElement.OpacityProperty, animate && SystemParameters.ClientAreaAnimation
+                ? new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }
+                : null);
         }
 
-        foreach (var item in FindVisualChildren<FrameworkElement>(OptimizationModernPanel))
+        if (OptimizationTabs is null) return;
+        foreach (var tab in OptimizationTabs.Children.OfType<Button>())
         {
-            if (_optimizationSections.Values.Any(section => ReferenceEquals(section, item))) continue;
-            if (item.Tag is not string itemKey || !new[] { "Basic", "Personalization", "Privacy", "Tweaks", "Energy", "Cleanup" }.Contains(itemKey, StringComparer.OrdinalIgnoreCase)) continue;
-            var selected = itemKey.Equals(normalized, StringComparison.OrdinalIgnoreCase);
-            if (item is Border border)
-            {
-                // Um valor local sempre vence o Style no WPF: para a aba inativa devolvemos o controle
-                // ao Trigger IsMouseOver do estilo OptimizationCategoryPill em vez de fixar Transparent.
-                if (selected) border.Background = ThemeBrush("ThemeSelected", "#282A33");
-                else border.ClearValue(Border.BackgroundProperty);
-
-                if (border.Child is TextBlock label)
-                {
-                    label.Foreground = selected ? ThemeBrush("ThemeTextStrong", "#EEEFF3") : ThemeBrush("ThemeTextMid", "#A9ACB8");
-                }
-            }
-            if (item is TextBlock text) { text.Background = selected ? ThemeBrush("ThemeSelected", "#282A33") : Brushes.Transparent; text.Foreground = selected ? ThemeBrush("ThemeTextStrong", "#EEEFF3") : ThemeBrush("ThemeTextMid", "#A9ACB8"); }
+            var selected = tab.Tag is string tabKey && tabKey.Equals(normalized, StringComparison.OrdinalIgnoreCase);
+            tab.Style = (Style)FindResource(selected ? "TabButtonActive" : "TabButton");
         }
     }
 }

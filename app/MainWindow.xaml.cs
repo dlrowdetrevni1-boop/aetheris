@@ -61,10 +61,8 @@ public partial class MainWindow : Window
         var biosView = new BiosView();
         biosView.OpenUefiSettingsRequested += BiosView_OpenUefiSettingsRequested;
         BiosPage.Content = biosView;
-        OptimizationModernPanel.Margin = new Thickness(0, 42, 0, 0);
         BuildRepairCatalogUi();
         BuildDiagnosticReportUi();
-        Loaded += (_, _) => ShinyButtonBehavior.AttachToVisualTree(this);
         InitializeOptimizationControllerControls();
         BuildOptimizationExtendedUi();
         InitializeProEngineeringModule();
@@ -673,6 +671,30 @@ public partial class MainWindow : Window
         _ => "pronto"
     };
 
+    /// <summary>
+    /// Sobe pela árvore lógica. Serve no construtor, quando o conteúdo de um ContentControl
+    /// ainda não tem pai visual.
+    /// </summary>
+    private static T? FindLogicalAncestor<T>(DependencyObject child) where T : DependencyObject
+    {
+        for (var parent = LogicalTreeHelper.GetParent(child); parent is not null; parent = LogicalTreeHelper.GetParent(parent))
+        {
+            if (parent is T match) return match;
+        }
+        return null;
+    }
+
+    /// <summary>Primeiro descendente do tipo pedido, em ordem de documento, pela árvore lógica.</summary>
+    private static T? FindLogicalDescendant<T>(DependencyObject parent) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+        {
+            if (child is T match) return match;
+            if (FindLogicalDescendant<T>(child) is { } nested) return nested;
+        }
+        return null;
+    }
+
     private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
     {
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
@@ -748,28 +770,6 @@ public partial class MainWindow : Window
         if (e.ChangedButton != MouseButton.Left || WindowState == WindowState.Maximized) return;
         try { DragMove(); }
         catch (InvalidOperationException) { }
-    }
-
-    private void Logo_MouseEnter(object sender, MouseEventArgs e)
-    {
-        if (DlrowLogo.RenderTransform is not TransformGroup group || group.Children.Count < 2) return;
-        var scale = (ScaleTransform)group.Children[0];
-        var rotate = (RotateTransform)group.Children[1];
-        var duration = new Duration(TimeSpan.FromMilliseconds(240));
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.06, duration));
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.06, duration));
-        rotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(6, duration));
-    }
-
-    private void Logo_MouseLeave(object sender, MouseEventArgs e)
-    {
-        if (DlrowLogo.RenderTransform is not TransformGroup group || group.Children.Count < 2) return;
-        var scale = (ScaleTransform)group.Children[0];
-        var rotate = (RotateTransform)group.Children[1];
-        var duration = new Duration(TimeSpan.FromMilliseconds(260));
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, duration));
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, duration));
-        rotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, duration));
     }
 
     private void WindowRoot_SizeChanged(object sender, SizeChangedEventArgs e)

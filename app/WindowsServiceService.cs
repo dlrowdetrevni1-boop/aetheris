@@ -25,7 +25,7 @@ public sealed class WindowsServiceService
         if (!item.CanManage || SystemSafeguard.IsProtectedService(item.ServiceName) || SystemSafeguard.IsProtectedService(item.Name))
             return new(false, $"O serviço {item.Name} é protegido para evitar instabilidade do Windows.");
         if (!enabled && SystemSafeguard.IsNeverDisableService(item.ServiceName))
-            return new(false, $"O serviço {item.Name} está protegido pela política do Dlrow e não será desativado. Nenhuma alteração foi feita.");
+            return new(false, $"O serviço {item.Name} é protegido pelo Aetheris e não será desativado. Nenhuma alteração foi feita.");
 
         try { ProcessRunner.EnsureAdministrator(); }
         catch (Exception exception) { return new(false, "Alterar serviços exige Administrador.", exception.Message); }
