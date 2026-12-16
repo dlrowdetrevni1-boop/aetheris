@@ -135,13 +135,13 @@ public sealed class OptimizationController
         if (state && optionKey is "SysMain" or "DiagnosticServices")
             return OptimizationToggleResult.From(optionKey, false, false, true,
                 "Serviço protegido pelo Aetheris.",
-                "Operação bloqueada: o Aetheris não desativa SysMain nem DiagTrack. Nenhuma alteração foi feita.");
+                "O Aetheris não desativa o SysMain nem o DiagTrack. Nada foi alterado.");
         try
         {
             var before = GetStatusCore(optionKey, cancellationToken);
-            if (!before.Available && RequiresExistingState(optionKey)) return OptimizationToggleResult.From(optionKey, false, before.Enabled, false, before.Detail, "A opção não está disponível neste Windows/hardware; nenhuma alteração foi feita.");
+            if (!before.Available && RequiresExistingState(optionKey)) return OptimizationToggleResult.From(optionKey, false, before.Enabled, false, before.Detail, "Este ajuste não existe neste Windows ou neste hardware. Nada foi alterado.");
             if (before.Available && before.Enabled == state)
-                return OptimizationToggleResult.From(optionKey, true, before.Enabled, true, before.Detail, "O Windows já está neste estado; nenhuma alteração redundante foi aplicada.");
+                return OptimizationToggleResult.From(optionKey, true, before.Enabled, true, before.Detail, "O Windows já estava neste estado.");
             if (NeedsAdministrator(optionKey)) ProcessRunner.EnsureAdministrator();
 
             var operation = optionKey switch
@@ -168,9 +168,10 @@ public sealed class OptimizationController
             var afterJson = JsonSerializer.Serialize(after);
             if (operation.Success && (!after.Available || after.Enabled != state))
             {
+                // O que foi lido de volta segue em Status.Detail, para o registro; a frase é a da tela.
                 var verificationMessage = !after.Available
-                    ? $"A operação foi executada, mas não foi possível verificar o estado final de {optionKey}. Consulte os detalhes antes de tentar novamente."
-                    : $"A operação foi executada, mas o estado final de {optionKey} diverge do solicitado. Solicitado={state}; lido={after.Enabled}. {after.Detail}";
+                    ? "A gravação terminou, mas o estado não pôde ser lido de volta."
+                    : "A gravação terminou, mas o Windows continua mostrando o estado anterior.";
                 return operation with { Success = false, Status = after, Message = verificationMessage, Json = afterJson };
             }
             return operation with { Status = after, Json = afterJson };

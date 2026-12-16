@@ -9,7 +9,8 @@
 
     O roteiro aciona o Aetheris de verdade: pede um ponto de restauração ao Windows, inicia e
     cancela o SFC, reinicia o spooler, religa serviços, cria e remove a tarefa de abrir com o
-    Windows. Não aplica nenhum ajuste de Otimizações: as perguntas de confirmação são canceladas.
+    Windows. Sem -ApplyOptimizations não aplica nenhum ajuste de Otimizações: as perguntas de
+    confirmação são canceladas.
 
 .PARAMETER StageGames
     Monta jogos de mentira antes de abrir o Aetheris, para a tela Jogos ter o que mostrar numa
@@ -17,12 +18,19 @@
     endereço steam:// apontando para um programa que só espera, e o arquivo de configuração do
     Fortnite. Mexe no Registro do usuário e em %LOCALAPPDATA%, e desfaz tudo no fim. O script
     se recusa a montar isso num PC que já tem a Steam ou o Fortnite.
+
+.PARAMETER ApplyOptimizations
+    Aplica de verdade dois ajustes da aba Essenciais de Otimizações, a aceleração do mouse e as
+    notificações de aplicativos, pelo botão de aplicar em lote, e desfaz cada um em seguida no
+    próprio interruptor. Os dois moram no Registro do usuário; desfazer grava o padrão do Windows,
+    não o valor que havia antes. Feito para a máquina descartável do CI.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$OutDir,
     [switch]$EmitBase64,
-    [switch]$StageGames
+    [switch]$StageGames,
+    [switch]$ApplyOptimizations
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,6 +38,50 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, Sy
 Add-Type -Namespace Native -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hWnd);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, System.UIntPtr dwExtraInfo);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr hWnd, out uint processId);
+[DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+[DllImport("user32.dll")] static extern bool BringWindowToTop(System.IntPtr hWnd);
+[DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(System.IntPtr hWnd, System.Text.StringBuilder text, int count);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(System.IntPtr hWnd, System.Text.StringBuilder text, int count);
+
+// Põe a janela na frente. Quando o Windows recusa o pedido simples, ele é refeito com a entrada
+// desta thread ligada à da janela que está na frente, que é quem pode ceder o lugar.
+public static bool BringToFront(System.IntPtr window)
+{
+    if (GetForegroundWindow() == window) return true;
+    SetForegroundWindow(window);
+    System.IntPtr front = GetForegroundWindow();
+    if (front == window) return true;
+    uint processId;
+    uint self = GetCurrentThreadId();
+    uint other = front == System.IntPtr.Zero ? 0 : GetWindowThreadProcessId(front, out processId);
+    bool attached = other != 0 && other != self && AttachThreadInput(self, other, true);
+    try
+    {
+        BringWindowToTop(window);
+        SetForegroundWindow(window);
+    }
+    finally
+    {
+        if (attached) AttachThreadInput(self, other, false);
+    }
+    return GetForegroundWindow() == window;
+}
+
+public static string Describe(System.IntPtr window)
+{
+    if (window == System.IntPtr.Zero) return "nenhuma janela";
+    var title = new System.Text.StringBuilder(256);
+    var kind = new System.Text.StringBuilder(256);
+    GetWindowText(window, title, title.Capacity);
+    GetClassName(window, kind, kind.Capacity);
+    uint processId;
+    GetWindowThreadProcessId(window, out processId);
+    return "a janela '" + title + "' (classe " + kind + ", processo " + processId + ")";
+}
 '@
 [Native.Win]::SetProcessDPIAware() | Out-Null
 
@@ -236,6 +288,41 @@ function Wait-Text([string]$AutomationId, [string]$Expected, [int]$TimeoutSecond
     $actual = Read-Text $AutomationId
     $reached = if ($Like) { $actual -clike $Expected } else { $actual -ceq $Expected }
     if (-not $reached) { throw "Texto de ${AutomationId}: esperado '$Expected', veio '$actual'." }
+}
+
+function Get-FrontName {
+    $front = [Native.Win]::GetForegroundWindow()
+    if ($front -eq $process.MainWindowHandle) { return 'o Aetheris' }
+    return [Native.Win]::Describe($front)
+}
+
+# Teclas de verdade vão para a janela que o Windows tem na frente, e o foco que o Aetheris mostra
+# no campo não garante que seja ele. Põe o Aetheris lá e registra quem estava antes.
+function Set-AppForeground {
+    $before = Get-FrontName
+    if ($before -ne 'o Aetheris') {
+        [Native.Win]::BringToFront($process.MainWindowHandle) | Out-Null
+        Start-Sleep -Milliseconds 300
+    }
+    Write-Host "Na frente antes das teclas: $before. Na hora das teclas: $(Get-FrontName)."
+}
+
+# Uma tecla apertada e solta, entregue à janela que está na frente como a de um teclado.
+# Entrou no lugar do SendKeys do Windows Forms: com ele, em 4 de 9 rodadas do CI a lista da busca
+# fechou e o Enter não abriu nada.
+function Send-Key([byte]$VirtualKey, [switch]$Extended) {
+    $flags = if ($Extended) { 1 } else { 0 }
+    [Native.Win]::keybd_event($VirtualKey, 0, $flags, [UIntPtr]::Zero)
+    [Native.Win]::keybd_event($VirtualKey, 0, ($flags -bor 2), [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 200
+}
+
+# Os identificadores das palavras de estado que dizem "alteração pendente" na tela aberta.
+function Get-PendingRows {
+    $isText = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+    foreach ($text in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isText)) {
+        if ($text.Current.Name -clike '*, alteração pendente') { $text.Current.AutomationId }
+    }
 }
 
 function Switch-Toggle([string]$Step) {
@@ -638,6 +725,89 @@ try {
     }
     catch { Add-Failure 'otimizacoes-lote' $_ }
 
+    # Otimizações, aplicar de verdade (só com -ApplyOptimizations). Do perfil Otimizado ficam marcados
+    # dois ajustes que moram no Registro do usuário; o lote os grava, cada linha mostra a resposta do
+    # Windows e o Registro precisa concordar com a tela. Depois cada um é desfeito no próprio
+    # interruptor, que é o caminho de quem mexe em uma linha só.
+    if ($ApplyOptimizations) {
+        try {
+            $kept = 'Opt24MouseAccelerationTag', 'Opt24NotificationsTag'
+            $mouseKey = 'HKCU:\Control Panel\Mouse'
+            $toastKey = 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications'
+            # Sair da tela e voltar relê o Windows e desmarca o perfil deixado pelo trecho anterior.
+            Open-Step 'Início' 600
+            Open-Step 'Otimizações' 1500
+            Open-Step 'Essenciais' 800
+            Wait-Text 'OptimizationModernStateText' '* ajustes ativos' -Like
+            Open-Step '#OptimizationPresetOptimizedButton' 700
+            # Desmarcar uma linha pendente a devolve ao estado do Windows sem gravar nada.
+            foreach ($id in @(Get-PendingRows | Where-Object { $kept -notcontains $_ })) {
+                Switch-Toggle ('#' + ($id -replace 'Tag$', 'Toggle'))
+                Start-Sleep -Milliseconds 200
+            }
+            $pending = @(Get-PendingRows)
+            $extra = @($pending | Where-Object { $kept -notcontains $_ })
+            if ($extra.Count -gt 0) { throw "Linhas que deviam ter voltado ao estado do Windows continuam pendentes: $($extra -join ', ')" }
+            if ($pending.Count -eq 0) {
+                Write-Host 'Otimizações: os dois ajustes do teste já estão ativos neste Windows; não há lote para aplicar.'
+            }
+            else {
+                $one = $pending.Count -eq 1
+                $question = if ($one) { 'Aplicar 1 alteração?' } else { "Aplicar $($pending.Count) alterações?" }
+                $done = if ($one) { '1 alteração aplicada e confirmada pelo Windows.' } else { "$($pending.Count) alterações aplicadas e confirmadas pelo Windows." }
+                Wait-Text 'OptimizationModernStateText' $(if ($one) { '1 alteração pendente' } else { "$($pending.Count) alterações pendentes" })
+                Open-Step '#ApplyOptimizationControllerButton' 600
+                $dialog = Find-Dialog $question 10
+                if (-not $dialog) { throw "A pergunta '$question' não abriu." }
+                Invoke-DialogButton $dialog 'Aplicar'
+                # Onde o Windows recusa o ponto de restauração, a segunda pergunta precisa de um sim.
+                $withoutRestorePoint = $false
+                $deadline = (Get-Date).AddSeconds(240)
+                do {
+                    if (-not $withoutRestorePoint) {
+                        $second = Find-Dialog 'Aplicar sem ponto de restauração?' 1
+                        if ($second) {
+                            Invoke-DialogButton $second 'Aplicar mesmo assim'
+                            $withoutRestorePoint = $true
+                        }
+                    }
+                    Start-Sleep -Milliseconds 300
+                    $result = Read-Text 'StatusText'
+                    # Só as frases do lote terminam a espera: a linha de estado pode trazer outra, mais antiga, que também fala do Windows.
+                    $finished = $result -clike '*alteraç* confirmada* pelo Windows.*' -or $result -clike 'A aplicação parou*'
+                } while (-not $finished -and (Get-Date) -lt $deadline)
+                Write-Host "Otimizações, lote: $result"
+                $expected = if ($withoutRestorePoint) { "$done Sem ponto de restauração." } else { "$done*" }
+                if ($result -cnotlike $expected) { throw "O lote não terminou como esperado. Esperado: '$expected'. Linha de estado: '$result'." }
+                Wait-Enabled '#OptimizationPresetDefaultButton' 15
+                foreach ($id in $pending) { Wait-Text $id 'Ativado' 15 }
+                $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
+                Write-Host "Registro depois do lote: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
+                if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '0') { throw "A tela diz que a aceleração do mouse está desativada, e MouseSpeed está em '$mouse'." }
+                if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 1) { throw "A tela diz que as notificações estão desativadas, e NoToastApplicationNotification está em '$toast'." }
+                Save-Capture '05j-otimizacoes-aplicado'
+
+                # Um interruptor mexido à mão grava na hora, sem pergunta; a linha de estado diz o nome
+                # da linha e o estado que o Windows confirmou.
+                foreach ($id in $pending) {
+                    $switch = '#' + ($id -replace 'Tag$', 'Toggle')
+                    $title = (Find-Step $switch).Current.Name
+                    Switch-Toggle $switch
+                    Wait-Text 'StatusText' "${title}: desativado e confirmado pelo Windows."
+                    Wait-Text $id 'Desativado' 15
+                }
+                $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
+                Write-Host "Registro depois de desfazer: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
+                if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '1') { throw "A tela diz que a aceleração do mouse voltou, e MouseSpeed está em '$mouse'." }
+                if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 0) { throw "A tela diz que as notificações voltaram, e NoToastApplicationNotification está em '$toast'." }
+                Save-Capture '05k-otimizacoes-desfeito'
+            }
+        }
+        catch { Add-Failure 'otimizacoes-aplicar' $_ }
+    }
+
     # Filtro de uma lista longa: o texto digitado precisa aparecer no campo e reduzir a lista.
     # A tela guarda a aba em que ficou, então a de aplicativos é reaberta antes de procurar o campo.
     try {
@@ -812,21 +982,31 @@ try {
         Start-Sleep -Milliseconds 1500
         Save-Capture '12-barra-lateral-aberta'
 
-        # Busca do topo: o texto digitado abre a lista; Enter leva ao primeiro resultado.
+        # Busca do topo: o texto digitado abre a lista; seta para baixo e Enter abrem o segundo
+        # resultado, que para "memoria" é a linha Memória da tela Diagnóstico.
         [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 700)), ([int]($bounds.Y + 420))
         Start-Sleep -Milliseconds 700
         $search = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Pesquisar no painel'
         if (-not $search) { throw 'Campo de busca não encontrado.' }
+        Set-AppForeground
         $search.SetFocus()
-        $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('memoria')
+        $typed = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $typed.SetValue('memoria')
         Start-Sleep -Milliseconds 1200
         Save-Capture '13-busca'
-        try {
-            [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
-            Start-Sleep -Milliseconds 500
-            Save-Capture '13a-busca-destino'
+        Send-Key 0x28 -Extended
+        Send-Key 0x0D
+        # Abrir um resultado limpa o campo e troca de tela; o botão de exportar só existe em Diagnóstico.
+        $deadline = (Get-Date).AddSeconds(6)
+        do {
+            Start-Sleep -Milliseconds 300
+            $opened = $typed.Current.Value -eq '' -and (Find-Step '#DiagExportButton')
+        } while (-not $opened -and (Get-Date) -lt $deadline)
+        if (-not $opened) {
+            throw "Seta para baixo e Enter não abriram a linha Memória de Diagnóstico. Campo de busca: '$($typed.Current.Value)'. Na frente: $(Get-FrontName)."
         }
-        catch { Write-Host "Aviso: não foi possível enviar teclas para a busca: $($_.Exception.Message)" }
+        Start-Sleep -Milliseconds 400
+        Save-Capture '13a-busca-destino'
     }
     catch { Add-Failure 'barra-lateral-e-busca' $_ }
 

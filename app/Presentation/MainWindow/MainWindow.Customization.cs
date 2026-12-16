@@ -207,7 +207,7 @@ public partial class MainWindow
                 _synchronizingCustomizationUi = true;
                 selector.SelectedIndex = previous.Enabled ? 0 : 3;
                 _synchronizingCustomizationUi = false;
-                Notify(result.Message, failed: true);
+                Notify($"O atraso dos menus não mudou. {result.Message}", failed: true);
                 return;
             }
             _customizationStatuses = new Dictionary<string, CustomizationStatus>(_customizationStatuses, StringComparer.OrdinalIgnoreCase) { ["ContextMenuDelay"] = result.Status };
@@ -219,7 +219,7 @@ public partial class MainWindow
             _synchronizingCustomizationUi = true;
             selector.SelectedIndex = previous.Enabled ? 0 : 3;
             _synchronizingCustomizationUi = false;
-            Notify("O atraso dos menus não mudou: " + exception.Message, failed: true);
+            Notify($"O atraso dos menus não mudou. {exception.Message}", failed: true);
         }
         finally
         {
@@ -318,7 +318,7 @@ public partial class MainWindow
                 toggle.IsChecked = result.Status.Available ? result.Status.Enabled : previous.Enabled;
                 _synchronizingCustomizationUi = false;
                 // "Aplicado" que a releitura não confirma não é resultado: a frase diz o que foi visto.
-                Notify(result.Success ? $"{title}: o Windows não confirmou a alteração." : result.Message, failed: true);
+                Notify($"{title} não mudou. {(result.Success ? "O Windows não confirmou a alteração." : result.Message)}", failed: true);
                 return;
             }
 
@@ -329,7 +329,7 @@ public partial class MainWindow
         catch (Exception exception)
         {
             _synchronizingCustomizationUi = true; toggle.IsChecked = previous.Enabled; _synchronizingCustomizationUi = false;
-            Notify($"{title} não mudou: {exception.Message}", failed: true);
+            Notify($"{title} não mudou. {exception.Message}", failed: true);
         }
         finally
         {

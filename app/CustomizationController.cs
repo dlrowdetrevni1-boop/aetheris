@@ -112,16 +112,16 @@ public sealed class CustomizationController
     {
         var option = PersonalizationOptions.Concat(PrivacyOptions).Concat(TweaksOptions).FirstOrDefault(item => item.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (option is null) return Result(key, false, false, false, "Opção desconhecida.");
-        if (!option.IsSupported) return Result(key, false, false, false, option.Detail + " Nenhuma alteração foi feita.");
+        if (!option.IsSupported) return Result(key, false, false, false, "Este ajuste não está disponível neste Windows. Nada foi alterado.");
         if (key.Equals("WindowsTelemetry", StringComparison.OrdinalIgnoreCase) && enabled)
-            return Result(key, false, false, true, "Operação bloqueada: o Aetheris preserva o DiagTrack. Nenhum serviço foi alterado.");
+            return Result(key, false, false, true, "O Aetheris não para os serviços de telemetria do Windows. Nada foi alterado.");
         try
         {
             var before = ReadCore(option);
             if (before.Available && before.Enabled == enabled && key != "ContextMenuDelay")
-                return new CustomizationResult(true, before, $"{option.Title}: o Windows já está neste estado; nenhuma alteração redundante foi aplicada.");
+                return new CustomizationResult(true, before, Confirmed(option, before.Enabled));
 
-            if (key is ("WindowsTelemetry" or "MmcssGaming" or "KernelMemoryPaging" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("Esta opção requer privilégios de Administrador.");
+            if (key is ("WindowsTelemetry" or "MmcssGaming" or "KernelMemoryPaging" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("O Aetheris não está aberto como administrador.");
             switch (key)
             {
                 case "SecurityNotifications":
@@ -196,28 +196,28 @@ public sealed class CustomizationController
                 default:
                     return Result(key, false, false, false, "Nenhuma alteração foi feita.");
             }
+            // Uma falha devolve só o motivo: quem mostra a frase já sabe de que linha ela fala.
             var status = ReadCore(option);
             if (!status.Available)
-                return new CustomizationResult(false, status, $"{option.Title}: a chamada terminou, mas o estado final não pôde ser confirmado.");
+                return new CustomizationResult(false, status, "A gravação terminou, mas o estado não pôde ser lido de volta.");
 
             if (key.Equals("ContextMenuDelay", StringComparison.OrdinalIgnoreCase))
             {
                 var expectedDelay = Math.Max(0, contextMenuDelay ?? (enabled ? 0 : 400)).ToString();
                 var actualDelay = RegistryService.ReadString(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay");
-                if (!string.Equals(actualDelay, expectedDelay, StringComparison.Ordinal))
-                    return new CustomizationResult(false, status, $"{option.Title}: valor solicitado ({expectedDelay}) não foi confirmado; valor lido: {actualDelay ?? "ausente"}.");
-            }
-            else if (status.Enabled != enabled)
-            {
-                return new CustomizationResult(false, status, $"{option.Title}: estado final divergente. Solicitado={enabled}; lido={status.Enabled}. {status.Detail}");
+                return string.Equals(actualDelay, expectedDelay, StringComparison.Ordinal)
+                    ? new CustomizationResult(true, status, $"{option.Title}: {expectedDelay} ms, confirmado pelo Windows.")
+                    : new CustomizationResult(false, status, $"O valor pedido, {expectedDelay} ms, não ficou gravado. O Windows mostra {(actualDelay is null ? "nenhum valor" : actualDelay + " ms")}.");
             }
 
-            return new CustomizationResult(true, status, $"{option.Title}: alteração verificada no estado atual do Windows.");
+            return status.Enabled == enabled
+                ? new CustomizationResult(true, status, Confirmed(option, status.Enabled))
+                : new CustomizationResult(false, status, "A gravação terminou, mas o Windows continua mostrando o estado anterior.");
         }
         catch (UnauthorizedAccessException exception)
         {
             Trace.WriteLine($"[dlrow] UAC recusou personalização {key}: {exception}");
-            return Result(key, false, false, true, "Permissão insuficiente: " + exception.Message);
+            return Result(key, false, false, true, "O Windows negou a permissão. " + exception.Message);
         }
         catch (Exception exception)
         {
@@ -375,6 +375,10 @@ public sealed class CustomizationController
         if (result.Success) return;
         throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error) ? result.Output.Trim() : result.Error.Trim());
     }
+
+    /// <summary>A frase de um ajuste que ficou como pedido, com a palavra de estado que a linha mostra na tela.</summary>
+    private static string Confirmed(CustomizationOption option, bool enabled) =>
+        $"{option.Title}: {(enabled ? "ativado" : "desativado")} e confirmado pelo Windows.";
 
     private static CustomizationResult Result(string key, bool success, bool enabled, bool available, string message) => new(success, new CustomizationStatus(key, enabled, available, message), message);
 

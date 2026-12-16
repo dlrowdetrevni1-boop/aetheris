@@ -225,14 +225,22 @@ public partial class MainWindow
     {
         var scheduling = await _optimizationController.ApplyOptimization("Hags", true);
         var gameBar = await _optimizationController.ApplyOptimization("GameBar", true);
-        return SummarizePostInstall([(scheduling.Success, scheduling.Message), (gameBar.Success, gameBar.Message)]);
+        return SummarizePostInstall(
+        [
+            (scheduling.Success, $"O agendamento de GPU por hardware não mudou. {scheduling.Message}"),
+            (gameBar.Success, $"A Game Bar não mudou. {gameBar.Message}")
+        ]);
     }
 
     private async Task<PostInstallStepResult> ApplyPostInstallStartMenuAsync(IProgress<string> progress)
     {
         var webSearch = await _customizationController.ApplyAsync("WebSearch", true);
         var suggestions = await _customizationController.ApplyAsync("RecommendedApps", true);
-        return SummarizePostInstall([(webSearch.Success, webSearch.Message), (suggestions.Success, suggestions.Message)]);
+        return SummarizePostInstall(
+        [
+            (webSearch.Success, $"Os resultados da web não mudaram. {webSearch.Message}"),
+            (suggestions.Success, $"Os aplicativos sugeridos não mudaram. {suggestions.Message}")
+        ]);
     }
 
     private async Task<PostInstallStepResult> ApplyPostInstallStorageAsync(IProgress<string> progress)

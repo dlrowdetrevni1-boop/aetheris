@@ -49,12 +49,15 @@ jobs:
       # library in a temporary folder and a steam:// handler that starts a program which only
       # waits. The script then checks, on the real page, detection, launch, priority, the profile
       # written to the config file and its undo, and removes everything it staged.
+      # -ApplyOptimizations makes it write two per-user tweaks through the batch button of
+      # Otimizações and undo each through its own switch, checking the registry both times.
+      # Without it the script only opens and cancels the confirmation questions.
       - name: Open every page and capture the interface
         shell: pwsh
         run: |
           $exe = Get-ChildItem app/bin/Release -Recurse -Filter Aetheris.exe | Select-Object -First 1
           if (-not $exe) { throw 'Aetheris.exe was not built.' }
-          ./scripts/capture-ui.ps1 -Exe $exe.FullName -OutDir ui-captures -EmitBase64 -StageGames
+          ./scripts/capture-ui.ps1 -Exe $exe.FullName -OutDir ui-captures -EmitBase64 -StageGames -ApplyOptimizations
 
       # What the Games page relies on. First against temporary folders: reading and writing the
       # config files, the backup and its undo, and detection through Steam, Epic, Riot and the

@@ -204,8 +204,8 @@ public partial class MainWindow
         var hidden = _controllerControls.Keys.Count(key => _unavailableOptimizationOptions.Contains(key) && _controllerStatuses.TryGetValue(key, out var status) && status.Available);
         OptimizationHiddenNotice.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
         OptimizationHiddenText.Text = hidden == 1
-            ? "1 ajuste saiu desta lista porque o Windows recusou a alteração."
-            : $"{hidden} ajustes saíram desta lista porque o Windows recusou a alteração.";
+            ? "1 ajuste saiu desta lista depois de uma alteração que falhou."
+            : $"{hidden} ajustes saíram desta lista depois de alterações que falharam.";
 
         // Com um interruptor sendo aplicado, a barra continua descrevendo a operação.
         if (_controllerApplying.Count > 0) return;
@@ -340,15 +340,16 @@ public partial class MainWindow
                 _synchronizingControllerUi = true;
                 toggle.IsChecked = previous.Enabled;
                 _synchronizingControllerUi = false;
-                await SuppressUnavailableOptimizationAsync(optionKey, result.Message);
-                Notify($"{title} saiu da lista: o Windows recusou a alteração. {result.Message}", failed: true);
+                await SuppressUnavailableOptimizationAsync(optionKey, DescribeForLog(result));
+                Notify($"{title} saiu da lista: {result.Message}", failed: true);
                 return;
             }
 
             _controllerStatuses = new Dictionary<string, OptimizationToggleStatus>(_controllerStatuses, StringComparer.OrdinalIgnoreCase) { [optionKey] = result.Status };
             SyncControllerToggle(optionKey, toggle, result.Status);
             UpdateHomeHeadline();
-            Notify($"{title}: {result.Message}");
+            // A frase repete a palavra de estado que a linha mostra ao lado do interruptor.
+            Notify($"{title}: {StateWord(result.Status.Enabled).ToLowerInvariant()} e confirmado pelo Windows.");
         }
         catch (Exception exception)
         {
@@ -365,6 +366,10 @@ public partial class MainWindow
             else UpdateControllerSummary();
         }
     }
+
+    /// <summary>O que vai para o registro quando um ajuste falha: a frase da tela e o que o controlador leu do Windows.</summary>
+    private static string DescribeForLog(OptimizationToggleResult result) =>
+        result.Status.Detail == result.Message ? result.Message : $"{result.Message} {result.Status.Detail}";
 
     private async Task SuppressUnavailableOptimizationAsync(string optionKey, string reason)
     {
@@ -430,7 +435,8 @@ public partial class MainWindow
             var restorePoint = await _restorePoints.CreateAsync();
             if (!restorePoint.Usable)
             {
-                // Com a pergunta aberta nada está em andamento, e a barra deixa de anunciar trabalho.
+                // Com a pergunta aberta nada está em andamento: a barra e a linha de estado deixam de anunciar trabalho.
+                SetStatus(string.Empty);
                 OptimizationModernProgress.Visibility = Visibility.Collapsed;
                 OptimizationModernStateText.Text = "Ponto de restauração não criado";
                 OptimizationModernStateDetail.Text = "Nada foi alterado ainda.";
@@ -467,7 +473,7 @@ public partial class MainWindow
                     continue;
                 }
                 failures.Add($"{title} saiu da lista: {result.Message}");
-                await SuppressUnavailableOptimizationAsync(change.Key, result.Message);
+                await SuppressUnavailableOptimizationAsync(change.Key, DescribeForLog(result));
             }
 
             await RefreshOptimizationControllerStateAsync();

@@ -16,12 +16,12 @@ public sealed class PowerPlanService
         {
             if (NativeWin32.SetActivePowerSchemeNative(schemeGuid))
             {
-                return Task.FromResult(new PowerPlanActionResult(true, "Esquema de energia ativado instantaneamente via Win32 Powrprof."));
+                return Task.FromResult(new PowerPlanActionResult(true, "Plano de energia ativado."));
             }
         }
-        return RunPowerCfgAsync(new[] { "/setactive", guid }, "Esquema de energia ativado.");
+        return RunPowerCfgAsync(new[] { "/setactive", guid }, "Plano de energia ativado.");
     }
-    public Task<PowerPlanActionResult> DeleteAsync(string guid) => RunPowerCfgAsync(new[] { "/delete", guid }, "Esquema de energia excluído.");
+    public Task<PowerPlanActionResult> DeleteAsync(string guid) => RunPowerCfgAsync(new[] { "/delete", guid }, "Plano de energia excluído.");
     public Task<PowerPlanActionResult> SetHibernateAsync(bool enabled) => RunPowerCfgAsync(enabled ? new[] { "/h", "on" } : new[] { "/h", "off" }, enabled ? "Hibernação ativada." : "Hibernação desativada.");
     /// <summary>
     /// Ativa um dos três planos padrão do Windows. Quando o plano não existe mais (foi apagado,
