@@ -150,8 +150,9 @@ public partial class MainWindow
     {
         var isProtected = IsProtectedController(key);
         toggle.IsEnabled = !isProtected || status.Enabled;
+        // O detalhe lido (nomes do Registro e do serviço) fica para o registro e o diagnóstico, não para a dica.
         toggle.ToolTip = !isProtected
-            ? status.Detail
+            ? null
             : status.Enabled
                 ? "Alterado por outro programa. Desligue para restaurar o padrão do Windows; o Aetheris não volta a desativar."
                 : "Protegido: o Aetheris não desativa este serviço.";
@@ -331,8 +332,19 @@ public partial class MainWindow
     {
         if (_synchronizingControllerUi || !IsLoaded || sender is not ToggleButton toggle || toggle.Tag is not string optionKey || _unavailableOptimizationOptions.Contains(optionKey)) return;
         var desired = toggle.IsChecked == true;
+        // Antes da primeira leitura não há estado para comparar nem para onde voltar: o interruptor volta e nada é aplicado.
+        // A leitura começa aqui se nenhuma estiver a caminho, também depois de uma que falhou, então a frase vale sempre.
+        if (!_controllerStatuses.TryGetValue(optionKey, out var current))
+        {
+            _synchronizingControllerUi = true;
+            toggle.IsChecked = !desired;
+            _synchronizingControllerUi = false;
+            SetStatus("Aguarde a leitura do Windows terminar.");
+            _ = RefreshOptimizationControllerStateAsync();
+            return;
+        }
         // Desfazer à mão a marcação de um perfil devolve a linha ao estado do Windows: não há o que aplicar.
-        if (_controllerStatuses.TryGetValue(optionKey, out var current) && current.Enabled == desired)
+        if (current.Enabled == desired)
         {
             UpdateControllerSummary();
             return;
@@ -483,6 +495,7 @@ public partial class MainWindow
             };
 
             var failures = new List<string>();
+            var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < changes.Count; index++)
             {
                 var change = changes[index];
@@ -498,12 +511,14 @@ public partial class MainWindow
                     continue;
                 }
                 failures.Add($"{title} saiu da lista: {result.Message}");
+                failed.Add(change.Key);
                 await SuppressUnavailableOptimizationAsync(change.Key, DescribeForLog(result));
             }
 
             await RefreshOptimizationControllerStateAsync();
-            var confirmed = wanted.Count(pair => _controllerStatuses.TryGetValue(pair.Key, out var status) && status.Enabled == pair.Value);
-            if (confirmed == changes.Count)
+            // Um ajuste que falhou não conta como confirmado, mesmo que a releitura coincida com o pedido.
+            var confirmed = wanted.Count(pair => !failed.Contains(pair.Key) && _controllerStatuses.TryGetValue(pair.Key, out var status) && status.Enabled == pair.Value);
+            if (failures.Count == 0 && confirmed == changes.Count)
                 Notify((confirmed == 1 ? "1 alteração aplicada e confirmada pelo Windows." : $"{confirmed} alterações aplicadas e confirmadas pelo Windows.") + restoreNote);
             else
                 Notify($"{confirmed} de {changes.Count} alterações confirmadas pelo Windows. {string.Join(" ", failures)}".TrimEnd() + restoreNote, failed: true);

@@ -10,16 +10,14 @@ public sealed class PowerPlanService
 {
     public Task<string> ReadActivePlanAsync() => Task.Run(ReadActivePlan);
     public Task<IReadOnlyList<PowerPlanEntry>> ReadPlansAsync() => Task.Run(ReadPlans);
-    public Task<PowerPlanActionResult> SetActiveAsync(string guid)
+    /// <summary>Ativa um plano e só diz que ativou quando o Windows informa esse plano como o ativo.</summary>
+    public async Task<PowerPlanActionResult> SetActiveAsync(string guid)
     {
-        if (Guid.TryParse(guid, out var schemeGuid))
-        {
-            if (NativeWin32.SetActivePowerSchemeNative(schemeGuid))
-            {
-                return Task.FromResult(new PowerPlanActionResult(true, "Plano de energia ativado."));
-            }
-        }
-        return RunPowerCfgAsync(new[] { "/setactive", guid }, "Plano de energia ativado.");
+        if (!Guid.TryParse(guid, out var schemeGuid)) return new PowerPlanActionResult(false, "Plano de energia desconhecido.");
+        var result = NativeWin32.SetActivePowerSchemeNative(schemeGuid)
+            ? new PowerPlanActionResult(true, "Plano de energia ativado.")
+            : await RunPowerCfgAsync(new[] { "/setactive", guid }, "Plano de energia ativado.").ConfigureAwait(false);
+        return await ConfirmActiveAsync(result, schemeGuid).ConfigureAwait(false);
     }
     public Task<PowerPlanActionResult> DeleteAsync(string guid) => RunPowerCfgAsync(new[] { "/delete", guid }, "Plano de energia excluído.");
     public Task<PowerPlanActionResult> SetHibernateAsync(bool enabled) => RunPowerCfgAsync(enabled ? new[] { "/h", "on" } : new[] { "/h", "off" }, enabled ? "Hibernação ativada." : "Hibernação desativada.");
@@ -39,15 +37,38 @@ public sealed class PowerPlanService
         };
         if (alias.Length == 0) return new PowerPlanActionResult(false, "Plano de energia desconhecido.");
 
+        // O apelido do Windows aponta para o plano original; a cópia tem o GUID dela.
         var direct = await RunPowerCfgAsync(new[] { "/setactive", alias }, success).ConfigureAwait(false);
-        if (direct.Success) return direct;
+        if (direct.Success) return await ConfirmActiveAsync(direct, Guid.Parse(original)).ConfigureAwait(false);
 
         var existing = await RunPowerCfgAsync(new[] { "/setactive", copy }, success).ConfigureAwait(false);
-        if (existing.Success) return existing;
+        if (existing.Success) return await ConfirmActiveAsync(existing, Guid.Parse(copy)).ConfigureAwait(false);
 
         var duplicated = await RunPowerCfgAsync(new[] { "/duplicatescheme", original, copy }, string.Empty).ConfigureAwait(false);
         if (!duplicated.Success) return direct;
-        return await RunPowerCfgAsync(new[] { "/setactive", copy }, success).ConfigureAwait(false);
+        var activated = await RunPowerCfgAsync(new[] { "/setactive", copy }, success).ConfigureAwait(false);
+        return await ConfirmActiveAsync(activated, Guid.Parse(copy)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Um comando que terminou bem ainda não é um plano ativo: a frase de sucesso só fica quando o
+    /// Windows, relido, informa o plano pedido como o ativo.
+    /// </summary>
+    private static async Task<PowerPlanActionResult> ConfirmActiveAsync(PowerPlanActionResult result, Guid expected)
+    {
+        if (!result.Success) return result;
+        var active = await Task.Run(ReadActiveSchemeGuid).ConfigureAwait(false);
+        if (active is null) return new PowerPlanActionResult(false, "O plano ativo não pôde ser lido, então a troca não foi confirmada.");
+        return active == expected ? result : new PowerPlanActionResult(false, "O Windows não mudou o plano de energia ativo.");
+    }
+
+    /// <summary>GUID do plano ativo como o Windows informa, ou nulo quando não foi lido.</summary>
+    private static Guid? ReadActiveSchemeGuid()
+    {
+        var native = NativeWin32.GetActivePowerSchemeNative();
+        if (native != Guid.Empty) return native;
+        var match = Regex.Match(RunCapture(new[] { "/getactivescheme" }), @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
+        return match.Success && Guid.TryParse(match.Value, out var guid) ? guid : null;
     }
     public Task<bool?> ReadHibernateEnabledAsync() => Task.Run(ReadHibernateEnabled);
 

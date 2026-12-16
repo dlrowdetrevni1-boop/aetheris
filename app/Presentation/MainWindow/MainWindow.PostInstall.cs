@@ -270,14 +270,15 @@ public partial class MainWindow
     {
         var plan = await _powerPlanService.ApplyPresetAsync("HighPerformance");
         if (!plan.Success)
-            return new PostInstallStepResult(false, $"O plano Alto desempenho não foi ativado. {EndSentence(plan.Message)}");
+            return new PostInstallStepResult(false, $"O plano Alto desempenho não foi confirmado como ativo. {EndSentence(plan.Message)}");
 
         // O índice 0 desliga a suspensão seletiva de USB na tomada; reativar o plano faz o Windows reler o valor.
         var usb = await ProcessRunner.RunCommandAsync("powercfg.exe", "/setacvalueindex SCHEME_CURRENT SUB_USB USBSELECTIVE 0", elevated: true);
         if (usb.Success) usb = await ProcessRunner.RunCommandAsync("powercfg.exe", "/setactive SCHEME_CURRENT", elevated: true);
+        // A suspensão de USB faz parte da etapa: sem ela a etapa não conta como concluída.
         return usb.Success
             ? new PostInstallStepResult(true)
-            : new PostInstallStepResult(true, "Plano ativado. A suspensão seletiva de USB não pôde ser alterada neste computador.");
+            : new PostInstallStepResult(false, "O plano Alto desempenho foi ativado, mas a suspensão seletiva de USB não pôde ser alterada neste computador.");
     }
 
     private static Task<PostInstallStepResult> ApplyPostInstallExplorerAsync(IProgress<string> progress) => Task.Run(() =>

@@ -472,10 +472,11 @@ public sealed class OptimizationController
         cancellationToken.ThrowIfCancellationRequested();
         var start = RegistryService.ReadDword(Registry.LocalMachine, ServicesPath + serviceName, "Start");
         if (!start.HasValue) return new OptimizationToggleStatus(optionKey, false, false, $"Serviço {serviceName} não encontrado.");
-        // Correção: a execução de consulta também respeita o timeout efetivo do ProcessRunner.
-        var query = ToServiceCommandResult(ProcessRunner.RunCommand("sc.exe", $"query \"{serviceName}\"", elevated: false, timeoutMs: 5000));
-        var running = query.Message.Contains("RUNNING", StringComparison.OrdinalIgnoreCase);
-        return new OptimizationToggleStatus(optionKey, start == 4 && !running, true, $"{detail}: Start={start}, Running={running}.");
+        // A saída do sc.exe é lida pela mesma consulta que a gravação usa. Um serviço cuja execução
+        // não foi lida (consulta falhou ou estado intermediário) não conta como desativado.
+        var running = QueryServiceRunning(serviceName);
+        var execution = running switch { true => "em execução", false => "parado", null => "execução não lida" };
+        return new OptimizationToggleStatus(optionKey, start == 4 && running == false, true, $"{detail}: tipo de inicialização {start}, {execution}.");
     }
 
     private static OptimizationToggleStatus DiagnosticStatus(string optionKey, CancellationToken cancellationToken)

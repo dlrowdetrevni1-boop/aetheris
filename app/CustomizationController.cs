@@ -233,12 +233,13 @@ public sealed class CustomizationController
         catch (UnauthorizedAccessException exception)
         {
             Trace.WriteLine($"[dlrow] UAC recusou personalização {key}: {exception}");
-            return Result(key, false, false, true, "O Windows negou a permissão. " + exception.Message);
+            // O estado que acompanha a falha é o lido do Windows, não um palpite: é ele que a tela mostra.
+            return new CustomizationResult(false, ReadCore(option), "O Windows negou a permissão. " + exception.Message);
         }
         catch (Exception exception)
         {
             Trace.WriteLine($"[dlrow] Falha ao aplicar personalização {key}: {exception}");
-            return Result(key, false, false, true, exception.Message);
+            return new CustomizationResult(false, ReadCore(option), exception.Message);
         }
     }
 

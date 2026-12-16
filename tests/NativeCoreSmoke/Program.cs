@@ -148,6 +148,17 @@ foreach (var serviceName in neverDisableServices)
 }
 Console.WriteLine("PASS service safety policy: PcaSvc, DPS, DiagTrack, SysMain e Sysmon protegidos contra desativação.");
 
+const string priorityControlPath = @"SYSTEM\CurrentControlSet\Control\PriorityControl";
+if (SystemSafeguard.IsProtectedRegistryPath(priorityControlPath, "Win32PrioritySeparation"))
+    Fail("SystemSafeguard bloqueou Win32PrioritySeparation, o único valor liberado em PriorityControl.");
+if (!SystemSafeguard.IsProtectedRegistryPath(priorityControlPath))
+    Fail("SystemSafeguard liberou a chave PriorityControl sem nome de valor.");
+if (!SystemSafeguard.IsProtectedRegistryPath(priorityControlPath, "IRQ8Priority"))
+    Fail("SystemSafeguard liberou IRQ8Priority em PriorityControl.");
+if (!SystemSafeguard.IsProtectedRegistryPath(priorityControlPath + @"\Sub", "Win32PrioritySeparation"))
+    Fail("SystemSafeguard liberou Win32PrioritySeparation numa subchave de PriorityControl.");
+Console.WriteLine("PASS registry safety policy: em PriorityControl só Win32PrioritySeparation pode ser gravado.");
+
 var protectedSysMainToggle = await new OptimizationController().ApplyOptimization("SysMain", true);
 if (protectedSysMainToggle.Success)
     Fail("OptimizationController declarou sucesso ao solicitar desativação do SysMain.");

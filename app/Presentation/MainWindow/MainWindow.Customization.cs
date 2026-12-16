@@ -150,8 +150,9 @@ public partial class MainWindow
     {
         var isProtected = IsProtectedCustomization(key);
         toggle.IsEnabled = status.Available && (!isProtected || status.Enabled);
+        // O detalhe lido (nomes do Registro e do serviço) fica para o registro e o diagnóstico, não para a dica.
         toggle.ToolTip = !isProtected
-            ? status.Detail
+            ? null
             : status.Enabled
                 ? "Alterado por outro programa. Desligue para restaurar o padrão do Windows; o Aetheris não volta a desativar."
                 : "Protegido: o Aetheris não desativa a telemetria do Windows.";
@@ -215,7 +216,18 @@ public partial class MainWindow
 
     private async void ContextMenuDelay_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (_synchronizingCustomizationUi || sender is not ComboBox selector || selector.SelectedItem is not string value || !_customizationStatuses.TryGetValue("ContextMenuDelay", out var previous)) return;
+        if (_synchronizingCustomizationUi || sender is not ComboBox selector || selector.SelectedItem is not string value) return;
+        if (!_customizationStatuses.TryGetValue("ContextMenuDelay", out var previous))
+        {
+            // Antes da primeira leitura não há valor do Windows para comparar: o seletor volta a não escolher nada,
+            // e uma leitura começa, também depois de uma que falhou.
+            _synchronizingCustomizationUi = true;
+            ShowMenuDelay(null);
+            _synchronizingCustomizationUi = false;
+            SetStatus("Aguarde a leitura do Windows terminar.");
+            _ = RefreshCustomizationStateAsync();
+            return;
+        }
         if (!int.TryParse(value.Replace(" ms", string.Empty, StringComparison.OrdinalIgnoreCase), out var delay) || !_customizationApplying.Add("ContextMenuDelay")) return;
         selector.IsEnabled = false;
         try
@@ -277,7 +289,6 @@ public partial class MainWindow
             {
                 ShowMenuDelay(menuDelay.Value);
                 _contextMenuDelaySelector.IsEnabled = menuDelay.Available;
-                _contextMenuDelaySelector.ToolTip = menuDelay.Detail;
             }
             _synchronizingCustomizationUi = false;
             UpdateHomeHeadline();
@@ -308,8 +319,20 @@ public partial class MainWindow
 
     private async void CustomizationToggle_Changed(object sender, RoutedEventArgs e)
     {
-        if (_synchronizingCustomizationUi || sender is not ToggleButton toggle || toggle.Tag is not string key || !_customizationStatuses.TryGetValue(key, out var previous) || !_customizationApplying.Add(key)) return;
+        if (_synchronizingCustomizationUi || sender is not ToggleButton toggle || toggle.Tag is not string key) return;
         var desired = toggle.IsChecked == true;
+        if (!_customizationStatuses.TryGetValue(key, out var previous))
+        {
+            // Antes da primeira leitura não há estado para comparar nem para onde voltar: o interruptor volta, nada é
+            // aplicado e uma leitura começa, também depois de uma que falhou.
+            _synchronizingCustomizationUi = true;
+            toggle.IsChecked = !desired;
+            _synchronizingCustomizationUi = false;
+            SetStatus("Aguarde a leitura do Windows terminar.");
+            _ = RefreshCustomizationStateAsync();
+            return;
+        }
+        if (!_customizationApplying.Add(key)) return;
         if (!ConfirmCustomizationChange(key))
         {
             _synchronizingCustomizationUi = true;

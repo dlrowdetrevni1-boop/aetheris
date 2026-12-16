@@ -59,7 +59,7 @@ public partial class MainWindow
 
         section.Children.Add(new TextBlock { Text = "Sistema", Style = (Style)FindResource("SectionTitle"), Margin = new Thickness(0, 34, 0, 4) });
 
-        var hibernate = new ToggleButton { Style = (Style)FindResource("ToggleSwitch"), ToolTip = "Lido e alterado pelo powercfg (HibernateEnabled)." };
+        var hibernate = new ToggleButton { Style = (Style)FindResource("ToggleSwitch") };
         AutomationProperties.SetName(hibernate, "Hibernação");
         hibernate.Checked += HibernateToggle_Changed;
         hibernate.Unchecked += HibernateToggle_Changed;
@@ -116,7 +116,7 @@ public partial class MainWindow
     private async void PowerPlanChoose_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string guid) return;
-        var result = await _powerPlanService.SetActiveAsync(guid); Notify(result.Message, !result.Success); if (result.Success) await RefreshPowerPlansAsync();
+        var result = await _powerPlanService.SetActiveAsync(guid); Notify(result.Message, !result.Success); await RefreshPowerPlansAsync();
     }
 
     private async void PowerPlanDelete_Click(object sender, RoutedEventArgs e)
@@ -134,7 +134,8 @@ public partial class MainWindow
         if (sender is not Button button || button.Tag is not string preset) return;
         var result = await _powerPlanService.ApplyPresetAsync(preset);
         Notify(result.Message, !result.Success);
-        if (result.Success) await RefreshPowerPlansAsync();
+        // Mesmo sem confirmação o plano pode ter mudado: a lista volta a mostrar o que o Windows tem.
+        await RefreshPowerPlansAsync();
     }
 
     private async void HibernateToggle_Changed(object sender, RoutedEventArgs e)
@@ -142,12 +143,16 @@ public partial class MainWindow
         if (_synchronizingEnergyUi || sender is not ToggleButton toggle) return;
         var wanted = toggle.IsChecked == true;
         var result = await _powerPlanService.SetHibernateAsync(wanted);
-        Notify(result.Message, !result.Success);
-        // O interruptor e a palavra ao lado voltam a dizer o que o Windows tem. Sem leitura, vale o
-        // que o comando respondeu: o pedido quando deu certo, o estado anterior quando não deu.
-        var enabled = await _powerPlanService.ReadHibernateEnabledAsync() ?? (result.Success ? wanted : !wanted);
+        // A frase de sucesso só sai quando a releitura mostra o estado pedido.
+        var read = await _powerPlanService.ReadHibernateEnabledAsync();
+        if (!result.Success) Notify(result.Message, failed: true);
+        else if (read is null) Notify("O estado da hibernação não pôde ser lido, então a alteração não foi confirmada.", failed: true);
+        else if (read != wanted) Notify($"A hibernação continua {(read.Value ? "ativada" : "desativada")}.", failed: true);
+        else Notify(result.Message);
+        // O interruptor e a palavra ao lado voltam a dizer o que o Windows tem. Sem leitura, um comando
+        // recusado devolve o interruptor ao estado de antes; um aceito deixa a linha sem afirmar nada.
         _synchronizingEnergyUi = true;
-        ShowHibernateState(enabled);
+        ShowHibernateState(read ?? (result.Success ? (bool?)null : !wanted));
         _synchronizingEnergyUi = false;
     }
 

@@ -232,7 +232,8 @@ public static class RegistryService
     {
         try
         {
-            SystemSafeguard.EnsureRegistryWriteAllowed(subKey);
+            // Só a gravação de um valor conhecido pode passar pela lista de exceções; apagar continua bloqueado.
+            SystemSafeguard.EnsureRegistryWriteAllowed(subKey, ReferenceEquals(root, Registry.LocalMachine) ? valueName : null);
             using var key = root.CreateSubKey(subKey, writable: true);
             if (key is null) return RegistryWriteResult.Fail($"O Windows não permitiu abrir ou criar {Describe(root, subKey)}.");
             key.SetValue(valueName, value, kind);
