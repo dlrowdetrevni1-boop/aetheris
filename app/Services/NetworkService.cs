@@ -96,7 +96,12 @@ public sealed class NetworkService
         var throttling = RegistryService.ReadDword(Registry.LocalMachine, MultimediaProfile, "NetworkThrottlingIndex") is int indice
             && unchecked((uint)indice) == 0xFFFFFFFF;
 
-        var global = await ProcessRunner.RunCommandAsync("netsh.exe", "int tcp show global", elevated: false, timeoutMs: 8000).ConfigureAwait(false);
+        const int netshTimeoutMs = 8000;
+        var global = await ProcessRunner.RunCommandAsync("netsh.exe", "int tcp show global", elevated: false, timeoutMs: netshTimeoutMs).ConfigureAwait(false);
+        // Sem resposta do netsh não há linha para casar: a falha diz o que aconteceu com ele.
+        if (global.TimedOut)
+            throw new InvalidOperationException($"O netsh não respondeu em {netshTimeoutMs / 1000} segundos e foi encerrado.");
+        if (!global.Started) throw new InvalidOperationException(global.FriendlyMessage);
         var texto = global.Output + global.Error;
         // O netsh é localizado: o rótulo muda de idioma, mas o valor (normal,
         // disabled, enabled...) permanece em inglês. Por isso o casamento é feito
@@ -107,7 +112,11 @@ public sealed class NetworkService
         // que mostrar "desativado" para um ajuste que pode estar ligado.
         if (autoTuning is null || ecn is null)
         {
-            throw new InvalidOperationException("O netsh não informou o ajuste automático da janela nem o ECN.");
+            var faltam = new List<string>();
+            if (autoTuning is null) faltam.Add("o ajuste automático da janela");
+            if (ecn is null) faltam.Add("o ECN");
+            var codigo = global.ExitCode != 0 ? $"terminou com o código {global.ExitCode} e " : string.Empty;
+            throw new InvalidOperationException($"O netsh {codigo}não informou {string.Join(" nem ", faltam)}.");
         }
 
         return new NetworkState(nagle, autoTuning.Value, throttling, ecn.Value, LerDns());
