@@ -308,9 +308,9 @@ function Save-Capture([string]$Name) {
     $bitmap = New-Object System.Drawing.Bitmap ([int]$bounds.Width), ([int]$bounds.Height)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     try {
-        # CaptureBlt inclui as janelas transparentes que ficam por cima, como a da mira.
-        $operation = [System.Drawing.CopyPixelOperation]::SourceCopy -bor [System.Drawing.CopyPixelOperation]::CaptureBlt
-        $graphics.CopyFromScreen([int]$bounds.X, [int]$bounds.Y, 0, 0, $bitmap.Size, $operation)
+        # A cópia vem da tela já composta pelo Windows, então traz também as janelas transparentes
+        # que ficam por cima, como a da mira. O Aetheris é uma delas.
+        $graphics.CopyFromScreen([int]$bounds.X, [int]$bounds.Y, 0, 0, $bitmap.Size)
         $path = Join-Path $OutDir "$Name.png"
         $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Captura salva: $path"
@@ -327,6 +327,24 @@ function Save-Capture([string]$Name) {
         }
     }
     finally { $graphics.Dispose(); $bitmap.Dispose() }
+}
+
+# Uma seção que falha não derruba as seguintes: a falha fica anotada com a linha do script e uma
+# captura da tela naquele momento, e o script termina em erro depois de percorrer todas.
+$failures = New-Object System.Collections.Generic.List[string]
+function Add-Failure([string]$Section, [System.Management.Automation.ErrorRecord]$Problem) {
+    # A pilha traz a linha onde a espera falhou e a linha da seção que a chamou.
+    $lines = @([regex]::Matches([string]$Problem.ScriptStackTrace, 'line (\d+)') | ForEach-Object { $_.Groups[1].Value })
+    $where = if ($lines.Count -gt 0) { $lines -join ' < ' } else { [string]$Problem.InvocationInfo.ScriptLineNumber }
+    $failures.Add("$Section (linha $where): $($Problem.Exception.Message)")
+    Write-Host "FALHA na seção $Section, linha ${where}: $($Problem.Exception.Message)"
+    if ($process.HasExited) { throw "O Aetheris encerrou durante a seção $Section (código $($process.ExitCode))." }
+    try { Save-Capture "falha-$Section" }
+    catch { Write-Host "A captura da falha não foi salva: $($_.Exception.Message)" }
+}
+
+function Stop-StandIn {
+    Get-Process -Name cs2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
 try {
@@ -353,119 +371,138 @@ try {
         '11-ajustes'        = 'Perfil e ajustes'
     }
     foreach ($entry in $pages.GetEnumerator()) {
-        Open-Step $entry.Value 2500
-        Save-Capture $entry.Key
+        try {
+            Open-Step $entry.Value 2500
+            Save-Capture $entry.Key
+        }
+        catch { Add-Failure $entry.Key $_ }
     }
 
     # Jogos: a procura termina, a lista mostra o que há neste PC e o jogo do topo abre à direita.
-    Open-Step 'Jogos' 1200
-    Watch-Text 'GamesLead' { param($text) $text -match 'encontrad|não terminou' } 60
-    if ($games) {
-        # O Counter-Strike 2 de mentira: instalado pela Steam, fechado, com o arquivo de vídeo de uma conta.
-        Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
-        Wait-Text 'GameDetailTitle' 'Counter-Strike 2'
-        Wait-Text 'GameDetailState' "Instalado pela Steam em $($games.GameFolder)."
-        Wait-Text 'GamePriorityText' 'Jogo fechado'
-        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
-        $launch = Find-Step '#GameLaunchButton'
-        if (-not $launch -or $launch.Current.Name -cne 'Iniciar pela Steam') { throw 'O botão Iniciar pela Steam não está na tela do Counter-Strike 2.' }
+    try {
+        Open-Step 'Jogos' 1200
+        Watch-Text 'GamesLead' { param($text) $text -match 'encontrad|não terminou' } 60
+        if ($games) {
+            # O Counter-Strike 2 de mentira: instalado pela Steam, fechado, com o arquivo de vídeo de uma conta.
+            Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
+            Wait-Text 'GameDetailTitle' 'Counter-Strike 2'
+            Wait-Text 'GameDetailState' "Instalado pela Steam em $($games.GameFolder)."
+            Wait-Text 'GamePriorityText' 'Jogo fechado'
+            Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
+            $launch = Find-Step '#GameLaunchButton'
+            if (-not $launch -or $launch.Current.Name -cne 'Iniciar pela Steam') { throw 'O botão Iniciar pela Steam não está na tela do Counter-Strike 2.' }
+        }
+        Start-Sleep -Milliseconds 800
+        Write-Host "Jogos: $(Read-Text 'GamesLead') Aberto à direita: $(Read-Text 'GameDetailTitle'). $(Read-Text 'GameDetailState')"
+        Save-Capture '03-jogos'
     }
-    Start-Sleep -Milliseconds 800
-    Write-Host "Jogos: $(Read-Text 'GamesLead') Aberto à direita: $(Read-Text 'GameDetailTitle'). $(Read-Text 'GameDetailState')"
-    Save-Capture '03-jogos'
+    catch { Add-Failure 'jogos-lista' $_ }
 
     if ($games) {
         # Aplicar o perfil: o arquivo muda só nas quatro linhas e a cópia de antes fica ao lado dele.
-        $cfg = Split-Path $games.Video
-        Open-Step '#GameConfigApplyButton' 300
-        Wait-Text 'GameConfigSummary' 'O arquivo já está igual ao perfil Desempenho.'
-        if ([IO.File]::ReadAllText($games.Video) -cne $games.VideoPerformance) {
-            throw "O arquivo não ficou como o perfil Desempenho pede:`n$([IO.File]::ReadAllText($games.Video))"
-        }
-        $copies = @(Get-ChildItem $cfg -Filter 'cs2_video.txt.dlrow-backup-*' | Where-Object Extension -ne '.sha256')
-        if ($copies.Count -ne 1 -or [IO.File]::ReadAllText($copies[0].FullName) -cne $games.VideoOriginal) {
-            throw "A cópia de antes da aplicação não está ao lado do arquivo. Encontradas: $($copies.Count)"
-        }
-        Write-Host "Perfil aplicado. Rodapé: $(Read-Text 'StatusText') | $(Read-Text 'GameConfigBackupText')"
-        Save-Capture '03a-jogos-perfil-aplicado'
+        try {
+            $cfg = Split-Path $games.Video
+            Open-Step '#GameConfigApplyButton' 300
+            Wait-Text 'GameConfigSummary' 'O arquivo já está igual ao perfil Desempenho.'
+            if ([IO.File]::ReadAllText($games.Video) -cne $games.VideoPerformance) {
+                throw "O arquivo não ficou como o perfil Desempenho pede:`n$([IO.File]::ReadAllText($games.Video))"
+            }
+            $copies = @(Get-ChildItem $cfg -Filter 'cs2_video.txt.dlrow-backup-*' | Where-Object Extension -ne '.sha256')
+            if ($copies.Count -ne 1 -or [IO.File]::ReadAllText($copies[0].FullName) -cne $games.VideoOriginal) {
+                throw "A cópia de antes da aplicação não está ao lado do arquivo. Encontradas: $($copies.Count)"
+            }
+            Write-Host "Perfil aplicado. Rodapé: $(Read-Text 'StatusText') | $(Read-Text 'GameConfigBackupText')"
+            Save-Capture '03a-jogos-perfil-aplicado'
 
-        # Outro perfil e desfazer: o arquivo volta ao que era, caractere por caractere, e a cópia é consumida.
-        Select-Step '#GameProfileQualityRadio'
-        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Qualidade.'
-        Open-Step '#GameConfigRestoreButton' 300
-        Wait-Text 'GameConfigSummary' 'O arquivo já está igual ao perfil Qualidade.'
-        if ([IO.File]::ReadAllText($games.Video) -cne $games.VideoOriginal) {
-            throw "Desfazer não devolveu o arquivo original:`n$([IO.File]::ReadAllText($games.Video))"
+            # Outro perfil e desfazer: o arquivo volta ao que era, caractere por caractere, e a cópia é consumida.
+            Select-Step '#GameProfileQualityRadio'
+            Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Qualidade.'
+            Open-Step '#GameConfigRestoreButton' 300
+            Wait-Text 'GameConfigSummary' 'O arquivo já está igual ao perfil Qualidade.'
+            if ([IO.File]::ReadAllText($games.Video) -cne $games.VideoOriginal) {
+                throw "Desfazer não devolveu o arquivo original:`n$([IO.File]::ReadAllText($games.Video))"
+            }
+            $left = @(Get-ChildItem $cfg -Filter 'cs2_video.txt.dlrow-backup-*')
+            if ($left.Count -ne 0) { throw "Desfazer deixou cópias para trás: $($left.Name -join ', ')" }
+            Write-Host "Aplicação desfeita. Rodapé: $(Read-Text 'StatusText')"
+            Select-Step '#GameProfilePerformanceRadio'
+            Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
         }
-        $left = @(Get-ChildItem $cfg -Filter 'cs2_video.txt.dlrow-backup-*')
-        if ($left.Count -ne 0) { throw "Desfazer deixou cópias para trás: $($left.Name -join ', ')" }
-        Write-Host "Aplicação desfeita. Rodapé: $(Read-Text 'StatusText')"
-        Select-Step '#GameProfilePerformanceRadio'
-        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
+        catch { Add-Failure 'jogos-perfil' $_ }
 
         # Iniciar: o pedido passa pelo endereço steam://, o processo aparece e a tela passa a acompanhá-lo.
-        Open-Step '#GameLaunchButton' 300
-        $deadline = (Get-Date).AddSeconds(40)
-        while (-not ($game = Get-Process -Name cs2 -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-            if ((Get-Date) -gt $deadline) { throw "O botão Iniciar pela Steam não abriu o programa registrado em steam://. Rodapé: $(Read-Text 'StatusText')" }
-            Start-Sleep -Milliseconds 300
+        try {
+            Open-Step '#GameLaunchButton' 300
+            $deadline = (Get-Date).AddSeconds(40)
+            while (-not ($game = Get-Process -Name cs2 -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+                if ((Get-Date) -gt $deadline) { throw "O botão Iniciar pela Steam não abriu o programa registrado em steam://. Rodapé: $(Read-Text 'StatusText')" }
+                Start-Sleep -Milliseconds 300
+            }
+            $parentId = (Get-CimInstance Win32_Process -Filter "ProcessId = $($game.Id)").ParentProcessId
+            $parent = Get-Process -Id $parentId -ErrorAction SilentlyContinue
+            $parentName = if ($parent) { "$($parent.ProcessName) ($parentId)" } else { "um processo que já fechou ($parentId)" }
+            Write-Host "Jogo iniciado: processo $($game.Id), filho de $parentName; o Aetheris é o processo $($process.Id). Rodapé: $(Read-Text 'StatusText')"
+            Wait-Text 'GameDetailState' 'Aberto agora.*' -Like
+            Wait-Text 'GamesLead' '2 jogos encontrados neste PC, 1 aberto agora.'
+            Wait-Text 'GamePriorityText' 'Desativado'
+            Wait-Text 'GameConfigSummary' 'Feche o Counter-Strike 2 para aplicar. Um jogo aberto regrava o arquivo ao sair.'
+
+            # Prioridade: o interruptor muda o processo de verdade, e o Windows confirma.
+            Switch-Toggle '#GamePriorityToggle'
+            Wait-Text 'GamePriorityText' 'Ativado'
+            $game.Refresh()
+            if ($game.PriorityClass -ne 'AboveNormal') { throw "A tela diz Ativado, mas o Windows mostra a prioridade $($game.PriorityClass)." }
+            Write-Host "Prioridade do processo com o interruptor ligado: $($game.PriorityClass). Rodapé: $(Read-Text 'StatusText')"
+            Save-Capture '03b-jogos-aberto'
+            Switch-Toggle '#GamePriorityToggle'
+            Wait-Text 'GamePriorityText' 'Desativado'
+            $game.Refresh()
+            if ($game.PriorityClass -ne 'Normal') { throw "A tela diz Desativado, mas o Windows mostra a prioridade $($game.PriorityClass)." }
+
+            # O jogo fecha e a tela volta sozinha ao estado de jogo fechado.
+            Stop-Process -Id $game.Id -Force
+            Wait-Text 'GamePriorityText' 'Jogo fechado'
+            Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
         }
-        $parentId = (Get-CimInstance Win32_Process -Filter "ProcessId = $($game.Id)").ParentProcessId
-        $parent = Get-Process -Id $parentId -ErrorAction SilentlyContinue
-        $parentName = if ($parent) { "$($parent.ProcessName) ($parentId)" } else { "um processo que já fechou ($parentId)" }
-        Write-Host "Jogo iniciado: processo $($game.Id), filho de $parentName; o Aetheris é o processo $($process.Id). Rodapé: $(Read-Text 'StatusText')"
-        Wait-Text 'GameDetailState' 'Aberto agora.*' -Like
-        Wait-Text 'GamesLead' '2 jogos encontrados neste PC, 1 aberto agora.'
-        Wait-Text 'GamePriorityText' 'Desativado'
-        Wait-Text 'GameConfigSummary' 'Feche o Counter-Strike 2 para aplicar. Um jogo aberto regrava o arquivo ao sair.'
-
-        # Prioridade: o interruptor muda o processo de verdade, e o Windows confirma.
-        Switch-Toggle '#GamePriorityToggle'
-        Wait-Text 'GamePriorityText' 'Ativado'
-        $game.Refresh()
-        if ($game.PriorityClass -ne 'AboveNormal') { throw "A tela diz Ativado, mas o Windows mostra a prioridade $($game.PriorityClass)." }
-        Write-Host "Prioridade do processo com o interruptor ligado: $($game.PriorityClass). Rodapé: $(Read-Text 'StatusText')"
-        Save-Capture '03b-jogos-aberto'
-        Switch-Toggle '#GamePriorityToggle'
-        Wait-Text 'GamePriorityText' 'Desativado'
-        $game.Refresh()
-        if ($game.PriorityClass -ne 'Normal') { throw "A tela diz Desativado, mas o Windows mostra a prioridade $($game.PriorityClass)." }
-
-        # O jogo fecha e a tela volta sozinha ao estado de jogo fechado.
-        Stop-Process -Id $game.Id -Force
-        Wait-Text 'GamePriorityText' 'Jogo fechado'
-        Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
+        catch { Add-Failure 'jogos-aberto' $_ }
+        finally { Stop-StandIn }
 
         # Outro jogo da lista: do Fortnite só existe o arquivo de configuração.
-        Select-ListItem 'Fortnite'
-        Wait-Text 'GameDetailTitle' 'Fortnite'
-        Wait-Text 'GameDetailState' 'A instalação não foi encontrada, mas o arquivo de configuração do jogo está neste PC.'
-        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
-        Save-Capture '03c-jogos-so-o-arquivo'
+        try {
+            Select-ListItem 'Fortnite'
+            Wait-Text 'GameDetailTitle' 'Fortnite'
+            Wait-Text 'GameDetailState' 'A instalação não foi encontrada, mas o arquivo de configuração do jogo está neste PC.'
+            Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
+            Save-Capture '03c-jogos-so-o-arquivo'
+        }
+        catch { Add-Failure 'jogos-so-o-arquivo' $_ }
     }
 
     # A mira: liga, troca o desenho e desliga. A janela dela fica no centro do monitor principal,
     # por cima de tudo, e por isso aparece na própria captura.
-    Scroll-ToEnd 'GamesScroll'
-    Switch-Toggle '#CrosshairToggle'
-    Wait-Text 'CrosshairState' 'Ativado'
-    Select-ListItem 'Branca com ponto'
-    Wait-Text 'CrosshairNameText' 'Branca com ponto'
-    $overlay = Find-Dialog 'Mira do Aetheris' 5
-    if (-not $overlay) { throw 'O interruptor da mira ficou em Ativado, mas a janela dela não existe.' }
-    $mark = $overlay.Current.BoundingRectangle
-    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    Write-Host ("Mira: janela de {0}x{1} com o centro em ({2}, {3}); o centro do monitor principal é ({4}, {5})." -f `
-        $mark.Width, $mark.Height, ($mark.X + $mark.Width / 2), ($mark.Y + $mark.Height / 2), ($screen.X + $screen.Width / 2), ($screen.Y + $screen.Height / 2))
-    if ([Math]::Abs(($mark.X + $mark.Width / 2) - ($screen.X + $screen.Width / 2)) -gt 2 -or
-        [Math]::Abs(($mark.Y + $mark.Height / 2) - ($screen.Y + $screen.Height / 2)) -gt 2) {
-        throw 'A mira não está no centro do monitor principal.'
+    try {
+        Scroll-ToEnd 'GamesScroll'
+        Switch-Toggle '#CrosshairToggle'
+        Wait-Text 'CrosshairState' 'Ativado'
+        Select-ListItem 'Branca com ponto'
+        Wait-Text 'CrosshairNameText' 'Branca com ponto'
+        $overlay = Find-Dialog 'Mira do Aetheris' 5
+        if (-not $overlay) { throw 'O interruptor da mira ficou em Ativado, mas a janela dela não existe.' }
+        $mark = $overlay.Current.BoundingRectangle
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        Write-Host ("Mira: janela de {0}x{1} com o centro em ({2}, {3}); o centro do monitor principal é ({4}, {5})." -f `
+            $mark.Width, $mark.Height, ($mark.X + $mark.Width / 2), ($mark.Y + $mark.Height / 2), ($screen.X + $screen.Width / 2), ($screen.Y + $screen.Height / 2))
+        if ([Math]::Abs(($mark.X + $mark.Width / 2) - ($screen.X + $screen.Width / 2)) -gt 2 -or
+            [Math]::Abs(($mark.Y + $mark.Height / 2) - ($screen.Y + $screen.Height / 2)) -gt 2) {
+            throw 'A mira não está no centro do monitor principal.'
+        }
+        Start-Sleep -Milliseconds 600
+        Save-Capture '03d-jogos-mira'
+        Switch-Toggle '#CrosshairToggle'
+        Wait-Text 'CrosshairState' 'Desativado'
+        if (Find-Dialog 'Mira do Aetheris' 1) { throw 'O interruptor da mira ficou em Desativado, mas a janela dela continua aberta.' }
     }
-    Start-Sleep -Milliseconds 600
-    Save-Capture '03d-jogos-mira'
-    Switch-Toggle '#CrosshairToggle'
-    Wait-Text 'CrosshairState' 'Desativado'
-    if (Find-Dialog 'Mira do Aetheris' 1) { throw 'O interruptor da mira ficou em Desativado, mas a janela dela continua aberta.' }
+    catch { Add-Failure 'jogos-mira' $_ }
 
     # Subpáginas e abas: cada caminho parte de um item da barra lateral.
     $views = [ordered]@{
@@ -485,178 +522,216 @@ try {
         '06c-debloat-padroes'           = @('Debloat', '#DebloatDefaultsTabButton')
     }
     foreach ($view in $views.GetEnumerator()) {
-        foreach ($step in $view.Value) { Open-Step $step 1800 }
-        Save-Capture $view.Key
+        try {
+            foreach ($step in $view.Value) { Open-Step $step 1800 }
+            Save-Capture $view.Key
+        }
+        catch { Add-Failure $view.Key $_ }
     }
 
     # Filtro de uma lista longa: o texto digitado precisa aparecer no campo e reduzir a lista.
     # A tela guarda a aba em que ficou, então a de aplicativos é reaberta antes de procurar o campo.
-    Open-Step 'Debloat' 1200
-    Open-Step '#DebloatAppsTabButton' 1200
-    $filter = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Filtrar aplicativos'
-    if (-not $filter) { throw 'Filtro de aplicativos não encontrado.' }
-    $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('micro')
-    Start-Sleep -Milliseconds 900
-    Save-Capture '06d-debloat-filtro'
-    $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
+    try {
+        Open-Step 'Debloat' 1200
+        Open-Step '#DebloatAppsTabButton' 1200
+        $filter = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Filtrar aplicativos'
+        if (-not $filter) { throw 'Filtro de aplicativos não encontrado.' }
+        $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('micro')
+        Start-Sleep -Milliseconds 900
+        Save-Capture '06d-debloat-filtro'
+        $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
+    }
+    catch { Add-Failure 'debloat-filtro' $_ }
 
     # Rede: o teste de conexão escreve o resultado na própria linha (quatro envios de até 2 s cada);
     # o fim da tela traz as ferramentas do Windows.
-    Open-Step 'Rede' 2500
-    Write-ScrollPosition 'NetworkScroll' 'ao abrir a tela'
-    Open-Step '#NetworkPingButton' 500
-    Write-ScrollPosition 'NetworkScroll' 'com o teste em andamento'
-    Wait-Enabled '#NetworkPingButton' 30
-    Write-ScrollPosition 'NetworkScroll' 'depois do teste'
-    Scroll-ToEnd 'NetworkScroll'
-    Save-Capture '07a-rede-teste'
+    try {
+        Open-Step 'Rede' 2500
+        Write-ScrollPosition 'NetworkScroll' 'ao abrir a tela'
+        Open-Step '#NetworkPingButton' 500
+        Write-ScrollPosition 'NetworkScroll' 'com o teste em andamento'
+        Wait-Enabled '#NetworkPingButton' 30
+        Write-ScrollPosition 'NetworkScroll' 'depois do teste'
+        Scroll-ToEnd 'NetworkScroll'
+        Save-Capture '07a-rede-teste'
+    }
+    catch { Add-Failure 'rede-teste' $_ }
 
     # Reparo: uma verificação longa mostra o andamento e aceita cancelar; uma correção curta escreve
     # o resultado na própria linha. Enquanto uma tarefa roda, os botões das outras ficam desligados.
     # O SFC precisa mostrar a porcentagem na linha: é a leitura por pseudoconsole funcionando no app.
     # Este é o primeiro uso do serviço de reparo do Windows neste trabalho do CI, então nada o atrasa.
-    Open-Step 'Reparo' 2500
-    Write-ServicingProcesses 'antes do SFC'
-    Open-Step '#RepairSfcButton' 300
-    Watch-Text 'RepairSfcStatusText' { param($text) $text -match '\d\s*%' } 120
-    Write-ServicingProcesses 'com o SFC em andamento'
-    if ((Read-Text 'RepairSfcStatusText') -notmatch '\d\s*%') { throw 'O SFC não mostrou a porcentagem na tela de Reparo em 120 s.' }
-    Save-Capture '08a-reparo-andamento'
-    $sfc = Find-Step '#RepairSfcButton'
-    if ($sfc -and $sfc.Current.Name -like 'Cancelar*') { Invoke-Element $sfc }
-    Wait-Enabled '#RepairSpoolerButton' 60
-    Write-AppLog 'SFC encerrado' 1
-    Save-Capture '08b-reparo-cancelado'
-    Open-Step '#RepairSpoolerButton' 500
-    Wait-Enabled '#RepairSfcButton' 150
+    try {
+        Open-Step 'Reparo' 2500
+        Write-ServicingProcesses 'antes do SFC'
+        Open-Step '#RepairSfcButton' 300
+        Watch-Text 'RepairSfcStatusText' { param($text) $text -match '\d\s*%' } 120
+        Write-ServicingProcesses 'com o SFC em andamento'
+        if ((Read-Text 'RepairSfcStatusText') -notmatch '\d\s*%') { throw 'O SFC não mostrou a porcentagem na tela de Reparo em 120 s.' }
+        Save-Capture '08a-reparo-andamento'
+        $sfc = Find-Step '#RepairSfcButton'
+        if ($sfc -and $sfc.Current.Name -like 'Cancelar*') { Invoke-Element $sfc }
+        Wait-Enabled '#RepairSpoolerButton' 60
+        Write-AppLog 'SFC encerrado' 1
+        Save-Capture '08b-reparo-cancelado'
+        Open-Step '#RepairSpoolerButton' 500
+        Wait-Enabled '#RepairSfcButton' 150
+    }
+    catch { Add-Failure 'reparo' $_ }
 
     # Religar serviços: a frase da linha precisa bater com o que o Windows mostra depois.
-    Write-GuardedServices 'antes de religar'
-    Open-Step '#RepairServicesButton' 500
-    Wait-Enabled '#RepairSfcButton' 200
-    $servicesText = Read-Text 'RepairServicesStatusText'
-    Write-Host "Religar serviços: $servicesText"
-    Write-GuardedServices 'depois de religar'
-    $stopped = @(Get-Service -Name $guardedServices -ErrorAction SilentlyContinue | Where-Object Status -ne 'Running' | ForEach-Object Name)
-    if ($servicesText -notmatch 'rodando|não iniciou') { throw "A linha Religar serviços não chegou a um resultado: $servicesText" }
-    if ($servicesText -notmatch 'não iniciou' -and $stopped.Count -gt 0) { throw "A tela diz que os serviços estão rodando, mas o Windows mostra parados: $($stopped -join ', ')." }
-    if ($servicesText -match 'não iniciou' -and $stopped.Count -eq 0) { throw 'A tela diz que um serviço não iniciou, mas o Windows mostra todos rodando.' }
-    Scroll-ToEnd 'RepairScroll'
-    Save-Capture '08c-reparo-fim'
+    try {
+        Open-Step 'Reparo' 1500
+        Wait-Enabled '#RepairServicesButton' 150
+        Write-GuardedServices 'antes de religar'
+        Open-Step '#RepairServicesButton' 500
+        Wait-Enabled '#RepairSfcButton' 200
+        $servicesText = Read-Text 'RepairServicesStatusText'
+        Write-Host "Religar serviços: $servicesText"
+        Write-GuardedServices 'depois de religar'
+        $stopped = @(Get-Service -Name $guardedServices -ErrorAction SilentlyContinue | Where-Object Status -ne 'Running' | ForEach-Object Name)
+        if ($servicesText -notmatch 'rodando|não iniciou') { throw "A linha Religar serviços não chegou a um resultado: $servicesText" }
+        if ($servicesText -notmatch 'não iniciou' -and $stopped.Count -gt 0) { throw "A tela diz que os serviços estão rodando, mas o Windows mostra parados: $($stopped -join ', ')." }
+        if ($servicesText -match 'não iniciou' -and $stopped.Count -eq 0) { throw 'A tela diz que um serviço não iniciou, mas o Windows mostra todos rodando.' }
+        Scroll-ToEnd 'RepairScroll'
+        Save-Capture '08c-reparo-fim'
+    }
+    catch { Add-Failure 'reparo-servicos' $_ }
 
     # Diagnóstico: o relatório é gravado na pasta de dados do Aetheris e o caminho aparece na linha.
-    Open-Step 'Diagnóstico' 2500
-    Open-Step '#DiagExportButton' 500
-    Wait-Enabled '#DiagExportButton' 60
-    Save-Capture '09a-diagnostico-relatorio'
-    $report = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'DlrowOptimizer\reports') -Filter 'diagnostic-*.txt' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime | Select-Object -Last 1
-    if ($report) {
-        Write-Host "Relatório exportado: $($report.FullName)"
-        Get-Content $report.FullName -Encoding UTF8 | Select-Object -First 90 | ForEach-Object { Write-Host "  | $_" }
+    try {
+        Open-Step 'Diagnóstico' 2500
+        Open-Step '#DiagExportButton' 500
+        Wait-Enabled '#DiagExportButton' 60
+        Save-Capture '09a-diagnostico-relatorio'
+        $report = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'DlrowOptimizer\reports') -Filter 'diagnostic-*.txt' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime | Select-Object -Last 1
+        if ($report) {
+            Write-Host "Relatório exportado: $($report.FullName)"
+            Get-Content $report.FullName -Encoding UTF8 | Select-Object -First 90 | ForEach-Object { Write-Host "  | $_" }
+        }
+        else { Write-Host 'Aviso: nenhum relatório de diagnóstico foi encontrado na pasta de dados.' }
     }
-    else { Write-Host 'Aviso: nenhum relatório de diagnóstico foi encontrado na pasta de dados.' }
+    catch { Add-Failure 'diagnostico-relatorio' $_ }
 
     # Engenharia Pro: o interruptor liga e desliga o acompanhamento de jogos, e a lista de MSI
     # vem do WMI, então demora um pouco mais que a tela para aparecer.
-    Open-Step 'Engenharia Pro' 3500
-    $watcher = Find-Step '#ProWatcherToggle'
-    if (-not $watcher) { throw 'Interruptor do acompanhamento de jogos não encontrado.' }
-    $watched = $null
-    if ($games) {
-        # Com um jogo aberto, o acompanhamento ativa o plano Alto desempenho e devolve o anterior quando o jogo fecha.
-        $planBefore = Get-ActivePowerPlan
-        $watched = Start-Process -FilePath $games.StandIn -PassThru
-    }
-    $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Watch-Text 'ProWatcherState' { param($text) $text -eq 'Ativado' } 15
-    Watch-Text 'ProWatcherGameText' { param($text) $text -ne 'Acompanhamento desligado' } 15
-    if ($watched) {
-        Wait-Text 'ProWatcherGameText' "Counter-Strike 2, processo $($watched.Id)"
-        $planDuring = Get-ActivePowerPlan
-        Write-Host "Acompanhamento: $(Read-Text 'StatusText') Plano antes: $planBefore. Plano com o jogo aberto: $planDuring."
-        $highPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
-        $refused = [bool](Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ProWatcherNoticeText')
-        if ($refused -eq ($planDuring -eq $highPerformance)) {
-            throw "A tela e o Windows discordam sobre o plano de energia: aviso de recusa na tela = $refused, plano ativo = $planDuring."
+    try {
+        Open-Step 'Engenharia Pro' 3500
+        $watcher = Find-Step '#ProWatcherToggle'
+        if (-not $watcher) { throw 'Interruptor do acompanhamento de jogos não encontrado.' }
+        $watched = $null
+        if ($games) {
+            # Com um jogo aberto, o acompanhamento ativa o plano Alto desempenho e devolve o anterior quando o jogo fecha.
+            Stop-StandIn
+            $planBefore = Get-ActivePowerPlan
+            $watched = Start-Process -FilePath $games.StandIn -PassThru
         }
+        $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Watch-Text 'ProWatcherState' { param($text) $text -eq 'Ativado' } 15
+        Watch-Text 'ProWatcherGameText' { param($text) $text -ne 'Acompanhamento desligado' } 15
+        if ($watched) {
+            Wait-Text 'ProWatcherGameText' "Counter-Strike 2, processo $($watched.Id)"
+            $planDuring = Get-ActivePowerPlan
+            Write-Host "Acompanhamento: $(Read-Text 'StatusText') Plano antes: $planBefore. Plano com o jogo aberto: $planDuring."
+            $highPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+            $refused = [bool](Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ProWatcherNoticeText')
+            if ($refused -eq ($planDuring -eq $highPerformance)) {
+                throw "A tela e o Windows discordam sobre o plano de energia: aviso de recusa na tela = $refused, plano ativo = $planDuring."
+            }
+        }
+        Save-Capture '04a-engenharia-pro-acompanhando'
+        if ($watched) {
+            Stop-Process -Id $watched.Id -Force
+            Wait-Text 'ProWatcherGameText' 'Nenhum jogo da lista aberto'
+            $planAfter = Get-ActivePowerPlan
+            Write-Host "Acompanhamento: $(Read-Text 'StatusText') Plano depois de o jogo fechar: $planAfter."
+            if ($planAfter -ne $planBefore) { throw "O plano de energia anterior não voltou quando o jogo fechou: era $planBefore, ficou $planAfter." }
+        }
+        $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Watch-Text 'ProWatcherState' { param($text) $text -eq 'Desativado' } 15
+        Scroll-ToEnd 'ProEngineeringScroll'
+        Save-Capture '04b-engenharia-pro-fim'
     }
-    Save-Capture '04a-engenharia-pro-acompanhando'
-    if ($watched) {
-        Stop-Process -Id $watched.Id -Force
-        Wait-Text 'ProWatcherGameText' 'Nenhum jogo da lista aberto'
-        $planAfter = Get-ActivePowerPlan
-        Write-Host "Acompanhamento: $(Read-Text 'StatusText') Plano depois de o jogo fechar: $planAfter."
-        if ($planAfter -ne $planBefore) { throw "O plano de energia anterior não voltou quando o jogo fechou: era $planBefore, ficou $planAfter." }
-    }
-    $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Watch-Text 'ProWatcherState' { param($text) $text -eq 'Desativado' } 15
-    Scroll-ToEnd 'ProEngineeringScroll'
-    Save-Capture '04b-engenharia-pro-fim'
+    catch { Add-Failure 'engenharia-pro' $_ }
+    finally { Stop-StandIn }
 
     # Pós-formatação: o fim da lista e a janela que confirma as etapas, fechada sem aplicar nada.
-    Open-Step 'Pós-formatação' 2000
-    Scroll-ToEnd 'PostInstallScroll'
-    Save-Capture '10a-pos-formatacao-fim'
-    Open-Step '#PostInstallApplyButton' 1500
-    $dialog = Find-Dialog 'Pós-formatação' 10
-    if (-not $dialog) { throw 'A janela de confirmação da pós-formatação não abriu.' }
-    Save-Capture '10b-pos-formatacao-confirmar'
-    $cancel = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CancelButton')))
-    if (-not $cancel) { throw 'O botão Cancelar da confirmação não foi encontrado.' }
-    Invoke-Element $cancel
-    Wait-Enabled '#PostInstallApplyButton' 15
+    try {
+        Open-Step 'Pós-formatação' 2000
+        Scroll-ToEnd 'PostInstallScroll'
+        Save-Capture '10a-pos-formatacao-fim'
+        Open-Step '#PostInstallApplyButton' 1500
+        $dialog = Find-Dialog 'Pós-formatação' 10
+        if (-not $dialog) { throw 'A janela de confirmação da pós-formatação não abriu.' }
+        Save-Capture '10b-pos-formatacao-confirmar'
+        $cancel = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CancelButton')))
+        if (-not $cancel) { throw 'O botão Cancelar da confirmação não foi encontrado.' }
+        Invoke-Element $cancel
+        Wait-Enabled '#PostInstallApplyButton' 15
+    }
+    catch { Add-Failure 'pos-formatacao' $_ }
 
     # Perfil e ajustes: o interruptor de abrir com o Windows cria uma tarefa agendada. O registro
     # mostra o que o Agendador guardou, e a tarefa é removida em seguida pelo mesmo interruptor.
-    Open-Step 'Perfil e ajustes' 2500
-    Watch-Text 'SettingsLogonState' { param($text) $text -in 'Ativado', 'Desativado' } 40
-    $logon = Find-Step '#SettingsLogonToggle'
-    if (-not $logon) { throw 'Interruptor de abrir com o Windows não encontrado.' }
-    $logon.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Watch-Text 'SettingsLogonState' { param($text) $text -eq 'Ativado' } 60
-    cmd /c 'schtasks /Query /TN "Aetheris - Abrir ao entrar" /V /FO LIST 2>&1' | ForEach-Object { Write-Host "  | $_" }
-    if ($LASTEXITCODE -ne 0) { throw 'O interruptor ficou em Ativado, mas o Agendador de Tarefas não tem a tarefa.' }
-    Save-Capture '11a-ajustes-abrir-com-windows'
-    $logon.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    Watch-Text 'SettingsLogonState' { param($text) $text -eq 'Desativado' } 60
-    cmd /c 'schtasks /Query /TN "Aetheris - Abrir ao entrar" 2>&1' | Out-Null
-    if ($LASTEXITCODE -eq 0) { throw 'O interruptor voltou para Desativado, mas a tarefa continua no Agendador de Tarefas.' }
-    Write-Host 'Tarefa agendada removida pelo interruptor.'
-    # A consulta acima falha de propósito. Sem zerar o código, o passo do CI terminaria com ele.
-    $global:LASTEXITCODE = 0
-    Scroll-ToEnd 'SettingsScroll'
-    Save-Capture '11b-ajustes-fim'
+    try {
+        Open-Step 'Perfil e ajustes' 2500
+        Watch-Text 'SettingsLogonState' { param($text) $text -in 'Ativado', 'Desativado' } 40
+        $logon = Find-Step '#SettingsLogonToggle'
+        if (-not $logon) { throw 'Interruptor de abrir com o Windows não encontrado.' }
+        $logon.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Watch-Text 'SettingsLogonState' { param($text) $text -eq 'Ativado' } 60
+        cmd /c 'schtasks /Query /TN "Aetheris - Abrir ao entrar" /V /FO LIST 2>&1' | ForEach-Object { Write-Host "  | $_" }
+        if ($LASTEXITCODE -ne 0) { throw 'O interruptor ficou em Ativado, mas o Agendador de Tarefas não tem a tarefa.' }
+        Save-Capture '11a-ajustes-abrir-com-windows'
+        $logon.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Watch-Text 'SettingsLogonState' { param($text) $text -eq 'Desativado' } 60
+        cmd /c 'schtasks /Query /TN "Aetheris - Abrir ao entrar" 2>&1' | Out-Null
+        if ($LASTEXITCODE -eq 0) { throw 'O interruptor voltou para Desativado, mas a tarefa continua no Agendador de Tarefas.' }
+        Write-Host 'Tarefa agendada removida pelo interruptor.'
+        Scroll-ToEnd 'SettingsScroll'
+        Save-Capture '11b-ajustes-fim'
+    }
+    catch { Add-Failure 'ajustes' $_ }
 
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
-    Open-Step 'Início' 600
-    $bounds = $window.Current.BoundingRectangle
-    [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 44)), ([int]($bounds.Y + 240))
-    Start-Sleep -Milliseconds 1500
-    Save-Capture '12-barra-lateral-aberta'
-
-    # Busca do topo: o texto digitado abre a lista; Enter leva ao primeiro resultado.
-    [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 700)), ([int]($bounds.Y + 420))
-    Start-Sleep -Milliseconds 700
-    $search = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Pesquisar no painel'
-    if (-not $search) { throw 'Campo de busca não encontrado.' }
-    $search.SetFocus()
-    $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('memoria')
-    Start-Sleep -Milliseconds 1200
-    Save-Capture '13-busca'
     try {
-        [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
-        Start-Sleep -Milliseconds 500
-        Save-Capture '13a-busca-destino'
-    }
-    catch { Write-Host "Aviso: não foi possível enviar teclas para a busca: $($_.Exception.Message)" }
+        Open-Step 'Início' 600
+        $bounds = $window.Current.BoundingRectangle
+        [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 44)), ([int]($bounds.Y + 240))
+        Start-Sleep -Milliseconds 1500
+        Save-Capture '12-barra-lateral-aberta'
 
+        # Busca do topo: o texto digitado abre a lista; Enter leva ao primeiro resultado.
+        [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 700)), ([int]($bounds.Y + 420))
+        Start-Sleep -Milliseconds 700
+        $search = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Pesquisar no painel'
+        if (-not $search) { throw 'Campo de busca não encontrado.' }
+        $search.SetFocus()
+        $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('memoria')
+        Start-Sleep -Milliseconds 1200
+        Save-Capture '13-busca'
+        try {
+            [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
+            Start-Sleep -Milliseconds 500
+            Save-Capture '13a-busca-destino'
+        }
+        catch { Write-Host "Aviso: não foi possível enviar teclas para a busca: $($_.Exception.Message)" }
+    }
+    catch { Add-Failure 'barra-lateral-e-busca' $_ }
+
+    # A consulta ao Agendador falha de propósito no caminho normal. Sem zerar o código, o passo
+    # do CI terminaria com ele mesmo quando tudo deu certo.
+    $global:LASTEXITCODE = 0
+    if ($failures.Count -gt 0) {
+        throw "Seções do roteiro com falha ($($failures.Count)):`n - $($failures -join "`n - ")"
+    }
 }
 finally {
     if (-not $process.HasExited) { $process.Kill() }
     if ($games) {
-        Get-Process -Name cs2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Stop-StandIn
         Remove-Item 'HKCU:\Software\Valve\Steam', 'HKCU:\Software\Classes\steam' -Recurse -Force -ErrorAction SilentlyContinue
         if ($games.CreatedValveKey) { Remove-Item 'HKCU:\Software\Valve' -Force -ErrorAction SilentlyContinue }
         Remove-Item $games.FortniteFolder, $games.Root -Recurse -Force -ErrorAction SilentlyContinue

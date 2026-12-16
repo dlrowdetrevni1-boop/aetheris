@@ -12,6 +12,9 @@ internal static class ProcessCreationNative
 {
     internal const uint ExtendedStartupInfoPresent = 0x00080000;
 
+    /// <summary>O processo novo ganha um console próprio em vez de herdar o de quem o criou.</summary>
+    internal const uint CreateNewConsole = 0x00000010;
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct StartupInfo
     {

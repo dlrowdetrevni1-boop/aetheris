@@ -115,7 +115,10 @@ public static class UnelevatedLauncher
             var startup = new StartupInfoEx { lpAttributeList = attributes };
             startup.StartupInfo.cb = Marshal.SizeOf<StartupInfoEx>();
 
-            if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, ExtendedStartupInfoPresent,
+            // Com CREATE_NEW_CONSOLE um programa de console abre o próprio console, como num duplo
+            // clique. Sem isso ele tentaria usar o console de quem o criou, que o processo pai não
+            // tem, e encerraria ao iniciar. Um programa com janela ignora a opção.
+            if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, CreateNewConsole | ExtendedStartupInfoPresent,
                     IntPtr.Zero, string.IsNullOrWhiteSpace(workingDirectory) ? null : workingDirectory, ref startup, out var information))
             {
                 AppLogger.Warning("O Windows não criou o processo como filho do Explorador de Arquivos", new { erro = Marshal.GetLastWin32Error() });

@@ -173,8 +173,10 @@ internal static class WindowsTests
             var marker = "inicio-" + Guid.NewGuid().ToString("N");
             var outcome = UnelevatedLauncher.Start(host, $"{Program.StandInArgument} 120 {marker}");
             Expect.True(outcome.Started, outcome.Failure ?? "o programa não iniciou");
+            Console.WriteLine($"  teste elevado: {(elevated ? "sim" : "não")}; Explorador de Arquivos: {(shell is { } id ? $"processo {id}" : "não há")}; o resultado diz que ficou sem a elevação do teste: {(outcome.Unelevated ? "sim" : "não")}");
 
-            var launched = WaitForCommandLine(marker) ?? throw new InvalidOperationException("o programa iniciado não apareceu entre os processos");
+            var launched = WaitForCommandLine(marker)
+                ?? throw new InvalidOperationException("o programa iniciado não apareceu entre os processos. " + DescribeTestProcesses());
             try
             {
                 if (elevated && shell is { } shellId)
@@ -219,7 +221,9 @@ internal static class WindowsTests
 
                 var outcome = UnelevatedLauncher.OpenShellTarget($"{scheme}://abrir");
                 Expect.True(outcome.Started, outcome.Failure ?? "o endereço não abriu");
-                var launched = WaitForCommandLine(scheme) ?? throw new InvalidOperationException("o programa do endereço não apareceu entre os processos");
+                var launched = WaitForCommandLine(scheme)
+                    ?? throw new InvalidOperationException("o programa do endereço não apareceu entre os processos. " + DescribeTestProcesses());
+                Console.WriteLine($"  o programa do endereço abriu como filho do processo {launched.ParentId}; o resultado diz que ficou sem a elevação do teste: {(outcome.Unelevated ? "sim" : "não")}");
                 Kill(launched.Id);
             }
             finally
@@ -307,6 +311,23 @@ internal static class WindowsTests
         }
 
         return null;
+    }
+
+    /// <summary>As cópias deste programa que o Windows lista agora, para explicar uma espera que não terminou.</summary>
+    private static string DescribeTestProcesses()
+    {
+        using var searcher = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process WHERE Name = 'GameLibraryTests.exe'");
+        using var results = searcher.Get();
+        var copies = new List<string>();
+        foreach (var result in results)
+        {
+            using (result)
+            {
+                copies.Add($"{result["ProcessId"]} (pai {result["ParentProcessId"]}): {result["CommandLine"] ?? "linha de comando não lida"}");
+            }
+        }
+
+        return "Cópias do programa de teste abertas: " + (copies.Count == 0 ? "nenhuma" : string.Join(" | ", copies));
     }
 
     private static void Kill(int pid)
