@@ -10,6 +10,10 @@ public partial class MainWindow
 {
     private int _metricsRefreshRunning;
 
+    private double _aetherLightTarget = double.NaN;
+
+    private bool _metricsStarted;
+
     private async Task UpdateSystemLabelsAsync()
     {
         var readings = await Task.Run(() => (
@@ -61,6 +65,24 @@ public partial class MainWindow
         finally { Volatile.Write(ref _metricsRefreshRunning, 0); }
     }
 
+    /// <summary>
+    /// As leituras de uso só rodam com a janela à vista. Minimizada, ninguém vê os números, e cada
+    /// leitura gasta processador com os contadores do Windows e a contagem de processos. Quando a
+    /// janela volta, a tela é atualizada na hora, sem esperar o próximo segundo.
+    /// </summary>
+    private void UpdateMetricsTimer(bool refreshNow)
+    {
+        if (!_metricsStarted) return;
+        if (WindowState == WindowState.Minimized)
+        {
+            _metricsTimer.Stop();
+            return;
+        }
+        if (_metricsTimer.IsEnabled) return;
+        _metricsTimer.Start();
+        if (refreshNow) _ = RefreshMetricsAsync();
+    }
+
     private static double? GetMemoryUsage()
     {
         var status = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
@@ -96,19 +118,26 @@ public partial class MainWindow
         catch { return "indisponível"; }
     }
 
-    // A luz ambiente da janela acompanha a carga da CPU: repouso = brilho baixo,
-    // carga total = brilho pleno. A mudança é lenta para nunca chamar atenção.
+    /// <summary>
+    /// A luz do alto da janela acompanha a carga do processador. Ela só se move quando a carga muda
+    /// de verdade e chega ao brilho novo antes da leitura seguinte: com a carga parada, nada anima
+    /// e a janela não é redesenhada.
+    /// </summary>
     private void UpdateAetherLight(double? cpuUsage)
     {
         if (AetherLight is null) return;
         var target = 0.45 + 0.55 * Math.Clamp((cpuUsage ?? 0) / 100.0, 0, 1);
+        // Menos que isto, uns 7 pontos de carga, mal aparece; animar cada oscilação manteria a
+        // janela se redesenhando o tempo todo.
+        if (Math.Abs(target - _aetherLightTarget) < 0.04) return;
+        _aetherLightTarget = target;
         if (!SystemParameters.ClientAreaAnimation)
         {
             AetherLight.BeginAnimation(UIElement.OpacityProperty, null);
             AetherLight.Opacity = target;
             return;
         }
-        AetherLight.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(1400))
+        AetherLight.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(800))
         {
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         });

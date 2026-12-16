@@ -83,7 +83,8 @@ Nenhum texto da interface usa tamanho fora desta escala; o texto de console (`Mo
 - Sem sombras pesadas, sem gradientes decorativos, sem efeito que mova o texto vizinho. Preferir `RenderTransform` para o que não precisa mudar o layout.
 
 ## Performance
-- Sem animação contínua de fundo. Parada, a janela só redesenha o que muda, como as leituras de uso a cada segundo.
+- Sem animação contínua de fundo. Parada, a janela só redesenha o que muda, como as leituras de uso a cada segundo. A luz do alto só se move quando a carga do processador muda uns 7 pontos, e chega ao brilho novo em 800 ms, antes da leitura seguinte. Uma barra de progresso escondida não pulsa.
+- Minimizada, a janela não lê o uso do computador; ao voltar, lê na hora.
 - Virtualizar listas grandes.
 - Evitar mudanças repetidas de propriedades que invalidem o layout.
 - Leituras e alterações do Windows acontecem fora da thread da interface.

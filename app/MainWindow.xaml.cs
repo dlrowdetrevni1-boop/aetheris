@@ -59,6 +59,7 @@ public partial class MainWindow : Window
         _metricsTimer.Tick += async (_, _) => await RefreshMetricsAsync();
         Closed += (_, _) =>
         {
+            _metricsTimer.Stop();
             _gamesRefreshTimer.Stop();
             _gameWatcherService.Stop();
             _telemetryService.Dispose();
@@ -98,7 +99,8 @@ public partial class MainWindow : Window
         {
             MarkHomeStateRead();
             // Mantém as métricas ativas mesmo quando uma consulta inicial falha.
-            if (!_metricsTimer.IsEnabled) _metricsTimer.Start();
+            _metricsStarted = true;
+            UpdateMetricsTimer(refreshNow: false);
         }
     }
 
@@ -531,6 +533,7 @@ public partial class MainWindow : Window
     {
         UpdateWindowStateButtonVisual();
         ApplyWindowFrameGeometry();
+        UpdateMetricsTimer(refreshNow: true);
     }
 
     private void UpdateWindowStateButtonVisual()

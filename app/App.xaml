@@ -347,7 +347,15 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsIndeterminate" Value="True">
                                 <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
-                                <Trigger.EnterActions>
+                            </Trigger>
+                            <!-- A pulsação só corre com a barra na tela. Escondida, ela continuaria
+                                 pedindo quadros à janela sem nada para mostrar. -->
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsIndeterminate" Value="True" />
+                                    <Condition Property="IsVisible" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <MultiTrigger.EnterActions>
                                     <BeginStoryboard x:Name="PulseStoryboard">
                                         <Storyboard RepeatBehavior="Forever" AutoReverse="True">
                                             <DoubleAnimation Storyboard.TargetName="Pulse" Storyboard.TargetProperty="Opacity" From="0.2" To="1" Duration="0:0:0.7">
@@ -355,11 +363,11 @@
                                             </DoubleAnimation>
                                         </Storyboard>
                                     </BeginStoryboard>
-                                </Trigger.EnterActions>
-                                <Trigger.ExitActions>
+                                </MultiTrigger.EnterActions>
+                                <MultiTrigger.ExitActions>
                                     <StopStoryboard BeginStoryboardName="PulseStoryboard" />
-                                </Trigger.ExitActions>
-                            </Trigger>
+                                </MultiTrigger.ExitActions>
+                            </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
