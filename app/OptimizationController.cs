@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -9,13 +11,14 @@ public sealed record OptimizationToggleStatus(string OptionKey, bool Enabled, bo
     public string State => !Available ? "Oculto" : Enabled ? "Ativado" : "Desativado";
 }
 
-public sealed record OptimizationToggleResult(bool Success, OptimizationToggleStatus Status, string Message, string Json)
+/// <param name="Note">O que ainda falta para o ajuste valer, quando o Windows gravou e não aplicou na hora.</param>
+public sealed record OptimizationToggleResult(bool Success, OptimizationToggleStatus Status, string Message, string Json, string? Note = null)
 {
     /// <summary>Cria o resultado e a representação JSON do estado informado.</summary>
-    public static OptimizationToggleResult From(string optionKey, bool success, bool enabled, bool available, string detail, string message)
+    public static OptimizationToggleResult From(string optionKey, bool success, bool enabled, bool available, string detail, string message, string? note = null)
     {
         var status = new OptimizationToggleStatus(optionKey, enabled, available, detail);
-        return new OptimizationToggleResult(success, status, message, JsonSerializer.Serialize(status));
+        return new OptimizationToggleResult(success, status, message, JsonSerializer.Serialize(status), note);
     }
 }
 
@@ -34,6 +37,9 @@ public sealed class OptimizationController
     };
 
     private const string MousePath = @"Control Panel\Mouse";
+    private const uint SpiGetMouse = 0x0003;
+    private const uint SpiSetMouse = 0x0004;
+    private const uint SpifSendChange = 0x0002;
     private const string BackgroundAppsPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
     private const string GameConfigStorePath = @"System\GameConfigStore";
     private const string GameDvrPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR";
@@ -194,16 +200,42 @@ public sealed class OptimizationController
         }
     }
 
+    /// <summary>
+    /// Grava os três valores no perfil do usuário e os aplica na sessão aberta. O Windows guarda
+    /// limite 1, limite 2 e aceleração; 6, 10 e 1 são o padrão dele, com a precisão aprimorada ligada.
+    /// Sem a sessão, o Registro só vale a partir da próxima entrada no Windows, e a mensagem diz isso.
+    /// </summary>
     private static OptimizationToggleResult ApplyMouseAcceleration(bool state, CancellationToken cancellationToken)
     {
+        var values = state ? new[] { 0, 0, 0 } : new[] { 6, 10, 1 };
         cancellationToken.ThrowIfCancellationRequested();
-        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseSpeed", state ? "0" : "1");
+        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseSpeed", values[2].ToString(CultureInfo.InvariantCulture));
         cancellationToken.ThrowIfCancellationRequested();
-        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold1", state ? "0" : "6");
+        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold1", values[0].ToString(CultureInfo.InvariantCulture));
         cancellationToken.ThrowIfCancellationRequested();
-        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold2", state ? "0" : "10");
-        return OptimizationToggleResult.From("MouseAcceleration", true, state, true, "MouseSpeed/Thresholds atualizados.", state ? "Aceleração do mouse desativada." : "Aceleração do mouse restaurada.");
+        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold2", values[1].ToString(CultureInfo.InvariantCulture));
+        var done = state ? "Aceleração do mouse desativada" : "Aceleração do mouse restaurada";
+        var session = ApplyMouseToSession(values);
+        if (session is null)
+            return OptimizationToggleResult.From("MouseAcceleration", true, state, true, "Registro gravado e valores aplicados na sessão aberta.", done + ".");
+        System.Diagnostics.Trace.WriteLine($"[dlrow] Aceleração do mouse gravada só no Registro: {session}");
+        return OptimizationToggleResult.From("MouseAcceleration", true, state, true, "Registro gravado; " + session, done + ".",
+            "A aceleração do mouse muda depois que você sair e entrar de novo no Windows.");
     }
+
+    /// <summary>Aplica os valores na sessão e confere a resposta do Windows. Devolve null quando valeu, ou o motivo.</summary>
+    private static string? ApplyMouseToSession(int[] values)
+    {
+        if (!SystemParametersInfo(SpiSetMouse, 0, (int[])values.Clone(), SpifSendChange))
+            return $"SPI_SETMOUSE recusado ({Marshal.GetLastWin32Error()}).";
+        var current = new int[3];
+        if (!SystemParametersInfo(SpiGetMouse, 0, current, 0))
+            return $"SPI_GETMOUSE recusado ({Marshal.GetLastWin32Error()}).";
+        return current.SequenceEqual(values) ? null : $"a sessão ficou com {string.Join(",", current)}.";
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint action, uint param, int[] value, uint flags);
 
     private static OptimizationToggleResult ApplyFso(bool state, CancellationToken cancellationToken)
     {

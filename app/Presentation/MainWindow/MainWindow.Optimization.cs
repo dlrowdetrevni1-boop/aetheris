@@ -386,7 +386,7 @@ public partial class MainWindow
             SyncControllerToggle(optionKey, toggle, result.Status);
             UpdateHomeHeadline();
             // A frase repete a palavra de estado que a linha mostra ao lado do interruptor.
-            Notify($"{title}: {StateWord(result.Status.Enabled).ToLowerInvariant()} e confirmado pelo Windows.");
+            Notify($"{title}: {StateWord(result.Status.Enabled).ToLowerInvariant()} e confirmado pelo Windows." + (result.Note is null ? string.Empty : " " + result.Note));
         }
         catch (Exception exception)
         {
@@ -496,6 +496,8 @@ public partial class MainWindow
 
             var failures = new List<string>();
             var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // O que um ajuste gravado ainda precisa para valer vai no fim da frase do lote.
+            var notes = new List<string>();
             for (var index = 0; index < changes.Count; index++)
             {
                 var change = changes[index];
@@ -508,6 +510,7 @@ public partial class MainWindow
                 {
                     // A linha mostra o que o Windows respondeu sem esperar as outras.
                     SetRowState(change.Value.Tag, result.Status.Enabled);
+                    if (result.Note is not null) notes.Add(result.Note);
                     continue;
                 }
                 failures.Add($"{title} saiu da lista: {result.Message}");
@@ -518,10 +521,11 @@ public partial class MainWindow
             await RefreshOptimizationControllerStateAsync();
             // Um ajuste que falhou não conta como confirmado, mesmo que a releitura coincida com o pedido.
             var confirmed = wanted.Count(pair => !failed.Contains(pair.Key) && _controllerStatuses.TryGetValue(pair.Key, out var status) && status.Enabled == pair.Value);
+            var pendingNote = notes.Count == 0 ? string.Empty : " " + string.Join(" ", notes);
             if (failures.Count == 0 && confirmed == changes.Count)
-                Notify((confirmed == 1 ? "1 alteração aplicada e confirmada pelo Windows." : $"{confirmed} alterações aplicadas e confirmadas pelo Windows.") + restoreNote);
+                Notify((confirmed == 1 ? "1 alteração aplicada e confirmada pelo Windows." : $"{confirmed} alterações aplicadas e confirmadas pelo Windows.") + restoreNote + pendingNote);
             else
-                Notify($"{confirmed} de {changes.Count} alterações confirmadas pelo Windows. {string.Join(" ", failures)}".TrimEnd() + restoreNote, failed: true);
+                Notify($"{confirmed} de {changes.Count} alterações confirmadas pelo Windows. {string.Join(" ", failures)}".TrimEnd() + restoreNote + pendingNote, failed: true);
         }
         catch (Exception exception)
         {

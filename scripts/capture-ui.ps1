@@ -27,8 +27,9 @@
 .PARAMETER ApplyOptimizations
     Aplica de verdade dois ajustes da aba Essenciais de Otimizações, a aceleração do mouse e as
     notificações de aplicativos, pelo botão de aplicar em lote, e desfaz cada um em seguida no
-    próprio interruptor. Os dois moram no Registro do usuário; desfazer grava o padrão do Windows,
-    não o valor que havia antes. Onde o Windows recusou o ponto de restauração da tela inicial,
+    próprio interruptor. Os dois moram no Registro do usuário, e a aceleração do mouse também é
+    conferida na sessão aberta do Windows; desfazer grava o padrão do Windows, não o valor que
+    havia antes. Onde o Windows recusou o ponto de restauração da tela inicial,
     confirma também o lote do perfil Otimizado para ver a pergunta sobre aplicar sem ponto, e a
     cancela; se o Windows aceitar o ponto nesse segundo pedido, o perfil inteiro é aplicado.
     Também troca o atraso dos menus, no Registro e pelo seletor de Personalização, e devolve o
@@ -58,6 +59,20 @@ Add-Type -Namespace Native -Name Win -MemberDefinition @'
 [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(System.IntPtr hWnd, System.Text.StringBuilder text, int count);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(System.IntPtr hWnd, System.Text.StringBuilder text, int count);
+[DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, int[] value, uint flags);
+
+// Limite 1, limite 2 e aceleração do mouse que a sessão aberta usa agora (SPI_GETMOUSE).
+public static string ReadMouse()
+{
+    int[] values = new int[3];
+    return SystemParametersInfo(3, 0, values, 0) ? string.Join(",", values) : "sem resposta";
+}
+
+// Devolve os três valores à sessão aberta (SPI_SETMOUSE), sem gravar no perfil.
+public static bool WriteMouse(int threshold1, int threshold2, int speed)
+{
+    return SystemParametersInfo(4, 0, new int[] { threshold1, threshold2, speed }, 2);
+}
 
 // Põe a janela na frente. Quando o Windows recusa o pedido simples, ele é refeito com a entrada
 // desta thread ligada à da janela que está na frente, que é quem pode ceder o lugar.
@@ -906,6 +921,12 @@ try {
         try {
             try {
                 $kept = 'Opt24MouseAccelerationTag', 'Opt24NotificationsTag'
+                # A sessão carrega o Registro ao entrar no Windows, então as duas leituras precisam
+                # coincidir na ordem em que o Aetheris grava: limite 1, limite 2, aceleração.
+                $savedMouse = "$($mouseBefore.MouseThreshold1),$($mouseBefore.MouseThreshold2),$($mouseBefore.MouseSpeed)"
+                $liveMouse = [Native.Win]::ReadMouse()
+                Write-Host "Mouse antes do teste: Registro $savedMouse; sessão $liveMouse (limite 1, limite 2, aceleração)."
+                if ($liveMouse -ne $savedMouse) { throw "A sessão do Windows ($liveMouse) não coincide com o Registro ($savedMouse) na ordem limite 1, limite 2, aceleração." }
                 # Abrir a tela de novo desfaz o perfil deixado pelo trecho anterior e relê o Windows.
                 Open-Step 'Início' 600
                 Open-Step 'Otimizações' 1500
@@ -954,9 +975,11 @@ try {
                     Wait-Enabled '#OptimizationPresetDefaultButton' 15
                     foreach ($id in $pending) { Wait-Text $id 'Ativado' 15 }
                     $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                    $liveMouse = [Native.Win]::ReadMouse()
                     $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
-                    Write-Host "Registro depois do lote: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
+                    Write-Host "Registro depois do lote: MouseSpeed=$mouse; NoToastApplicationNotification=$toast. Mouse na sessão: $liveMouse."
                     if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '0') { throw "A tela diz que a aceleração do mouse está desativada, e MouseSpeed está em '$mouse'." }
+                    if ($pending -contains 'Opt24MouseAccelerationTag' -and $liveMouse -ne '0,0,0') { throw "A tela diz que a aceleração do mouse está desativada, e a sessão do Windows usa $liveMouse." }
                     if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 1) { throw "A tela diz que as notificações estão desativadas, e NoToastApplicationNotification está em '$toast'." }
                     Save-Capture '05j-otimizacoes-aplicado'
 
@@ -970,9 +993,11 @@ try {
                         Wait-Text $id 'Desativado' 15
                     }
                     $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                    $liveMouse = [Native.Win]::ReadMouse()
                     $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
-                    Write-Host "Registro depois de desfazer: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
+                    Write-Host "Registro depois de desfazer: MouseSpeed=$mouse; NoToastApplicationNotification=$toast. Mouse na sessão: $liveMouse."
                     if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '1') { throw "A tela diz que a aceleração do mouse voltou, e MouseSpeed está em '$mouse'." }
+                    if ($pending -contains 'Opt24MouseAccelerationTag' -and $liveMouse -ne '6,10,1') { throw "A tela diz que a aceleração do mouse voltou, e a sessão do Windows usa $liveMouse." }
                     if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 0) { throw "A tela diz que as notificações voltaram, e NoToastApplicationNotification está em '$toast'." }
                     Save-Capture '05k-otimizacoes-desfeito'
                 }
@@ -1150,10 +1175,11 @@ try {
                 $shown = $switch.Current.ToggleState
                 $tag = $mouseTag.Current.Name
                 $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                $liveMouse = [Native.Win]::ReadMouse()
                 $summary = $bar.Current.Name
-                Write-Host "Interruptor com a leitura a caminho: seleção desfeita aos $discardedMs ms da abertura da tela, interruptor acionado aos $toggledMs ms, leitura do Windows aos $landedMs ms. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse. Barra: '$summary'."
-                if ($shown -ne [System.Windows.Automation.ToggleState]::On -or $tag -cne 'Ativado' -or $mouse -ne '0') {
-                    throw "O interruptor aplicado com a leitura a caminho não ficou como o Windows respondeu. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse."
+                Write-Host "Interruptor com a leitura a caminho: seleção desfeita aos $discardedMs ms da abertura da tela, interruptor acionado aos $toggledMs ms, leitura do Windows aos $landedMs ms. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse. Mouse na sessão: $liveMouse. Barra: '$summary'."
+                if ($shown -ne [System.Windows.Automation.ToggleState]::On -or $tag -cne 'Ativado' -or $mouse -ne '0' -or $liveMouse -ne '0,0,0') {
+                    throw "O interruptor aplicado com a leitura a caminho não ficou como o Windows respondeu. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse. Mouse na sessão: $liveMouse."
                 }
                 if ($summary -cnotlike '* ajustes ativos') { throw "Depois do interruptor a barra não voltou ao resumo: '$summary'." }
 
@@ -1162,7 +1188,9 @@ try {
                 Wait-Text 'StatusText' "${title}: desativado e confirmado pelo Windows." 20
                 Wait-Text 'Opt24MouseAccelerationTag' 'Desativado' 15
                 $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                $liveMouse = [Native.Win]::ReadMouse()
                 if ($mouse -ne '1') { throw "A tela diz que a aceleração do mouse voltou, e MouseSpeed está em '$mouse'." }
+                if ($liveMouse -ne '6,10,1') { throw "A tela diz que a aceleração do mouse voltou, e a sessão do Windows usa $liveMouse." }
             }
             catch { Add-Failure 'otimizacoes-leitura-a-caminho' $_ }
         }
@@ -1171,6 +1199,9 @@ try {
             elseif ($null -ne $toastBefore) { Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value $toastBefore -Type DWord }
             elseif (Test-Path $toastKey) { Remove-ItemProperty $toastKey -Name NoToastApplicationNotification -ErrorAction SilentlyContinue }
             foreach ($name in 'MouseSpeed', 'MouseThreshold1', 'MouseThreshold2') { Set-ItemProperty $mouseKey -Name $name -Value $mouseBefore.$name }
+            if (-not [Native.Win]::WriteMouse([int]$mouseBefore.MouseThreshold1, [int]$mouseBefore.MouseThreshold2, [int]$mouseBefore.MouseSpeed)) {
+                Write-Host 'O Windows recusou devolver a aceleração do mouse à sessão; o Registro já tem o valor de antes.'
+            }
         }
     }
 
