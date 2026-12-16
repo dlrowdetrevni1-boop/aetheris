@@ -216,6 +216,18 @@ public static class RegistryService
 
     // ---------------------------------------------------------------- interno
 
+    /// <summary>
+    /// O valor como texto para o registro de alterações: listas e bytes sairiam como o nome do
+    /// tipo. Um valor binário longo é cortado, porque a linha é para leitura, não para restauração.
+    /// </summary>
+    private static string FormatValue(object value) => value switch
+    {
+        string[] items => string.Join("; ", items),
+        byte[] { Length: <= 16 } bytes => Convert.ToHexString(bytes),
+        byte[] bytes => $"{Convert.ToHexString(bytes, 0, 16)}… ({bytes.Length} bytes)",
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
+    };
+
     private static RegistryWriteResult Write(RegistryKey root, string subKey, string valueName, object value, RegistryValueKind kind)
     {
         try
@@ -229,8 +241,9 @@ public static class RegistryService
             {
                 return RegistryWriteResult.Fail($"Falha de integridade: {valueName} foi gravado mas não persistiu em {Describe(root, subKey)} (possível bloqueio por antivírus/política do Windows).");
             }
-            SystemChangeLog.Record("registry-write", $"{Describe(root, subKey)}\\{valueName}={value}");
-            return RegistryWriteResult.Ok($"{valueName}={value} gravado e verificado em {Describe(root, subKey)}.");
+            var written = FormatValue(value);
+            SystemChangeLog.Record("registry-write", $"{Describe(root, subKey)}\\{valueName}={written}");
+            return RegistryWriteResult.Ok($"{valueName}={written} gravado e verificado em {Describe(root, subKey)}.");
         }
         catch (UnauthorizedAccessException)
         {

@@ -2399,59 +2399,126 @@
 
                 <Grid x:Name="SettingsPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0" Margin="0,0,0,14">
-                        <TextBlock Text="Perfil e configurações" Style="{StaticResource PageTitle}" />
-                        <TextBlock Text="Preferências deste computador, integridade do aplicativo e licença do Windows." Style="{StaticResource PageLead}" />
-                    </StackPanel>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Margin="0,0,8,16">
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Padding="16">
-                                <StackPanel>
-                                    <TextBlock Text="Perfil local" Style="{StaticResource SmallLabel}" />
-                                    <TextBlock x:Name="SettingsProfileName" Text="Usuário" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,8,0,2" />
-                                    <TextBlock x:Name="SettingsProfileMachine" Text="Computador" Style="{StaticResource SmallLabel}" />
-                                    <TextBlock Text="As preferências ficam neste computador. O Aetheris não pede conta, login nem chave." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,8,0,0" />
-                                </StackPanel>
+                    <Grid Margin="0,0,0,22">
+                        <StackPanel>
+                            <TextBlock Text="Perfil e ajustes" Style="{StaticResource PageTitle}" />
+                            <TextBlock Text="As preferências do Aetheris neste computador. Não há conta, login nem chave." Style="{StaticResource PageLead}" />
+                        </StackPanel>
+                        <Button Content="Atualizar" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" VerticalAlignment="Top" AutomationProperties.Name="Atualizar perfil e ajustes" Click="RefreshSettings_Click" />
+                    </Grid>
+                    <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Style="{StaticResource PageScroll}">
+                        <StackPanel Margin="12,0,22,16">
+                            <TextBlock Text="Perfil" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Usuário do Windows" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SettingsProfileName" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
                             </Border>
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Padding="16">
-                                <StackPanel>
-                                    <TextBlock Text="Preferências do aplicativo" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                    <TextBlock Text="Estas opções não alteram a paleta, o tema monocromático nem o layout atual." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,10" />
-                                    <CheckBox x:Name="ShowNotificationsCheckBox" Content="Mostrar notificações do aplicativo" IsChecked="True" Style="{StaticResource CheckStyle}" Margin="0,8,0,0" />
-                                    <CheckBox x:Name="LaunchAtStartupCheckBox" Content="Iniciar com o Windows (perfil do usuário atual)" IsChecked="False" Style="{StaticResource CheckStyle}" Margin="0,8,0,0" />
-                                    <TextBlock Text="Operações críticas continuam exigindo confirmação quando aplicável. As preferências não alteram a identidade visual do aplicativo." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,5,0,0" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                        <Button Content="Salvar preferências" Style="{StaticResource PrimaryButton}" Padding="13,8" Click="SaveUserSettings_Click" />
-                                        <Button Content="Restaurar padrões" Style="{StaticResource SecondaryButton}" Padding="13,8" Margin="8,0,0,0" Click="ResetUserSettings_Click" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Computador" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SettingsProfileMachine" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="Preferências" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Mostrar notificações do Aetheris" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Os avisos que aparecem no canto da janela depois de cada ação." Style="{StaticResource RowDetail}" />
                                     </StackPanel>
-                                    <TextBlock x:Name="SettingsSaveStatus" Text="Preferências locais prontas." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,9,0,0" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Padding="16">
-                                <StackPanel>
-                                    <TextBlock Text="Licença e ativação do Windows" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                    <TextBlock Text="Somente consulta e atalhos oficiais. O Aetheris não executa scripts de terceiros nem contorna licenciamento." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,12" />
-                                    <TextBlock x:Name="WindowsActivationStatusText" Text="Status da ativação: aguardando consulta" FontSize="13.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                    <TextBlock x:Name="WindowsEditionText" Text="Edição do Windows: verificando" Style="{StaticResource SmallLabel}" Margin="0,5,0,0" />
-                                    <TextBlock x:Name="WindowsLicenseChannelText" Text="Canal da licença: verificando" Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,5,0,0" />
-                                    <TextBlock x:Name="WindowsPartialKeyText" Text="Chave parcial: não consultada" Style="{StaticResource SmallLabel}" Margin="0,5,0,0" />
-                                    <TextBlock x:Name="WindowsSupportStatusText" Text="O suporte depende da edição e do ciclo de vida do Windows." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,8,0,0" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,13,0,0">
-                                        <Button Content="Abrir ativação oficial" Style="{StaticResource PrimaryButton}" Padding="13,8" Click="OpenWindowsActivation_Click" />
-                                        <Button Content="Atualizar status" Style="{StaticResource SecondaryButton}" Padding="13,8" Margin="8,0,0,0" Click="RefreshWindowsActivation_Click" />
+                                    <TextBlock x:Name="SettingsNotificationsState" Grid.Column="1" Text="Ativado" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="SettingsNotificationsToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Mostrar notificações do Aetheris" Checked="SettingsNotifications_Changed" Unchecked="SettingsNotifications_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Abrir o Aetheris ao entrar no Windows" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Cria uma tarefa no Agendador de Tarefas. Um programa que pede administrador não abre pela inicialização comum do Windows." Style="{StaticResource RowDetail}" />
                                     </StackPanel>
-                                </StackPanel>
+                                    <TextBlock x:Name="SettingsLogonState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="SettingsLogonToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Abrir o Aetheris ao entrar no Windows" Checked="SettingsLogonLaunch_Changed" Unchecked="SettingsLogonLaunch_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <TextBlock Text="Ativação do Windows" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock Text="Só leitura. O Aetheris não grava chave nem altera a licença." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Estado" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="WindowsActivationStatusText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
                             </Border>
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Padding="16">
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Edição" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="WindowsEditionText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Canal da licença" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="WindowsLicenseChannelText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Chave do produto" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="WindowsPartialKeyText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border x:Name="WindowsSupportNotice" Style="{StaticResource Notice}" Margin="0,14,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="WindowsSupportStatusText" Style="{StaticResource NoticeText}" />
+                            </Border>
+                            <Button Style="{StaticResource ExternalRow}" Tag="ms-settings:activation" AutomationProperties.Name="Abrir a ativação nas Configurações" AutomationProperties.HelpText="Onde o Windows troca a chave do produto e resolve problemas de ativação." Click="OpenWindowsTool_Click">
                                 <StackPanel>
-                                    <TextBlock Text="Integridade do aplicativo" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                    <TextBlock x:Name="SettingsAppVersionText" Text="Versão: verificando" Foreground="{StaticResource ThemeTextMid}" FontSize="12.5" Margin="0,8,0,0" />
-                                    <TextBlock x:Name="SettingsRuntimeText" Text="Runtime: verificando" Foreground="{StaticResource ThemeTextMid}" FontSize="12.5" Margin="0,5,0,0" />
-                                    <TextBlock x:Name="SettingsAdminText" Text="Permissões: verificando" Foreground="{StaticResource ThemeTextMid}" FontSize="12.5" Margin="0,5,0,0" />
-                                    <TextBlock x:Name="SettingsDataPathText" Text="Preferências: caminho local" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0" />
-                                    <Button Content="Abrir pasta de logs" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Padding="12,7" Margin="0,12,0,0" Click="OpenLogsFolder_Click" />
+                                    <TextBlock Text="Abrir a ativação nas Configurações" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Onde o Windows troca a chave do produto e resolve problemas de ativação." Style="{StaticResource RowDetail}" />
                                 </StackPanel>
+                            </Button>
+                            <TextBlock Text="Sobre o Aetheris" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Versão" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SettingsAppVersionText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
                             </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Permissões" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SettingsAdminText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Ambiente" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SettingsRuntimeText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Button Style="{StaticResource ExternalRow}" AutomationProperties.Name="Abrir a pasta de registros" AutomationProperties.HelpText="Um arquivo por dia com o que o Aetheris fez e os erros que encontrou." Click="OpenLogsFolder_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Abrir a pasta de registros" Style="{StaticResource RowTitle}" />
+                                    <TextBlock x:Name="SettingsLogsPathText" Text="Um arquivo por dia com o que o Aetheris fez e os erros que encontrou." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ExternalRow}" AutomationProperties.Name="Abrir a pasta de dados" AutomationProperties.HelpText="Preferências, relatórios de diagnóstico e o registro de alterações no Registro." Click="OpenDataFolder_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Abrir a pasta de dados" Style="{StaticResource RowTitle}" />
+                                    <TextBlock x:Name="SettingsDataPathText" Text="Preferências, relatórios de diagnóstico e o registro de alterações no Registro." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

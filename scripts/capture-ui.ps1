@@ -140,6 +140,43 @@ function Find-Dialog([string]$Title, [int]$TimeoutSeconds) {
     return $null
 }
 
+# Experimento: mede quando os bytes de uma ferramenta do Windows chegam por um pipe e como vêm
+# codificados. Responde se o andamento dela pode ser lido em tempo real sem um console.
+function Test-ToolStream([string]$File, [string]$Arguments, [int]$Seconds) {
+    Write-Host "Fluxo de $File $Arguments, por até $Seconds s:"
+    $info = [System.Diagnostics.ProcessStartInfo]::new($File, $Arguments)
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $tool = [System.Diagnostics.Process]::Start($info)
+    $stream = $tool.StandardOutput.BaseStream
+    $buffer = [byte[]]::new(8192)
+    $started = Get-Date
+    $total = 0
+    $chunks = 0
+    $pending = $stream.ReadAsync($buffer, 0, $buffer.Length)
+    while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
+        if (-not $pending.Wait(500)) { continue }
+        $read = $pending.Result
+        if ($read -le 0) {
+            Write-Host ("  fim do fluxo aos {0:0.0} s" -f ((Get-Date) - $started).TotalSeconds)
+            break
+        }
+        $total += $read
+        $chunks++
+        if ($chunks -le 12) {
+            $hex = [System.BitConverter]::ToString($buffer, 0, [Math]::Min($read, 40))
+            Write-Host ("  {0,5:0.0} s  {1,5} bytes  {2}" -f ((Get-Date) - $started).TotalSeconds, $read, $hex)
+        }
+        $pending = $stream.ReadAsync($buffer, 0, $buffer.Length)
+    }
+    $state = if ($tool.HasExited) { "saiu com o código $($tool.ExitCode)" } else { 'ainda rodando' }
+    Write-Host "  total: $total bytes em $chunks blocos; processo $state"
+    if (-not $tool.HasExited) { $tool.Kill($true) }
+    $tool.Dispose()
+}
+
 function Save-Capture([string]$Name) {
     if ($process.HasExited) { throw "O Aetheris encerrou antes da captura '$Name' (código $($process.ExitCode))." }
     $bounds = $window.Current.BoundingRectangle
@@ -281,6 +318,22 @@ try {
     Invoke-Element $cancel
     Wait-Enabled '#PostInstallApplyButton' 15
 
+    # Perfil e ajustes: o interruptor de abrir com o Windows cria uma tarefa agendada. O registro
+    # mostra o que o Agendador guardou, e a tarefa é removida em seguida pelo mesmo interruptor.
+    Open-Step 'Perfil e ajustes' 2500
+    Watch-Text 'SettingsLogonState' { param($text) $text -in 'Ativado', 'Desativado' } 40
+    $logon = Find-Step '#SettingsLogonToggle'
+    if (-not $logon) { throw 'Interruptor de abrir com o Windows não encontrado.' }
+    $logon.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Watch-Text 'SettingsLogonState' { param($text) $text -eq 'Ativado' } 60
+    cmd /c 'schtasks /Query /TN "Aetheris - Abrir ao entrar" /V /FO LIST 2>&1' | ForEach-Object { Write-Host "  | $_" }
+    Save-Capture '11a-ajustes-abrir-com-windows'
+    $logon.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Watch-Text 'SettingsLogonState' { param($text) $text -eq 'Desativado' } 60
+    cmd /c 'schtasks /Query /TN "Aetheris - Abrir ao entrar" 2>&1' | ForEach-Object { Write-Host "  | $_" }
+    Scroll-ToEnd 'SettingsScroll'
+    Save-Capture '11b-ajustes-fim'
+
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
     Open-Step 'Início' 600
     $bounds = $window.Current.BoundingRectangle
@@ -303,6 +356,13 @@ try {
         Save-Capture '13a-busca-destino'
     }
     catch { Write-Host "Aviso: não foi possível enviar teclas para a busca: $($_.Exception.Message)" }
+
+    try {
+        Test-ToolStream 'sfc.exe' '/scannow' 30
+        Test-ToolStream 'dism.exe' '/Online /Cleanup-Image /ScanHealth' 25
+        Test-ToolStream 'chkdsk.exe' "$env:SystemDrive /scan" 20
+    }
+    catch { Write-Host "Aviso: o experimento de fluxo falhou: $($_.Exception.Message)" }
 }
 finally {
     if (-not $process.HasExited) { $process.Kill() }

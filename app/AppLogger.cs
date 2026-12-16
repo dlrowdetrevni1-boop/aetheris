@@ -11,6 +11,9 @@ public static class AppLogger
     private const long MaxBytes = 5 * 1024 * 1024;
     private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Aetheris", "logs");
 
+    /// <summary>A pasta dos arquivos de registro, um por dia.</summary>
+    public static string FolderPath => Folder;
+
     public static void InitializeTraceListener()
     {
         try

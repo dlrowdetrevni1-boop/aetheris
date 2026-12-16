@@ -288,8 +288,7 @@ public partial class MainWindow : Window
         }
         else if (pageName == nameof(SettingsPage))
         {
-            LoadUserSettingsUi();
-            _ = RefreshWindowsActivationAsync();
+            _ = ShowSettingsPageAsync();
         }
         await Task.CompletedTask;
     }
