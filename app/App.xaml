@@ -22,6 +22,8 @@
         <SolidColorBrush x:Key="ThemeSelected" Color="#FF282A33" />
         <SolidColorBrush x:Key="ThemeOverlay" Color="#FF181A20" />
         <SolidColorBrush x:Key="ThemeScrim" Color="#D907080A" />
+        <!-- Fundo neutro para amostras que precisam aparecer em branco e em preto (as miras) -->
+        <SolidColorBrush x:Key="ThemeSwatchField" Color="#FF6E717C" />
 
         <!-- Linhas: só para estrutura (divisores, campos, foco) -->
         <SolidColorBrush x:Key="ThemeBorderSubtle" Color="#FF23252D" />
@@ -76,6 +78,18 @@
                 <Setter.Value>
                     <ControlTemplate>
                         <Border Margin="-3" CornerRadius="10" BorderBrush="{StaticResource ThemeAccent}" BorderThickness="1.5" SnapsToDevicePixels="True" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- O mesmo anel para a linha de uma lista: por dentro da linha, porque a área de rolagem
+             da lista cortaria um anel desenhado por fora. -->
+        <Style x:Key="RowFocusRing">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border CornerRadius="6" BorderBrush="{StaticResource ThemeAccent}" BorderThickness="1.5" SnapsToDevicePixels="True" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -163,7 +177,7 @@
         </Style>
 
         <!-- ============================ TEXTO =============================
-             Escala: 11.5 legenda · 12.5 apoio · 13.5 corpo · 16 seção · 22 página.
+             Escala: 11.5 legenda · 12.5 apoio · 13.5 corpo · 16 seção · 22 página · 28 detalhe.
              Ênfase é peso Medium e cor, nunca negrito. Sem caixas, é a escala
              que dá a estrutura: página, seção, linha, apoio.
              ============================================================== -->
@@ -178,6 +192,11 @@
             <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
             <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- Nome do item aberto no painel de detalhe de uma tela em duas colunas -->
+        <Style x:Key="DetailTitle" TargetType="TextBlock" BasedOn="{StaticResource PageTitle}">
+            <Setter Property="FontSize" Value="28" />
         </Style>
 
         <!-- Frase que acompanha o título da página -->
@@ -480,6 +499,40 @@
         <Style x:Key="TabButtonActive" TargetType="Button" BasedOn="{StaticResource TabButton}">
             <Setter Property="Background" Value="{StaticResource ThemeSelected}" />
             <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+        </Style>
+
+        <!-- Opção exclusiva dentro de uma SegmentTrack: a forma das abas com a semântica de botão de opção -->
+        <Style x:Key="SegmentRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMid}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid x:Name="Root" Background="Transparent">
+                            <Border x:Name="Fill" CornerRadius="8" Background="{StaticResource ThemeSelected}" Opacity="0" SnapsToDevicePixels="True" />
+                            <Border x:Name="Light" CornerRadius="8" Background="#FFFFFFFF" Opacity="0" IsHitTestVisible="False" />
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.12" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Fill" Property="Opacity" Value="1" />
+                                <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.38" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- Botão quadrado só com ícone -->
@@ -868,7 +921,7 @@
             <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
             <Setter Property="Padding" Value="6,4" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RowFocusRing}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -879,6 +932,46 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ThemeRowHover}" /></Trigger>
                             <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ThemeSelected}" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Lista de amostras em linha, de escolha única (as miras). Sem área de rolagem própria:
+             a roda do mouse continua rolando a tela. A escolhida ganha o contorno Aether. -->
+        <Style x:Key="SwatchList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBox">
+                        <ItemsPresenter />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SwatchItem" TargetType="ListBoxItem">
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid Width="56" Height="56">
+                            <Border CornerRadius="8" Background="{StaticResource ThemeSwatchField}" SnapsToDevicePixels="True" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Border x:Name="Ring" CornerRadius="8" BorderBrush="{StaticResource ThemeAccent}" BorderThickness="1.5" Opacity="0" SnapsToDevicePixels="True" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="0.4" /></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="1" /></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

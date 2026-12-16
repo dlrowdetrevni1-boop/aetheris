@@ -14,8 +14,9 @@ public sealed record GameWatcherStatus(
     string Message);
 
 /// <summary>
-/// Acompanha os processos enquanto o Aetheris está aberto. Quando um jogo da lista abre, ativa o
-/// plano de energia Alto desempenho; quando ele fecha, devolve o plano que estava ativo antes.
+/// Acompanha os processos enquanto o Aetheris está aberto. Quando um jogo do
+/// <see cref="GameCatalog"/> abre, ativa o plano de energia Alto desempenho; quando ele fecha,
+/// devolve o plano que estava ativo antes.
 ///
 /// O acompanhamento não pede outra resolução de timer: desde o Windows 10 2004 o pedido de um
 /// processo não vale para os outros, então um pedido feito pelo Aetheris não chega ao jogo. A
@@ -27,16 +28,6 @@ public sealed class DynamicGameWatcherService : IDisposable
     private static readonly Guid HighPerformanceScheme = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
 
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(2.5);
-
-    // Nomes de processo, sem ".exe", como o Windows os lista.
-    private static readonly HashSet<string> RecognizedGames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "cs2", "csgo", "valorant", "valorant-win64-shipping", "fortniteclient-win64-shipping",
-        "r5apex", "r5apex_dx12", "cod", "modernwarfare", "warzone", "overwatch", "leagueclientux",
-        "league of legends", "dota2", "rainbowsix", "rainbowsix_vulkan", "pubg",
-        "tslgame", "rocketleague", "gta5", "gta5_enhanced", "fivem", "bf2042", "battlefield2042",
-        "rustclient", "rust"
-    };
 
     private static DynamicGameWatcherService? _instance;
 
@@ -110,7 +101,7 @@ public sealed class DynamicGameWatcherService : IDisposable
                 if (IsProcessRunning(pid)) return;
                 status = Snapshot(Disengage($"{_activeGameName} foi fechado."));
             }
-            else if (FindRecognizedGame() is { } game)
+            else if (GameProcesses.FindFirstWatched() is { } game)
             {
                 status = Snapshot(Engage(game.Name, game.Pid));
             }
@@ -138,21 +129,6 @@ public sealed class DynamicGameWatcherService : IDisposable
         {
             return false;
         }
-    }
-
-    private static (string Name, int Pid)? FindRecognizedGame()
-    {
-        (string Name, int Pid)? found = null;
-        foreach (var process in Process.GetProcesses())
-        {
-            using (process)
-            {
-                if (found is null && RecognizedGames.Contains(process.ProcessName))
-                    found = (process.ProcessName, process.Id);
-            }
-        }
-
-        return found;
     }
 
     /// <summary>

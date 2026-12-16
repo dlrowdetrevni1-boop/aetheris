@@ -5,6 +5,9 @@ using System.Text;
 
 namespace DlrowOptimizer;
 
+/// <summary>Uma cópia de segurança e o momento, em UTC, em que foi feita.</summary>
+public sealed record FileBackupInfo(string Path, DateTime TakenAtUtc);
+
 public sealed record FileBackupOperationResult(
     bool Success,
     string Message,
@@ -18,6 +21,7 @@ public sealed record FileBackupOperationResult(
 public sealed class FileBackupService
 {
     private const string BackupSuffix = ".dlrow-backup-";
+    private const string StampFormat = "yyyyMMdd-HHmmss-fff";
 
     public string CreateBackup(string filePath)
     {
@@ -25,7 +29,7 @@ public sealed class FileBackupService
         if (!File.Exists(target))
             throw new FileNotFoundException("O arquivo de configuração não existe; nenhum backup foi criado.", target);
 
-        var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+        var stamp = DateTime.UtcNow.ToString(StampFormat, CultureInfo.InvariantCulture);
         var backup = target + BackupSuffix + stamp + "-" + Guid.NewGuid().ToString("N")[..8];
         var checksumPath = backup + ".sha256";
 
@@ -55,12 +59,7 @@ public sealed class FileBackupService
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
             return new(false, "A pasta da configuração não existe; nenhum arquivo foi alterado.", target);
 
-        var fileName = Path.GetFileName(target);
-        var candidates = Directory.EnumerateFiles(directory, fileName + BackupSuffix + "*", SearchOption.TopDirectoryOnly)
-            .Where(path => !path.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(File.GetLastWriteTimeUtc)
-            .ToArray();
-
+        var candidates = FindBackups(target);
         if (candidates.Length == 0)
             return new(false, "Nenhum backup anterior foi encontrado; o arquivo original não foi alterado.", target);
 
@@ -110,6 +109,63 @@ public sealed class FileBackupService
                 ? "Nenhum backup íntegro foi encontrado; o arquivo original não foi alterado."
                 : "Nenhum backup íntegro pôde ser restaurado: " + string.Join(" | ", failures),
             target);
+    }
+
+    /// <summary>
+    /// A cópia que <see cref="RestoreLatest"/> tentaria primeiro, com o momento em que foi feita,
+    /// ou nulo quando o arquivo não tem cópia.
+    /// </summary>
+    public FileBackupInfo? FindLatest(string filePath)
+    {
+        var target = Path.GetFullPath(filePath);
+        return FindBackups(target).FirstOrDefault() is { } backup
+            ? new FileBackupInfo(backup, ReadStamp(target, backup))
+            : null;
+    }
+
+    /// <summary>Apaga as cópias mais antigas, deixando as <paramref name="keep"/> mais recentes.</summary>
+    public void Prune(string filePath, int keep)
+    {
+        var target = Path.GetFullPath(filePath);
+        foreach (var backup in FindBackups(target).Skip(Math.Max(keep, 1))) Discard(backup);
+    }
+
+    /// <summary>
+    /// Apaga uma cópia e a soma de verificação dela. Serve para quem acabou de restaurá-la: a
+    /// cópia seguinte passa a ser a mais recente, e cada restauração volta um passo.
+    /// </summary>
+    public void Discard(string backupPath)
+    {
+        TryDelete(backupPath);
+        TryDelete(backupPath + ".sha256");
+    }
+
+    /// <summary>
+    /// As cópias de um arquivo, da mais nova para a mais antiga: é a ordem em que a restauração
+    /// as tenta. Vale o momento em que a cópia foi feita, que está no nome dela. A data de
+    /// modificação não serve, porque copiar um arquivo preserva a data do original.
+    /// </summary>
+    private static string[] FindBackups(string target)
+    {
+        var directory = Path.GetDirectoryName(target);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return [];
+
+        return Directory.EnumerateFiles(directory, Path.GetFileName(target) + BackupSuffix + "*", SearchOption.TopDirectoryOnly)
+            .Where(path => !path.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(backup => ReadStamp(target, backup))
+            .ThenByDescending(backup => backup, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    // O nome da cópia traz o momento em que ela foi feita; sem ele, vale a data de criação do arquivo.
+    private static DateTime ReadStamp(string target, string backup)
+    {
+        var stamp = backup[(target.Length + BackupSuffix.Length)..];
+        return stamp.Length >= StampFormat.Length &&
+               DateTime.TryParseExact(stamp[..StampFormat.Length], StampFormat, CultureInfo.InvariantCulture,
+                   DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var taken)
+            ? taken
+            : File.GetCreationTimeUtc(backup);
     }
 
     public static string ComputeSha256(string filePath) =>

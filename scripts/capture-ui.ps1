@@ -6,11 +6,19 @@
     Serve a dois propósitos: prova que o app inicia e que cada tela abre sem derrubar o processo,
     e deixa imagens reais da interface para revisão visual. Usa UI Automation, então precisa de uma
     sessão de desktop interativa (o runner windows-latest do GitHub Actions tem uma).
+
+.PARAMETER StageGames
+    Monta jogos de mentira antes de abrir o Aetheris, para a tela Jogos ter o que mostrar numa
+    máquina sem jogos: uma biblioteca da Steam numa pasta temporária com o Counter-Strike 2, o
+    endereço steam:// apontando para um programa que só espera, e o arquivo de configuração do
+    Fortnite. Mexe no Registro do usuário e em %LOCALAPPDATA%, e desfaz tudo no fim. O script
+    se recusa a montar isso num PC que já tem a Steam ou o Fortnite.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [switch]$EmitBase64
+    [switch]$EmitBase64,
+    [switch]$StageGames
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,6 +33,92 @@ try { powershell -NoProfile -Command "Set-DisplayResolution -Width 1920 -Height 
 catch { Write-Host "Resolução da tela não alterada: $($_.Exception.Message)" }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# Os jogos de mentira da tela Jogos. $games fica nulo quando nada foi montado.
+$games = $null
+if ($StageGames) {
+    $steamKey = 'HKCU:\Software\Valve\Steam'
+    $protocolKey = 'HKCU:\Software\Classes\steam'
+    $fortniteFolder = Join-Path $env:LOCALAPPDATA 'FortniteGame'
+    $real = @($steamKey, 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'HKLM:\SOFTWARE\Valve\Steam', 'Registry::HKEY_CLASSES_ROOT\steam',
+        (Join-Path ${env:ProgramFiles(x86)} 'Steam'), $fortniteFolder) | Where-Object { Test-Path $_ }
+    if ($real) { throw "-StageGames não monta jogos de mentira por cima dos de verdade. Já existe neste PC: $($real -join ', ')" }
+    if (Get-Process -Name cs2 -ErrorAction SilentlyContinue) { throw '-StageGames precisa do Counter-Strike 2 fechado.' }
+
+    $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+    $root = Join-Path $temp ('aetheris-jogos-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $steam = Join-Path $root 'Steam'
+    $gameFolder = Join-Path $steam 'steamapps\common\Counter-Strike Global Offensive'
+    $standIn = Join-Path $gameFolder 'game\bin\win64\cs2.exe'
+    $video = Join-Path $steam 'userdata\10203040\730\local\cfg\cs2_video.txt'
+    $fortnite = Join-Path $fortniteFolder 'Saved\Config\WindowsClient\GameUserSettings.ini'
+    $createdValveKey = -not (Test-Path 'HKCU:\Software\Valve')
+    New-Item -ItemType Directory -Force -Path (Split-Path $standIn), (Split-Path $video), (Split-Path $fortnite) | Out-Null
+
+    # O programa que faz o papel do jogo: sem janela, só espera. Quem o compila é o Windows
+    # PowerShell, porque o PowerShell 7 não gera executáveis.
+    $source = 'public static class StandIn { public static void Main() { System.Threading.Thread.Sleep(900000); } }'
+    powershell -NoProfile -Command "Add-Type -TypeDefinition '$source' -OutputAssembly '$standIn' -OutputType WindowsApplication"
+    if (-not (Test-Path $standIn)) { throw 'O programa que faz o papel do jogo não foi compilado.' }
+
+    $manifest = @'
+"AppState"
+{
+	"appid"		"730"
+	"name"		"Counter-Strike 2"
+	"installdir"		"Counter-Strike Global Offensive"
+}
+'@
+    $videoOriginal = @'
+"video.cfg"
+{
+	"Version"		"15"
+	"VendorID"		"4318"
+	"setting.fullscreen"		"1"
+	"setting.mat_vsync"		"1"
+	"setting.videocfg_shadow_quality"		"2"
+	"setting.videocfg_particle_detail"		"2"
+	"setting.shaderquality"		"1"
+	"setting.aspectratiomode"		"0"
+}
+'@
+    # O que o perfil Desempenho deve deixar: as quatro linhas em 0 e o resto igual, caractere por caractere.
+    $videoPerformance = $videoOriginal
+    foreach ($key in 'setting.mat_vsync', 'setting.videocfg_shadow_quality', 'setting.videocfg_particle_detail', 'setting.shaderquality') {
+        $videoPerformance = [regex]::Replace($videoPerformance, '("' + [regex]::Escape($key) + '"\s+")[^"]*(")', '${1}0${2}')
+    }
+    $fortniteOriginal = @'
+[/Script/FortniteGame.FortGameUserSettings]
+bUseVSync=True
+ResolutionSizeX=1920
+ResolutionSizeY=1080
+
+[ScalabilityGroups]
+sg.ResolutionQuality=100.000000
+sg.ShadowQuality=3
+sg.EffectsQuality=2
+sg.PostProcessQuality=3
+'@
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [IO.File]::WriteAllText((Join-Path $steam 'steamapps\appmanifest_730.acf'), $manifest, $utf8)
+    [IO.File]::WriteAllText($video, $videoOriginal, $utf8)
+    [IO.File]::WriteAllText($fortnite, $fortniteOriginal, $utf8)
+
+    # A Steam grava o caminho dela com a barra comum; o endereço steam:// abre o programa de mentira.
+    New-Item -Path $steamKey -Force | Out-Null
+    Set-ItemProperty -Path $steamKey -Name 'SteamPath' -Value ($steam -replace '\\', '/')
+    New-Item -Path "$protocolKey\shell\open\command" -Force | Out-Null
+    Set-ItemProperty -Path $protocolKey -Name '(default)' -Value 'URL:steam protocol'
+    Set-ItemProperty -Path $protocolKey -Name 'URL Protocol' -Value ''
+    Set-ItemProperty -Path "$protocolKey\shell\open\command" -Name '(default)' -Value "`"$standIn`" `"%1`""
+
+    $games = @{
+        Root = $root; StandIn = $standIn; GameFolder = $gameFolder
+        Video = $video; VideoOriginal = $videoOriginal; VideoPerformance = $videoPerformance
+        FortniteFolder = $fortniteFolder; CreatedValveKey = $createdValveKey
+    }
+    Write-Host "Jogos de mentira montados em $root"
+}
 $process = Start-Process -FilePath $Exe -PassThru
 
 $deadline = (Get-Date).AddSeconds(90)
@@ -125,6 +219,57 @@ function Watch-Text([string]$AutomationId, [scriptblock]$Until, [int]$TimeoutSec
     Write-Host "Aviso: o texto de $AutomationId não chegou ao estado esperado em $TimeoutSeconds s."
 }
 
+function Read-Text([string]$AutomationId) {
+    $element = Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $AutomationId
+    if ($element) { return $element.Current.Name }
+    return ''
+}
+
+# Espera um texto da tela chegar ao esperado e falha, mostrando os dois, quando não chega.
+# Com -Like o esperado é um padrão com curingas.
+function Wait-Text([string]$AutomationId, [string]$Expected, [int]$TimeoutSeconds = 25, [switch]$Like) {
+    Watch-Text $AutomationId { param($text) if ($Like) { $text -clike $Expected } else { $text -ceq $Expected } } $TimeoutSeconds
+    $actual = Read-Text $AutomationId
+    $reached = if ($Like) { $actual -clike $Expected } else { $actual -ceq $Expected }
+    if (-not $reached) { throw "Texto de ${AutomationId}: esperado '$Expected', veio '$actual'." }
+}
+
+function Switch-Toggle([string]$Step) {
+    $element = Find-Step $Step
+    if (-not $element) { throw "Interruptor não encontrado: $Step" }
+    $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
+
+# Escolhe um botão de opção ou outro elemento de escolha única.
+function Select-Step([string]$Step) {
+    $element = Find-Step $Step
+    if (-not $element) { throw "Elemento não encontrado: $Step" }
+    $element.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}
+
+function Select-ListItem([string]$Name) {
+    $byName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $isItem = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $item = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition($byName, $isItem)))
+    if (-not $item) { throw "Item de lista não encontrado: $Name" }
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}
+
+# O plano de energia ativo, pelo identificador: o nome muda com o idioma do Windows.
+function Get-ActivePowerPlan {
+    $match = [regex]::Match((powercfg /getactivescheme | Out-String), '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+    if ($match.Success) { return $match.Value.ToLowerInvariant() }
+    return ''
+}
+
+# Os serviços que a linha "Religar serviços" do Reparo inicia, como o Windows os mostra.
+$guardedServices = 'PcaSvc', 'PlugPlay', 'DPS', 'DiagTrack', 'SysMain', 'EventLog'
+function Write-GuardedServices([string]$Moment) {
+    $list = Get-Service -Name $guardedServices -ErrorAction SilentlyContinue |
+        ForEach-Object { '{0} ({1}, {2})' -f $_.Name, $_.Status, $_.StartType }
+    Write-Host "Serviços ${Moment}: $($list -join '; ')"
+}
+
 # Uma janela de diálogo do Aetheris: fica no nível da área de trabalho, não dentro da janela principal.
 function Find-Dialog([string]$Title, [int]$TimeoutSeconds) {
     $byProcess = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
@@ -163,7 +308,9 @@ function Save-Capture([string]$Name) {
     $bitmap = New-Object System.Drawing.Bitmap ([int]$bounds.Width), ([int]$bounds.Height)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     try {
-        $graphics.CopyFromScreen([int]$bounds.X, [int]$bounds.Y, 0, 0, $bitmap.Size)
+        # CaptureBlt inclui as janelas transparentes que ficam por cima, como a da mira.
+        $operation = [System.Drawing.CopyPixelOperation]::SourceCopy -bor [System.Drawing.CopyPixelOperation]::CaptureBlt
+        $graphics.CopyFromScreen([int]$bounds.X, [int]$bounds.Y, 0, 0, $bitmap.Size, $operation)
         $path = Join-Path $OutDir "$Name.png"
         $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Captura salva: $path"
@@ -196,7 +343,6 @@ try {
     $pages = [ordered]@{
         '01-inicio'         = 'Início'
         '02-componentes'    = 'Componentes'
-        '03-jogos'          = 'Jogos'
         '04-engenharia-pro' = 'Engenharia Pro'
         '05-otimizacoes'    = 'Otimizações'
         '06-debloat'        = 'Debloat'
@@ -210,6 +356,116 @@ try {
         Open-Step $entry.Value 2500
         Save-Capture $entry.Key
     }
+
+    # Jogos: a procura termina, a lista mostra o que há neste PC e o jogo do topo abre à direita.
+    Open-Step 'Jogos' 1200
+    Watch-Text 'GamesLead' { param($text) $text -match 'encontrad|não terminou' } 60
+    if ($games) {
+        # O Counter-Strike 2 de mentira: instalado pela Steam, fechado, com o arquivo de vídeo de uma conta.
+        Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
+        Wait-Text 'GameDetailTitle' 'Counter-Strike 2'
+        Wait-Text 'GameDetailState' "Instalado pela Steam em $($games.GameFolder)."
+        Wait-Text 'GamePriorityText' 'Jogo fechado'
+        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
+        $launch = Find-Step '#GameLaunchButton'
+        if (-not $launch -or $launch.Current.Name -cne 'Iniciar pela Steam') { throw 'O botão Iniciar pela Steam não está na tela do Counter-Strike 2.' }
+    }
+    Start-Sleep -Milliseconds 800
+    Write-Host "Jogos: $(Read-Text 'GamesLead') Aberto à direita: $(Read-Text 'GameDetailTitle'). $(Read-Text 'GameDetailState')"
+    Save-Capture '03-jogos'
+
+    if ($games) {
+        # Aplicar o perfil: o arquivo muda só nas quatro linhas e a cópia de antes fica ao lado dele.
+        $cfg = Split-Path $games.Video
+        Open-Step '#GameConfigApplyButton' 300
+        Wait-Text 'GameConfigSummary' 'O arquivo já está igual ao perfil Desempenho.'
+        if ([IO.File]::ReadAllText($games.Video) -cne $games.VideoPerformance) {
+            throw "O arquivo não ficou como o perfil Desempenho pede:`n$([IO.File]::ReadAllText($games.Video))"
+        }
+        $copies = @(Get-ChildItem $cfg -Filter 'cs2_video.txt.dlrow-backup-*' | Where-Object Extension -ne '.sha256')
+        if ($copies.Count -ne 1 -or [IO.File]::ReadAllText($copies[0].FullName) -cne $games.VideoOriginal) {
+            throw "A cópia de antes da aplicação não está ao lado do arquivo. Encontradas: $($copies.Count)"
+        }
+        Write-Host "Perfil aplicado. Rodapé: $(Read-Text 'StatusText') | $(Read-Text 'GameConfigBackupText')"
+        Save-Capture '03a-jogos-perfil-aplicado'
+
+        # Outro perfil e desfazer: o arquivo volta ao que era, caractere por caractere, e a cópia é consumida.
+        Select-Step '#GameProfileQualityRadio'
+        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Qualidade.'
+        Open-Step '#GameConfigRestoreButton' 300
+        Wait-Text 'GameConfigSummary' 'O arquivo já está igual ao perfil Qualidade.'
+        if ([IO.File]::ReadAllText($games.Video) -cne $games.VideoOriginal) {
+            throw "Desfazer não devolveu o arquivo original:`n$([IO.File]::ReadAllText($games.Video))"
+        }
+        $left = @(Get-ChildItem $cfg -Filter 'cs2_video.txt.dlrow-backup-*')
+        if ($left.Count -ne 0) { throw "Desfazer deixou cópias para trás: $($left.Name -join ', ')" }
+        Write-Host "Aplicação desfeita. Rodapé: $(Read-Text 'StatusText')"
+        Select-Step '#GameProfilePerformanceRadio'
+        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
+
+        # Iniciar: o pedido passa pelo endereço steam://, o processo aparece e a tela passa a acompanhá-lo.
+        Open-Step '#GameLaunchButton' 300
+        $deadline = (Get-Date).AddSeconds(40)
+        while (-not ($game = Get-Process -Name cs2 -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            if ((Get-Date) -gt $deadline) { throw "O botão Iniciar pela Steam não abriu o programa registrado em steam://. Rodapé: $(Read-Text 'StatusText')" }
+            Start-Sleep -Milliseconds 300
+        }
+        $parentId = (Get-CimInstance Win32_Process -Filter "ProcessId = $($game.Id)").ParentProcessId
+        $parent = Get-Process -Id $parentId -ErrorAction SilentlyContinue
+        $parentName = if ($parent) { "$($parent.ProcessName) ($parentId)" } else { "um processo que já fechou ($parentId)" }
+        Write-Host "Jogo iniciado: processo $($game.Id), filho de $parentName; o Aetheris é o processo $($process.Id). Rodapé: $(Read-Text 'StatusText')"
+        Wait-Text 'GameDetailState' 'Aberto agora.*' -Like
+        Wait-Text 'GamesLead' '2 jogos encontrados neste PC, 1 aberto agora.'
+        Wait-Text 'GamePriorityText' 'Desativado'
+        Wait-Text 'GameConfigSummary' 'Feche o Counter-Strike 2 para aplicar. Um jogo aberto regrava o arquivo ao sair.'
+
+        # Prioridade: o interruptor muda o processo de verdade, e o Windows confirma.
+        Switch-Toggle '#GamePriorityToggle'
+        Wait-Text 'GamePriorityText' 'Ativado'
+        $game.Refresh()
+        if ($game.PriorityClass -ne 'AboveNormal') { throw "A tela diz Ativado, mas o Windows mostra a prioridade $($game.PriorityClass)." }
+        Write-Host "Prioridade do processo com o interruptor ligado: $($game.PriorityClass). Rodapé: $(Read-Text 'StatusText')"
+        Save-Capture '03b-jogos-aberto'
+        Switch-Toggle '#GamePriorityToggle'
+        Wait-Text 'GamePriorityText' 'Desativado'
+        $game.Refresh()
+        if ($game.PriorityClass -ne 'Normal') { throw "A tela diz Desativado, mas o Windows mostra a prioridade $($game.PriorityClass)." }
+
+        # O jogo fecha e a tela volta sozinha ao estado de jogo fechado.
+        Stop-Process -Id $game.Id -Force
+        Wait-Text 'GamePriorityText' 'Jogo fechado'
+        Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
+
+        # Outro jogo da lista: do Fortnite só existe o arquivo de configuração.
+        Select-ListItem 'Fortnite'
+        Wait-Text 'GameDetailTitle' 'Fortnite'
+        Wait-Text 'GameDetailState' 'A instalação não foi encontrada, mas o arquivo de configuração do jogo está neste PC.'
+        Wait-Text 'GameConfigSummary' '4 linhas mudam com o perfil Desempenho.'
+        Save-Capture '03c-jogos-so-o-arquivo'
+    }
+
+    # A mira: liga, troca o desenho e desliga. A janela dela fica no centro do monitor principal,
+    # por cima de tudo, e por isso aparece na própria captura.
+    Scroll-ToEnd 'GamesScroll'
+    Switch-Toggle '#CrosshairToggle'
+    Wait-Text 'CrosshairState' 'Ativado'
+    Select-ListItem 'Branca com ponto'
+    Wait-Text 'CrosshairNameText' 'Branca com ponto'
+    $overlay = Find-Dialog 'Mira do Aetheris' 5
+    if (-not $overlay) { throw 'O interruptor da mira ficou em Ativado, mas a janela dela não existe.' }
+    $mark = $overlay.Current.BoundingRectangle
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    Write-Host ("Mira: janela de {0}x{1} com o centro em ({2}, {3}); o centro do monitor principal é ({4}, {5})." -f `
+        $mark.Width, $mark.Height, ($mark.X + $mark.Width / 2), ($mark.Y + $mark.Height / 2), ($screen.X + $screen.Width / 2), ($screen.Y + $screen.Height / 2))
+    if ([Math]::Abs(($mark.X + $mark.Width / 2) - ($screen.X + $screen.Width / 2)) -gt 2 -or
+        [Math]::Abs(($mark.Y + $mark.Height / 2) - ($screen.Y + $screen.Height / 2)) -gt 2) {
+        throw 'A mira não está no centro do monitor principal.'
+    }
+    Start-Sleep -Milliseconds 600
+    Save-Capture '03d-jogos-mira'
+    Switch-Toggle '#CrosshairToggle'
+    Wait-Text 'CrosshairState' 'Desativado'
+    if (Find-Dialog 'Mira do Aetheris' 1) { throw 'O interruptor da mira ficou em Desativado, mas a janela dela continua aberta.' }
 
     # Subpáginas e abas: cada caminho parte de um item da barra lateral.
     $views = [ordered]@{
@@ -257,12 +513,14 @@ try {
 
     # Reparo: uma verificação longa mostra o andamento e aceita cancelar; uma correção curta escreve
     # o resultado na própria linha. Enquanto uma tarefa roda, os botões das outras ficam desligados.
-    # O SFC demora a escrever a primeira porcentagem; a captura espera por ela, até 60 s.
+    # O SFC precisa mostrar a porcentagem na linha: é a leitura por pseudoconsole funcionando no app.
+    # Este é o primeiro uso do serviço de reparo do Windows neste trabalho do CI, então nada o atrasa.
     Open-Step 'Reparo' 2500
     Write-ServicingProcesses 'antes do SFC'
     Open-Step '#RepairSfcButton' 300
     Watch-Text 'RepairSfcStatusText' { param($text) $text -match '\d\s*%' } 120
     Write-ServicingProcesses 'com o SFC em andamento'
+    if ((Read-Text 'RepairSfcStatusText') -notmatch '\d\s*%') { throw 'O SFC não mostrou a porcentagem na tela de Reparo em 120 s.' }
     Save-Capture '08a-reparo-andamento'
     $sfc = Find-Step '#RepairSfcButton'
     if ($sfc -and $sfc.Current.Name -like 'Cancelar*') { Invoke-Element $sfc }
@@ -271,6 +529,18 @@ try {
     Save-Capture '08b-reparo-cancelado'
     Open-Step '#RepairSpoolerButton' 500
     Wait-Enabled '#RepairSfcButton' 150
+
+    # Religar serviços: a frase da linha precisa bater com o que o Windows mostra depois.
+    Write-GuardedServices 'antes de religar'
+    Open-Step '#RepairServicesButton' 500
+    Wait-Enabled '#RepairSfcButton' 200
+    $servicesText = Read-Text 'RepairServicesStatusText'
+    Write-Host "Religar serviços: $servicesText"
+    Write-GuardedServices 'depois de religar'
+    $stopped = @(Get-Service -Name $guardedServices -ErrorAction SilentlyContinue | Where-Object Status -ne 'Running' | ForEach-Object Name)
+    if ($servicesText -notmatch 'rodando|não iniciou') { throw "A linha Religar serviços não chegou a um resultado: $servicesText" }
+    if ($servicesText -notmatch 'não iniciou' -and $stopped.Count -gt 0) { throw "A tela diz que os serviços estão rodando, mas o Windows mostra parados: $($stopped -join ', ')." }
+    if ($servicesText -match 'não iniciou' -and $stopped.Count -eq 0) { throw 'A tela diz que um serviço não iniciou, mas o Windows mostra todos rodando.' }
     Scroll-ToEnd 'RepairScroll'
     Save-Capture '08c-reparo-fim'
 
@@ -292,10 +562,33 @@ try {
     Open-Step 'Engenharia Pro' 3500
     $watcher = Find-Step '#ProWatcherToggle'
     if (-not $watcher) { throw 'Interruptor do acompanhamento de jogos não encontrado.' }
+    $watched = $null
+    if ($games) {
+        # Com um jogo aberto, o acompanhamento ativa o plano Alto desempenho e devolve o anterior quando o jogo fecha.
+        $planBefore = Get-ActivePowerPlan
+        $watched = Start-Process -FilePath $games.StandIn -PassThru
+    }
     $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Watch-Text 'ProWatcherState' { param($text) $text -eq 'Ativado' } 15
     Watch-Text 'ProWatcherGameText' { param($text) $text -ne 'Acompanhamento desligado' } 15
+    if ($watched) {
+        Wait-Text 'ProWatcherGameText' "Counter-Strike 2, processo $($watched.Id)"
+        $planDuring = Get-ActivePowerPlan
+        Write-Host "Acompanhamento: $(Read-Text 'StatusText') Plano antes: $planBefore. Plano com o jogo aberto: $planDuring."
+        $highPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+        $refused = [bool](Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ProWatcherNoticeText')
+        if ($refused -eq ($planDuring -eq $highPerformance)) {
+            throw "A tela e o Windows discordam sobre o plano de energia: aviso de recusa na tela = $refused, plano ativo = $planDuring."
+        }
+    }
     Save-Capture '04a-engenharia-pro-acompanhando'
+    if ($watched) {
+        Stop-Process -Id $watched.Id -Force
+        Wait-Text 'ProWatcherGameText' 'Nenhum jogo da lista aberto'
+        $planAfter = Get-ActivePowerPlan
+        Write-Host "Acompanhamento: $(Read-Text 'StatusText') Plano depois de o jogo fechar: $planAfter."
+        if ($planAfter -ne $planBefore) { throw "O plano de energia anterior não voltou quando o jogo fechou: era $planBefore, ficou $planAfter." }
+    }
     $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Watch-Text 'ProWatcherState' { param($text) $text -eq 'Desativado' } 15
     Scroll-ToEnd 'ProEngineeringScroll'
@@ -362,4 +655,10 @@ try {
 }
 finally {
     if (-not $process.HasExited) { $process.Kill() }
+    if ($games) {
+        Get-Process -Name cs2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Remove-Item 'HKCU:\Software\Valve\Steam', 'HKCU:\Software\Classes\steam' -Recurse -Force -ErrorAction SilentlyContinue
+        if ($games.CreatedValveKey) { Remove-Item 'HKCU:\Software\Valve' -Force -ErrorAction SilentlyContinue }
+        Remove-Item $games.FortniteFolder, $games.Root -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

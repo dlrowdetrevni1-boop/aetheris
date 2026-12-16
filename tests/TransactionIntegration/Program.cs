@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text;
 using DlrowOptimizer;
 using Microsoft.Win32;
@@ -142,31 +141,19 @@ internal static class Program
             Check(missingFileRestore.Success && File.ReadAllText(gameConfig) == originalIni,
                 "Deleted game configuration can be restored from a verified backup");
 
-            var setIniValue = typeof(GameOptimizationService).GetMethod("SetIniValue", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var transformedIni = (string)setIniValue.Invoke(null, new object[]
-            {
-                originalIni, "ScalabilityGroups", "sg.ResolutionQuality", "80.000000"
-            })!;
-            Check(transformedIni.Contains("sg.ResolutionQuality=80.000000", StringComparison.Ordinal) &&
-                transformedIni.Contains("sg.ShadowQuality=2", StringComparison.Ordinal) &&
-                transformedIni.Contains("bUseVSync=True", StringComparison.Ordinal),
+            var transformedIni = GameConfigText.Write(GameConfigFormat.Ini, originalIni, "sg.ShadowQuality", _ => "0");
+            Check(transformedIni == originalIni.Replace("sg.ShadowQuality=2", "sg.ShadowQuality=0", StringComparison.Ordinal),
                 "INI transformation changes only the requested setting");
 
-            var setVcfgValue = typeof(GameOptimizationService).GetMethod("SetVcfgValue", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var originalVcfg = "\"fps_max\" \"300\"\n\"engine_no_focus_sleep\" \"1\"";
-            var transformedVcfg = (string)setVcfgValue.Invoke(null, new object[] { originalVcfg, "fps_max", "0" })!;
-            Check(transformedVcfg.Contains("\"fps_max\"\t\t\"0\"", StringComparison.Ordinal) &&
-                transformedVcfg.Contains("\"engine_no_focus_sleep\" \"1\"", StringComparison.Ordinal),
+            const string originalVcfg = "\"fps_max\"\t\t\"300\"\n\"engine_no_focus_sleep\" \"1\"";
+            var transformedVcfg = GameConfigText.Write(GameConfigFormat.KeyValues, originalVcfg, "fps_max", _ => "0");
+            Check(transformedVcfg == "\"fps_max\"\t\t\"0\"\n\"engine_no_focus_sleep\" \"1\"",
                 "VCFG transformation updates the requested value and preserves other settings");
 
-            var setCommandLineArg = typeof(GameOptimizationService).GetMethod("SetCommandLineArg", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var transformedCommandLine = (string)setCommandLineArg.Invoke(null, new object[]
-            {
-                "-frameLimit 60\n-grassQuality 2", "-frameLimit", "0"
-            })!;
-            Check(transformedCommandLine.Contains("-frameLimit" + Environment.NewLine + "0", StringComparison.Ordinal) &&
-                transformedCommandLine.Contains("-grassQuality" + Environment.NewLine + "2", StringComparison.Ordinal),
-                "Command-line transformation changes one argument and preserves unrelated options");
+            const string originalOptions = "enableVsync:true\nparticles:0\n";
+            var transformedOptions = GameConfigText.Write(GameConfigFormat.Options, originalOptions, "enableVsync", value => GameConfigValue.FormatToggle(value, false));
+            Check(transformedOptions == "enableVsync:false\nparticles:0\n",
+                "Options transformation changes one key and keeps the value format");
 
             var cleanup = new CleanupService();
             var logs = await cleanup.CleanAsync(CleanupTarget.EventLogs);

@@ -106,43 +106,15 @@ internal static class ConsoleTests
 
         if (!ProcessRunner.IsAdministrator())
         {
-            run.Skip("SFC, DISM e CHKDSK informam a porcentagem enquanto rodam", "precisa de administrador");
+            run.Skip("CHKDSK e DISM informam a porcentagem enquanto rodam", "precisa de administrador");
             return;
         }
 
-        await run.CheckAsync("SFC informa a porcentagem enquanto verifica", () => ExpectLiveProgress("sfc.exe", "/scannow", 150));
+        // O SFC de verdade é conferido na tela de Reparo pelo passo de captura da interface. Dois SFC
+        // no mesmo trabalho do CI se enfileiram no serviço de reparo do Windows: medido, o segundo
+        // levou 144 s para escrever a primeira porcentagem.
         await run.CheckAsync("CHKDSK informa a porcentagem enquanto verifica", () => ExpectLiveProgress("chkdsk.exe", $"{SystemDrive} /scan", 90));
         await run.CheckAsync("DISM informa a porcentagem enquanto verifica", () => ExpectLiveProgress("DISM.exe", "/Online /Cleanup-Image /ScanHealth", 150));
-
-        // Medida, não teste: interromper o DISM deixa o serviço de reparo do Windows ocupado, e o
-        // SFC iniciado em seguida pode ficar à espera sem escrever nenhuma porcentagem.
-        WriteServicingProcesses("depois de interromper o DISM");
-        var afterDism = await MeasureLiveProgress("sfc.exe", "/scannow", 75);
-        Console.WriteLine($"      medida: SFC logo depois do DISM interrompido: primeira porcentagem aos {Seconds(afterDism.FirstPercent)}");
-        Console.WriteLine($"      tela ao encerrar: {Visible(afterDism.Screen, 700)}");
-        WriteServicingProcesses("no fim da medida");
-    }
-
-    /// <summary>Os processos do serviço de reparo do Windows e o tempo de processador de cada um.</summary>
-    private static void WriteServicingProcesses(string moment)
-    {
-        var found = new List<string>();
-        foreach (var name in new[] { "TiWorker", "TrustedInstaller", "DismHost" })
-        {
-            foreach (var process in Process.GetProcessesByName(name))
-            {
-                using (process)
-                {
-                    try { found.Add($"{name} ({process.Id}, {process.TotalProcessorTime.TotalSeconds:0.0} s de processador)"); }
-                    catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
-                    {
-                        found.Add($"{name} ({process.Id})");
-                    }
-                }
-            }
-        }
-
-        Console.WriteLine($"      serviço de reparo {moment}: {(found.Count == 0 ? "nenhum processo" : string.Join("; ", found))}");
     }
 
     private static string Seconds(TimeSpan? elapsed) => elapsed is null ? "nunca" : $"{elapsed.Value.TotalSeconds:0.0} s";

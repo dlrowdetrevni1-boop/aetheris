@@ -299,24 +299,29 @@ internal static class Program
             }
         }
 
-        // Functional game-profile test runs after visual captures so its toast does not
-        // obscure the screenshots. It only changes selected options; no game files are written.
+        // Games page: the list carries every game of the catalog and the detail pane exposes its
+        // two switches. Nothing here writes to a game file or changes a process.
         NavigateTo(window, "Jogos");
-        var performanceProfile = window.FindFirstDescendant(cf => cf.ByAutomationId("GameProfilePerformanceButton"));
-        if (performanceProfile is null)
+        var gameList = window.FindFirstDescendant(cf => cf.ByAutomationId("GameList"));
+        if (gameList is null)
         {
-            Fail("Games performance profile button is not accessible.");
+            Fail("Games list is not accessible.");
         }
         else
         {
-            performanceProfile.AsButton().Invoke();
-            Thread.Sleep(300);
-            var competitivePreset = window.FindFirstDescendant(cf => cf.ByAutomationId("GamePresetCompetitiveRadio"));
-            if (competitivePreset is not null && competitivePreset.AsRadioButton().IsChecked)
-                Pass("Selecting the performance profile updates game options without applying system changes");
+            var listed = gameList.FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem)).Length;
+            if (listed >= 10)
+                Pass($"Games list shows the {listed} games of the catalog");
             else
-                Fail("Selecting the performance profile did not update the game preset selection.");
+                Fail($"Games list shows {listed} games; expected the 10 of the catalog.");
         }
+
+        var priorityToggle = window.FindFirstDescendant(cf => cf.ByAutomationId("GamePriorityToggle"));
+        var crosshairToggle = window.FindFirstDescendant(cf => cf.ByAutomationId("CrosshairToggle"));
+        if (priorityToggle is not null && crosshairToggle is not null)
+            Pass("Games detail exposes the priority and crosshair switches");
+        else
+            Fail("Games detail switches are not accessible.");
 
         Console.WriteLine($"SUMMARY: {_passed} passed; {Failures.Count} failed.");
         foreach (var failure in Failures) Console.WriteLine($"FAIL: {failure}");

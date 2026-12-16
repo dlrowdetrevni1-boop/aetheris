@@ -19,6 +19,7 @@ public partial class MainWindow
     /// </summary>
     private void InitializeProEngineeringModule()
     {
+        ProWatchedGamesText.Text = GameCatalog.WatchedNamesSentence;
         _gameWatcherService.OnStatusChanged += status => Dispatcher.BeginInvoke(() => ShowGameWatcherStatus(status));
         if (UserPreferencesStore.Current.WatchGames) _gameWatcherService.Start();
     }

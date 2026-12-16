@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -13,7 +14,8 @@ public sealed record RepairResult(bool Success, int ExitCode, string Message);
 
 /// <summary>
 /// Reparos que o próprio Windows oferece: SFC, DISM e CHKDSK com andamento em tempo real,
-/// e as redefinições do Windows Update, da Microsoft Store e do spooler de impressão.
+/// as redefinições do Windows Update, da Microsoft Store e do spooler de impressão, e o
+/// religamento dos serviços que scripts de otimização desativam.
 ///
 /// Regras:
 /// * SFC, DISM e CHKDSK rodam ligados a um pseudoconsole, porque o <c>sfc.exe</c> só informa a
@@ -31,13 +33,18 @@ public sealed class RepairService
 
     private const int StoreResetTimeoutMs = 120_000;
 
+    private const int GuardedServicesTimeoutMs = 150_000;
+
+    /// <summary>Serviços do Windows que scripts de "otimização" costumam desativar e que o Aetheris nunca desativa.</summary>
+    private static readonly string[] GuardedServices = ["PcaSvc", "PlugPlay", "DPS", "DiagTrack", "SysMain", "EventLog"];
+
     /// <summary>Executa <c>sfc /scannow</c>. Sem limite de tempo: a varredura pode passar de 20 minutos.</summary>
     public Task<RepairResult> RunSfcAsync(IProgress<RepairProgressUpdate> progress, CancellationToken cancellationToken = default) =>
-        RunToolAsync("sfc.exe", "/scannow", "SFC", Encoding.Unicode, progress, DescribeServicingResult, cancellationToken);
+        RunToolAsync("sfc.exe", "/scannow", "SFC", Encoding.Unicode, usesServicingStack: true, progress, DescribeServicingResult, cancellationToken);
 
     /// <summary>Executa <c>DISM /Online /Cleanup-Image /RestoreHealth</c>.</summary>
     public Task<RepairResult> RunDismAsync(IProgress<RepairProgressUpdate> progress, CancellationToken cancellationToken = default) =>
-        RunToolAsync("DISM.exe", "/Online /Cleanup-Image /RestoreHealth", "DISM", ProcessRunner.ConsoleEncoding, progress, DescribeServicingResult, cancellationToken);
+        RunToolAsync("DISM.exe", "/Online /Cleanup-Image /RestoreHealth", "DISM", ProcessRunner.ConsoleEncoding, usesServicingStack: true, progress, DescribeServicingResult, cancellationToken);
 
     /// <summary>
     /// Executa <c>chkdsk /scan</c> na unidade do sistema: verificação com o Windows em uso,
@@ -46,7 +53,7 @@ public sealed class RepairService
     public Task<RepairResult> ScanSystemDriveAsync(IProgress<RepairProgressUpdate> progress, CancellationToken cancellationToken = default)
     {
         var drive = SystemDrive;
-        return RunToolAsync("chkdsk.exe", $"{drive} /scan", "CHKDSK", ProcessRunner.ConsoleEncoding, progress,
+        return RunToolAsync("chkdsk.exe", $"{drive} /scan", "CHKDSK", ProcessRunner.ConsoleEncoding, usesServicingStack: false, progress,
             (_, exitCode, _) => DescribeDiskScan(drive, exitCode), cancellationToken);
     }
 
@@ -125,6 +132,73 @@ public sealed class RepairService
             : new RepairResult(false, result.ExitCode, "O Windows não reiniciou o spooler de impressão. Confira se o serviço Spooler de Impressão não está desativado.");
     }
 
+    /// <summary>
+    /// Inicia os serviços de <see cref="GuardedServices"/> que estiverem parados. O tipo de início
+    /// só muda onde estava Desativado, e um serviço que já está rodando não é tocado. O resultado
+    /// vem do estado relido de cada serviço.
+    /// </summary>
+    public async Task<RepairResult> StartGuardedServicesAsync(IProgress<RepairProgressUpdate> progress, CancellationToken cancellationToken = default)
+    {
+        if (!ProcessRunner.IsAdministrator()) return NeedsAdministrator();
+
+        progress.Report(new RepairProgressUpdate("Conferindo e iniciando os serviços", null));
+        // Só aspas simples: o script viaja como um argumento da linha de comando.
+        var names = string.Join(",", GuardedServices.Select(name => $"'{name}'"));
+        var script =
+            $"foreach ($name in {names}) {{ " +
+            "$service = Get-Service -Name $name -ErrorAction SilentlyContinue; " +
+            "if (-not $service) { $name + ';missing;0'; continue } " +
+            "$changed = 0; " +
+            "try { " +
+            "if ($service.StartType -eq 'Disabled') { Set-Service -Name $name -StartupType Automatic; $changed = 1 } " +
+            "if ($service.Status -ne 'Running') { Start-Service -Name $name; $changed = 1 } " +
+            "$name + ';' + (Get-Service -Name $name).Status + ';' + $changed " +
+            "} catch { $name + ';failed;' + $changed } }";
+
+        var result = await ProcessRunner.RunPowerShellAsync(script, elevated: true, GuardedServicesTimeoutMs, cancellationToken).ConfigureAwait(false);
+        return DescribeGuardedServices(result.Output, result.ExitCode);
+    }
+
+    /// <summary>
+    /// Lê as linhas <c>nome;estado;mudou</c> que o script devolve. Um serviço que não existe nesta
+    /// edição do Windows fica fora da conta.
+    /// </summary>
+    public static RepairResult DescribeGuardedServices(string output, int exitCode)
+    {
+        var states = output
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split(';'))
+            .Where(parts => parts.Length == 3 && GuardedServices.Contains(parts[0], StringComparer.OrdinalIgnoreCase))
+            .Select(parts => (Name: parts[0], Status: parts[1], Changed: parts[2] == "1"))
+            .Where(state => state.Status != "missing")
+            .ToList();
+        if (states.Count == 0)
+            return new RepairResult(false, exitCode, "O Windows não informou o estado dos serviços. Nada foi confirmado.");
+
+        var stopped = states.Where(state => state.Status != "Running").Select(state => state.Name).ToList();
+        if (stopped.Count > 0)
+        {
+            var names = stopped.Count == 1 ? stopped[0] : string.Join(", ", stopped.Take(stopped.Count - 1)) + " e " + stopped[^1];
+            var rest = (states.Count - stopped.Count) switch
+            {
+                0 => string.Empty,
+                1 => " O outro está rodando.",
+                var count => $" Os outros {count} estão rodando."
+            };
+            return new RepairResult(false, exitCode, $"O Windows não iniciou {names}.{rest}");
+        }
+
+        var restarted = states.Count(state => state.Changed);
+        var all = states.Count == 1 ? "O serviço está rodando." : $"Os {states.Count} serviços estão rodando.";
+        return new RepairResult(true, 0, restarted switch
+        {
+            0 when states.Count == 1 => "O serviço já estava rodando. Nada foi alterado.",
+            0 => $"Os {states.Count} serviços já estavam rodando. Nada foi alterado.",
+            1 => $"1 serviço foi religado. {all}",
+            _ => $"{restarted} serviços foram religados. {all}"
+        });
+    }
+
     private static string SystemDrive
     {
         get
@@ -143,13 +217,21 @@ public sealed class RepairService
         string arguments,
         string label,
         Encoding encoding,
+        bool usesServicingStack,
         IProgress<RepairProgressUpdate> progress,
         Func<string, int, string?, string> describe,
         CancellationToken cancellationToken)
     {
         if (!ProcessRunner.IsAdministrator()) return NeedsAdministrator();
 
-        progress.Report(new RepairProgressUpdate($"Iniciando o {label}", null));
+        // O SFC e o DISM trabalham pelo serviço de reparo do Windows, que atende um pedido de cada
+        // vez. Com ele já ocupado, a ferramenta fica à espera sem escrever nada (medido: 144 s
+        // para a primeira porcentagem de um SFC iniciado depois de outro ter sido cancelado).
+        progress.Report(new RepairProgressUpdate(
+            usesServicingStack && IsServicingWorkerRunning()
+                ? $"O Windows ainda está ocupado com outra verificação ou atualização. O {label} começa quando ela terminar."
+                : $"Iniciando o {label}",
+            null));
         var tracker = new RepairProgressTracker(progress);
         var path = Path.Combine(Environment.SystemDirectory, fileName);
 
@@ -181,9 +263,32 @@ public sealed class RepairService
         if (!result.Started)
             return new RepairResult(false, -1, $"O Windows não iniciou o {label}.");
         if (cancellationToken.IsCancellationRequested)
-            return new RepairResult(false, -1, $"{label} cancelado antes de terminar.");
+        {
+            // Encerrar a ferramenta não encerra o trabalho que o serviço de reparo já começou.
+            return new RepairResult(false, -1, usesServicingStack
+                ? $"{label} cancelado. O Windows ainda leva alguns minutos para encerrá-lo, e outra verificação só começa depois disso."
+                : $"{label} cancelado antes de terminar.");
+        }
 
         return new RepairResult(result.ExitCode == 0, result.ExitCode, describe(label, result.ExitCode, tracker.Summary));
+    }
+
+    /// <summary>
+    /// O TiWorker é o processo que executa os pedidos ao serviço de reparo (Windows Modules
+    /// Installer). Ele só existe enquanto há trabalho, ou logo depois de terminar um.
+    /// </summary>
+    private static bool IsServicingWorkerRunning()
+    {
+        try
+        {
+            var workers = Process.GetProcessesByName("TiWorker");
+            foreach (var worker in workers) worker.Dispose();
+            return workers.Length > 0;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>O fim da saída de uma ferramenta, no tamanho que cabe numa linha do registro.</summary>

@@ -27,6 +27,7 @@ jobs:
       # Builds the native core, validates its ABI, builds the WPF app and runs the
       # read-only native smoke tests plus the isolated HKCU transaction/rollback tests.
       - name: Hybrid build and tests
+        id: build
         shell: pwsh
         run: ./scripts/build-all.ps1 -Configuration Release -Runtime win-x64 -SkipPublish
 
@@ -44,19 +45,34 @@ jobs:
 
       # Starts the real app, opens every page from the sidebar and saves a screenshot of each.
       # Fails if the app exits or a page cannot be reached; the images are kept for visual review.
+      # -StageGames gives the Games page something to show on a machine without games: a Steam
+      # library in a temporary folder and a steam:// handler that starts a program which only
+      # waits. The script then checks, on the real page, detection, launch, priority, the profile
+      # written to the config file and its undo, and removes everything it staged.
       - name: Open every page and capture the interface
         shell: pwsh
         run: |
           $exe = Get-ChildItem app/bin/Release -Recurse -Filter Aetheris.exe | Select-Object -First 1
           if (-not $exe) { throw 'Aetheris.exe was not built.' }
-          ./scripts/capture-ui.ps1 -Exe $exe.FullName -OutDir ui-captures -EmitBase64
+          ./scripts/capture-ui.ps1 -Exe $exe.FullName -OutDir ui-captures -EmitBase64 -StageGames
+
+      # What the Games page relies on. First against temporary folders: reading and writing the
+      # config files, the backup and its undo, and detection through Steam, Epic, Riot and the
+      # Start menu. Then on this machine: the Start menu, process recognition and priority with
+      # stand-in executables, and starting a program as a child of File Explorer.
+      # Runs even when the capture step failed, so one run reports both.
+      - name: Game library tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: dotnet run --project tests/GameLibraryTests/GameLibraryTests.csproj -c Release
 
       # Runs real console programs through the pseudoconsole on this machine: output arrives while
       # the process runs, in-place repaints resolve to the last value, cancelling ends the process,
-      # and sfc.exe, chkdsk.exe and DISM report a percentage while they scan (stopped right after).
+      # and chkdsk.exe and DISM report a percentage while they scan (stopped right after).
       # Kept after the interface capture: stopping DISM mid-scan leaves the Windows servicing
-      # stack busy for minutes, and the capture starts an SFC scan of its own.
+      # stack busy for minutes, and the capture checks the SFC percentage on the Repair page.
       - name: Console capture tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: dotnet run --project tests/ConsoleCaptureTests/ConsoleCaptureTests.csproj -c Release
 

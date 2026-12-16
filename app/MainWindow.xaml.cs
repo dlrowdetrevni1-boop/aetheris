@@ -61,7 +61,6 @@ public partial class MainWindow : Window
         _ = LoadHardwareProfileAsync();
         _ = RefreshPowerPlanAsync();
         _metricsTimer.Tick += async (_, _) => await RefreshMetricsAsync();
-        _gamesRefreshTimer.Tick += async (_, _) => await RefreshGamesAsync();
         Closed += (_, _) =>
         {
             _gamesRefreshTimer.Stop();
@@ -69,7 +68,7 @@ public partial class MainWindow : Window
             _telemetryService.Dispose();
             _hardwareTelemetryService.Dispose();
         };
-        GameCardsItemsControl.ItemsSource = _gameCards;
+        InitializeGamesPage();
         ToastHost.ItemsSource = _toastManager.Items;
     }
 
@@ -83,7 +82,6 @@ public partial class MainWindow : Window
         ProfileInitialText.Text = string.IsNullOrWhiteSpace(Environment.UserName) ? "A" : Environment.UserName[..1].ToUpperInvariant();
         SetSidebarExpanded(false);
         UpdateActiveNavigation(_currentPage);
-        UpdateSessionProfileButtons();
 
         try
         {
@@ -266,8 +264,7 @@ public partial class MainWindow : Window
         }
         else if (pageName == nameof(GamesPage))
         {
-            if (!_gamesRefreshTimer.IsEnabled) _gamesRefreshTimer.Start();
-            _ = RefreshGamesAsync();
+            OpenGamesPage();
         }
         else if (pageName == nameof(WindowsAppsPage))
         {
@@ -367,8 +364,7 @@ public partial class MainWindow : Window
         }
 
         _gamesRefreshTimer.Stop();
-        _crosshairOverlay?.Close();
-        _crosshairOverlay = null;
+        CloseCrosshairOverlay();
     }
 
     private void SetBusy(bool busy, string status)

@@ -131,9 +131,9 @@ if (installedPrograms.Any(item => string.IsNullOrWhiteSpace(item.Id) || string.I
 var windowsApps = await new WindowsAppsService().ReadStateAsync();
 if (windowsApps.Count == 0 || windowsApps.Any(item => string.IsNullOrWhiteSpace(item.Id)))
     Fail("WindowsAppsService retornou uma lista vazia ou entradas inválidas.");
-var games = await new GameLibraryService().ScanStrictAsync();
-if (games.Any(item => string.IsNullOrWhiteSpace(item.Id)))
-    Fail("GameLibraryService retornou estados de jogo incompletos.");
+var games = await new GameLibraryService().ScanAsync();
+if (games.Count != GameCatalog.Library.Count || games.Any(item => string.IsNullOrWhiteSpace(item.Game.Id)))
+    Fail("GameLibraryService não devolveu um resultado para cada jogo do catálogo.");
 Console.WriteLine($"PASS startup/services/apps/games scans: startup={startupItems.Count}, services={serviceItems.Count}, programs={installedPrograms.Count}, appx={windowsApps.Count}, games={games.Count}.");
 
 var neverDisableServices = new[] { "PcaSvc", "DPS", "DiagTrack", "SysMain", "Sysmon" };

@@ -98,30 +98,6 @@
             <Setter Property="Padding" Value="0,13,30,13" />
         </Style>
 
-        <Style x:Key="GamePresetRadioButton" TargetType="{x:Type RadioButton}">
-            <Setter Property="Background" Value="{StaticResource ThemeSurfaceAlt}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
-            <Setter Property="Padding" Value="14,11" />
-            <Setter Property="Margin" Value="0,0,8,0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type RadioButton}">
-                        <Border x:Name="PresetRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Content="{TemplateBinding Content}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="PresetRoot" Property="Background" Value="{StaticResource ThemeRowHover}" /></Trigger>
-                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="PresetRoot" Property="Background" Value="{StaticResource ThemeAccentSoft}" /><Setter TargetName="PresetRoot" Property="BorderBrush" Value="{StaticResource ThemeAccent}" /></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="PresetRoot" Property="Opacity" Value="0.38" /></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </Window.Resources>
 
     <Border x:Name="WindowRoot" Margin="8" RenderOptions.BitmapScalingMode="HighQuality" Background="{StaticResource ThemeWindowBg}" BorderBrush="{StaticResource ThemeWindowStroke}" BorderThickness="1" CornerRadius="12" ClipToBounds="True" SnapsToDevicePixels="True" SizeChanged="WindowRoot_SizeChanged" MouseMove="WindowRoot_MouseMove" MouseLeave="WindowRoot_MouseLeave">
@@ -518,439 +494,135 @@
                     </Border>
                 </Grid>
                 <Grid x:Name="GamesPage" Visibility="Collapsed" Margin="34,22,24,14">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <!-- Row 1: Header -->
-                    <Grid Grid.Row="1" Margin="0,0,0,20">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Biblioteca de jogos" Style="{StaticResource PageTitle}" />
-                            <TextBlock Text="Os jogos encontrados neste PC e os títulos compatíveis. Selecione um para ver as opções." Style="{StaticResource PageLead}" />
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="248" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <StackPanel Margin="0,0,0,18">
+                            <TextBlock Text="Jogos" Style="{StaticResource PageTitle}" />
+                            <TextBlock x:Name="GamesLead" Text="Procurando os jogos neste PC" Style="{StaticResource SectionLead}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                            <TextBox x:Name="GamesFilterBox" Width="210" Height="34" Style="{StaticResource CleanSearchTextBox}" Text="" Tag="Filtrar por nome ou gênero" AutomationProperties.Name="Filtrar jogos por nome ou gênero" TextChanged="GamesFilterBox_TextChanged" Margin="0,0,12,0" />
-                            <TextBlock x:Name="GamesLibrarySummary" Text="" Style="{StaticResource SmallLabel}" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="Collapsed" />
-                            <ProgressBar x:Name="GamesLoadingSpinner" Width="30" Height="4" IsIndeterminate="True" Style="{StaticResource FluidLoader}" Visibility="Collapsed" Margin="0,0,8,0" />
-                            <TextBlock x:Name="GamesStatusBadge" Text="Sincronizado" Style="{StaticResource SmallLabel}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                            <Button Content="Atualizar" Style="{StaticResource SecondaryButton}" Click="RefreshGames_Click" />
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- Row 2: Main Content (2 Columns) -->
-                    <Grid Grid.Row="2">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="284" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Left Column: Global Presets & Game Mode -->
-                        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,14,0">
-                            <StackPanel>
-                                <!-- Predefinições de Otimização Global -->
-                                <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <TextBlock Text="Perfis de desempenho" Style="{StaticResource SectionTitle}" Margin="0,0,0,12" />
-
-                                        <!-- Option 1: Leve -->
-                                        <Border Background="{StaticResource ThemeSurfaceAlt}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="10" Padding="12" Margin="0,0,0,8">
-                                            <RadioButton GroupName="GlobalGamePreset" Tag="Light" IsChecked="True" Checked="GlobalPreset_Changed">
-                                                <RadioButton.Content>
-                                                    <StackPanel Margin="6,0,0,0">
-                                                        <TextBlock Text="Leve" FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" />
-                                                        <TextBlock Text="Ajustes básicos, com foco em estabilidade." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                                    </StackPanel>
-                                                </RadioButton.Content>
-                                            </RadioButton>
-                                        </Border>
-
-                                        <!-- Option 2: Avançada Pro -->
-                                        <Border Background="{StaticResource ThemeSurfaceAlt}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="10" Padding="12">
-                                            <RadioButton GroupName="GlobalGamePreset" Tag="Advanced" Checked="GlobalPreset_Changed">
-                                                <RadioButton.Content>
-                                                    <StackPanel Margin="6,0,0,0">
-                                                        <TextBlock Text="Avançada" FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" />
-                                                        <TextBlock Text="Mais ajustes; revise cada mudança antes de aplicar." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                                    </StackPanel>
-                                                </RadioButton.Content>
-                                            </RadioButton>
-                                        </Border>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Modo de Jogo [Novo] -->
-                                <Border Style="{StaticResource Card}" Padding="16">
-                                    <StackPanel>
-                                        <TextBlock Text="Perfil para a sessão" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                                        <TextBlock Text="Escolha um perfil para preparar o sistema antes de jogar." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,0,0,12" />
-
-                                        <!-- Profiles Buttons -->
-                                        <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="10" Padding="3">
-                                            <UniformGrid Columns="3">
-                                                <Button x:Name="GameProfileBalancedButton" Content="Equilibrado" FontSize="11.5" Style="{StaticResource TabButton}" Padding="0,7" Tag="Equilibrado" Click="GameModeProfile_Click" ToolTip="Perfil equilibrado" />
-                                                <Button x:Name="GameProfilePerformanceButton" Content="Desempenho" FontSize="11.5" Style="{StaticResource TabButtonActive}" Padding="0,7" Tag="Desempenho" Click="GameModeProfile_Click" ToolTip="Perfil de desempenho" />
-                                                <Button x:Name="GameProfileCustomButton" Content="Personalizado" FontSize="11.5" Style="{StaticResource TabButton}" Padding="0,7" Tag="Personalizado" Click="GameModeProfile_Click" ToolTip="Perfil personalizado" />
-                                            </UniformGrid>
-                                        </Border>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </ScrollViewer>
-
-                        <!-- Right Column: Horizontal Game Carousels & Detail Tuning Panel -->
-                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel Margin="0,0,4,0">
-                                
-                                <!-- SECTION 1: MEUS JOGOS (INSTALADOS NO PC) -->
-                                <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <Grid Margin="0,0,0,10">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="Instalados neste PC" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                <Button Style="{StaticResource IconButton}" Margin="0,0,4,0" AutomationProperties.Name="Rolar para a esquerda" ToolTip="Anteriores" Click="ScrollInstalledLeft_Click"><dlrow:LucideIcon Icon="ChevronLeft" Width="16" Height="16" StrokeWidth="1.6" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
-                                                <Button Style="{StaticResource IconButton}" AutomationProperties.Name="Rolar para a direita" ToolTip="Próximos" Click="ScrollInstalledRight_Click"><dlrow:LucideIcon Icon="ChevronRight" Width="16" Height="16" StrokeWidth="1.6" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <TextBlock Text="Somente jogos reconhecidos como instalados aparecem nesta lista." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                                        <!-- Horizontal Carousel for Installed Games -->
-                                        <ScrollViewer x:Name="InstalledGamesScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly">
-                                            <ItemsControl x:Name="InstalledGamesItemsControl">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <StackPanel Orientation="Horizontal" />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Border Width="176" Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Margin="0,2,12,10" Padding="0" ClipToBounds="True">
-                                                            
-                                                            <Grid>
-                                                                <Grid.RowDefinitions>
-                                                                    <RowDefinition Height="112" />
-                                                                    <RowDefinition Height="Auto" />
-                                                                    <RowDefinition Height="Auto" />
-                                                                </Grid.RowDefinitions>
-
-                                                                <!-- Poster Image & Click Area -->
-                                                                <Button Grid.Row="0" Click="GameCard_Click" Style="{StaticResource TileButton}" AutomationProperties.Name="{Binding Name}">
-                                                                    <Grid Background="{StaticResource ThemeBorderSubtle}">
-                                                                        <!-- Fallback legível: se a capa remota falhar, o cartão não fica vazio. -->
-                                                                        <Border Background="{StaticResource ThemeBorderSubtle}" Padding="10">
-                                                                            <TextBlock Text="{Binding Name}" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" FontWeight="Medium" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center" />
-                                                                        </Border>
-                                                                        <Image Source="{Binding PosterUrl}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                                        <Border Background="#990C0D10" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" CornerRadius="8">
-                                                                            <Button Click="ToggleFavorite_Click" Style="{StaticResource IconButton}" Width="26" Height="26" Foreground="{StaticResource ThemeTextStrong}" ToolTip="Favoritar" AutomationProperties.Name="Favoritar">
-                                                                                <dlrow:LucideIcon Icon="Star" Width="13" Height="13" StrokeWidth="1.7" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                                                            </Button>
-                                                                        </Border>
-                                                                    </Grid>
-                                                                </Button>
-
-                                                                <!-- Title & Genre -->
-                                                                <StackPanel Grid.Row="1" Margin="10,8,10,6">
-                                                                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" TextTrimming="CharacterEllipsis" />
-                                                                    <TextBlock Text="{Binding Genre}" Style="{StaticResource SmallLabel}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                                                </StackPanel>
-
-                                                                <!-- Launch Game Button Row -->
-                                                                <Grid Grid.Row="2" Margin="10,0,10,10">
-                                                                    <Grid.ColumnDefinitions>
-                                                                        <ColumnDefinition Width="*" />
-                                                                        <ColumnDefinition Width="Auto" />
-                                                                    </Grid.ColumnDefinitions>
-                                                                    <Button Grid.Column="0" Content="Iniciar" Style="{StaticResource SecondaryButton}" Height="30" FontSize="11.5" Padding="0,4" Click="LaunchGameButton_Click" ToolTip="Iniciar o jogo pelo launcher principal" />
-                                                                    <Button Grid.Column="1" Width="28" Height="30" Padding="0" Style="{StaticResource SecondaryButton}" Margin="4,0,0,0" Click="OpenLauncherSelector_Click" ToolTip="Escolher por onde começar (Steam, Epic, Riot etc.)" AutomationProperties.Name="Escolher launcher"><dlrow:LucideIcon Icon="ChevronDown" Width="14" Height="14" StrokeWidth="1.7" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
-                                                                </Grid>
-                                                            </Grid>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- SECTION 2: JOGOS POPULARES -->
-                                <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <Grid Margin="0,0,0,10">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="Explorar jogos compatíveis" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,0,8,0" />
-                                                
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                <Button Style="{StaticResource IconButton}" Margin="0,0,4,0" AutomationProperties.Name="Rolar para a esquerda" ToolTip="Anteriores" Click="ScrollPopularLeft_Click"><dlrow:LucideIcon Icon="ChevronLeft" Width="16" Height="16" StrokeWidth="1.6" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
-                                                <Button Style="{StaticResource IconButton}" AutomationProperties.Name="Rolar para a direita" ToolTip="Próximos" Click="ScrollPopularRight_Click"><dlrow:LucideIcon Icon="ChevronRight" Width="16" Height="16" StrokeWidth="1.6" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <TextBlock Text="Selecione um título para consultar detalhes e opções disponíveis. A presença no catálogo não significa que esteja instalado." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                                        <!-- Horizontal Carousel for Popular Games -->
-                                        <ScrollViewer x:Name="PopularGamesScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly">
-                                            <ItemsControl x:Name="PopularGamesItemsControl">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <StackPanel Orientation="Horizontal" />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Border Width="176" Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Margin="0,2,12,10" Padding="0" ClipToBounds="True">
-                                                            
-                                                            <Button Click="GameCard_Click" Style="{StaticResource TileButton}" AutomationProperties.Name="{Binding Name}">
-                                                                <Grid>
-                                                                    <Grid.RowDefinitions>
-                                                                        <RowDefinition Height="112" />
-                                                                        <RowDefinition Height="Auto" />
-                                                                    </Grid.RowDefinitions>
-
-                                                                    <!-- Poster -->
-                                                                    <Image Grid.Row="0" Source="{Binding PosterUrl}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-
-                                                                    <!-- Details -->
-                                                                    <StackPanel Grid.Row="1" Margin="10,8,10,10">
-                                                                        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" TextTrimming="CharacterEllipsis" />
-                                                                        <Grid Margin="0,4,0,0">
-                                                                            <TextBlock Text="{Binding Genre}" FontSize="11.5" Foreground="{StaticResource ThemeTextMuted}" VerticalAlignment="Center" />
-                                                                            <Border Background="{Binding BadgeBackground}" CornerRadius="4" Padding="5,2" HorizontalAlignment="Right">
-                                                                                <TextBlock Text="{Binding InstalledBadgeText}" FontSize="11.5" FontWeight="Medium" Foreground="{Binding BadgeForeground}" />
-                                                                            </Border>
-                                                                        </Grid>
-                                                                    </StackPanel>
-                                                                </Grid>
-                                                            </Button>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- SECTION 3: PAINEL DE OTIMIZAÇÃO DO JOGO SELECIONADO -->
-                                <Border x:Name="GameSettingsPanel" Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <ListBox x:Name="GameList" Grid.Row="1" Margin="-12,0,0,0" AutomationProperties.Name="Jogos" SelectionChanged="GameList_SelectionChanged">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                    <Setter Property="Padding" Value="12,9" />
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
                                     <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-
-                                        <!-- Header: Thumbnail, Title, Launch & Action controls -->
-                                        <Grid Grid.Row="1" Margin="0,0,0,16">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="130" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-
-                                            <!-- Poster Thumbnail -->
-                                            <Border Grid.Column="0" CornerRadius="10" ClipToBounds="True" Width="120" Height="150" Background="{StaticResource ThemeSurfaceAlt}">
-                                                <Image x:Name="GameDetailPosterImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                            </Border>
-
-                                            <!-- Metadata Details -->
-                                            <StackPanel Grid.Column="1" Margin="14,0,14,0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="GameSettingsTitle" Text="Escolha um jogo" FontSize="22" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                                <StackPanel Orientation="Horizontal" Margin="0,6,0,8">
-                                                    <TextBlock x:Name="GameDetailGenreBadge" Text="Gênero" FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" />
-                                                </StackPanel>
-                                                <TextBlock x:Name="GameDetailSynopsisText" Text="Selecione um título para ver os detalhes e as opções disponíveis." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" MaxWidth="540" Margin="0,0,0,8" />
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="Lançamento: " Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" />
-                                                    <TextBlock x:Name="GameDetailReleaseDateText" Text="2020-04-07" Style="{StaticResource SmallLabel}" FontWeight="Medium" Margin="0,0,12,0" />
-                                                    <TextBlock Text="Desenvolvedor: " Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" />
-                                                    <TextBlock x:Name="GameDetailDeveloperText" Text="Riot Games" Style="{StaticResource SmallLabel}" FontWeight="Medium" />
-                                                </StackPanel>
-                                            </StackPanel>
-
-                                            <!-- Launch Buttons & Star -->
-                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                                    <Button x:Name="GameDetailLauncherButton" Content="Iniciar jogo" Style="{StaticResource PrimaryButton}" Padding="18,10" Click="LaunchGameButton_Click" />
-                                                    <Button Width="34" Padding="0" Style="{StaticResource SecondaryButton}" Margin="4,0,0,0" Click="OpenLauncherSelector_Click" ToolTip="Escolher por onde começar (Steam, Epic, Riot etc.)" AutomationProperties.Name="Escolher launcher"><dlrow:LucideIcon Icon="ChevronDown" Width="15" Height="15" StrokeWidth="1.7" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
-                                                    <Button Width="34" Padding="0" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" Click="ToggleFavorite_Click" ToolTip="Adicionar aos favoritos" AutomationProperties.Name="Adicionar aos favoritos"><dlrow:LucideIcon Icon="Star" Width="15" Height="15" StrokeWidth="1.7" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
-                                                </StackPanel>
-                                                <TextBlock x:Name="GameSettingsAvailabilityText" Text="Selecione um jogo acima para começar." Style="{StaticResource SmallLabel}" HorizontalAlignment="Right" MaxWidth="220" TextAlignment="Right" />
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <!-- Quick Optimization Cards (Matches Image 3) -->
-                                        <UniformGrid Grid.Row="2" Columns="2" Margin="0,0,0,16">
-                                            <!-- Card 1: Hardware Specific Tuning (Modal Trigger) -->
-                                            <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="16" Margin="0,0,8,0">
-                                                <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="*" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
-                                                    <TextBlock Grid.Row="0" Text="Ajustes do jogo" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                                                    <TextBlock Grid.Row="1" Text="Veja ajustes disponíveis para o jogo selecionado e para o hardware detectado." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,0,0,12" />
-                                                    <Button Grid.Row="2" Content="Ver ajustes" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="OpenHardwareCustomization_Click" />
-                                                </Grid>
-                                            </Border>
-
-                                            <!-- Card 2: Run a Boost Now -->
-                                            <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="16" Margin="8,0,0,0">
-                                                <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="*" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
-                                                    <TextBlock Grid.Row="0" Text="Limpeza antes de jogar" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                                                    <TextBlock Grid.Row="1" Text="Limpe arquivos temporários selecionados. A primeira execução de alguns jogos pode recompilar shaders." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,0,0,12" />
-                                                    <Button Grid.Row="2" Content="Revisar limpeza" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="BoostGame_Click" />
-                                                </Grid>
-                                            </Border>
-                                        </UniformGrid>
-
-                                        <!-- Status line -->
-                                        <Grid Grid.Row="3" Margin="0,0,0,16">
-                                            <TextBlock x:Name="GameOptimizationStatusText" Text="Aguardando seleção" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMid}" VerticalAlignment="Center" Margin="0,0,140,0" />
-                                            <Button Content="Atualizar estado" Style="{StaticResource QuietButton}" Padding="10,6" HorizontalAlignment="Right" Click="RefreshGames_Click" />
-                                        </Grid>
-
-                                        <!-- Tabs Navigation -->
-                                        <Grid Grid.Row="4" Margin="0,0,0,12">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button x:Name="GameOptimizationTabButton" Content="Otimizações do jogo" Style="{StaticResource TabButtonActive}" Click="GameTab_Click" Tag="Optimization" />
-                                                <Button x:Name="GameToolsTabButton" Content="Ferramentas" Style="{StaticResource TabButton}" Margin="4,0,0,0" Click="GameTab_Click" Tag="Tools" />
-                                                <Button x:Name="GameOverlayTabButton" Content="Mira na tela" Style="{StaticResource TabButton}" Margin="4,0,0,0" Click="GameTab_Click" Tag="Overlay" />
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <!-- Tab Contents -->
-                                        <Grid Grid.Row="5">
-                                            <Grid x:Name="FreeFirePanel" Visibility="Collapsed" />
-                                            
-                                            <!-- Tab 1: Optimization -->
-                                            <StackPanel x:Name="GameOptimizationTabPanel">
-                                                <TextBlock x:Name="GameOptimizationScopeText" Text="Selecione um jogo para carregar as opções específicas." Style="{StaticResource SmallLabel}" Margin="0,0,0,10" />
-
-                                                <!-- Preset radio options -->
-                                                <UniformGrid Columns="3" Margin="0,0,0,10">
-                                                    <RadioButton x:Name="GamePresetBalancedRadio" GroupName="GameFpsPreset" Tag="BalancedFps" Style="{StaticResource GamePresetRadioButton}" IsChecked="True" Checked="GameFpsPreset_Changed">
-                                                        <RadioButton.Content>
-                                                            <StackPanel>
-                                                                <TextBlock Text="FPS equilibrado" FontWeight="Medium" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" />
-                                                                <TextBlock Text="Máximo FPS com qualidade equilibrada" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" Opacity="0.82" />
-                                                            </StackPanel>
-                                                        </RadioButton.Content>
-                                                    </RadioButton>
-                                                    <RadioButton x:Name="GamePresetCompetitiveRadio" GroupName="GameFpsPreset" Tag="Competitive" Style="{StaticResource GamePresetRadioButton}" Checked="GameFpsPreset_Changed">
-                                                        <RadioButton.Content>
-                                                            <StackPanel>
-                                                                <TextBlock Text="Competitivo" FontWeight="Medium" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" />
-                                                                <TextBlock Text="Menor latência e frametime estável" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" Opacity="0.82" />
-                                                            </StackPanel>
-                                                        </RadioButton.Content>
-                                                    </RadioButton>
-                                                    <RadioButton x:Name="GamePresetQualityRadio" GroupName="GameFpsPreset" Tag="Quality" Style="{StaticResource GamePresetRadioButton}" Checked="GameFpsPreset_Changed">
-                                                        <RadioButton.Content>
-                                                            <StackPanel>
-                                                                <TextBlock Text="Qualidade" FontWeight="Medium" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" />
-                                                                <TextBlock Text="Mais fidelidade visual" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" Opacity="0.82" />
-                                                            </StackPanel>
-                                                        </RadioButton.Content>
-                                                    </RadioButton>
-                                                </UniformGrid>
-                                                <TextBlock x:Name="GameFpsPresetDetailText" Text="Busca o maior FPS possível preservando resolução e nitidez." Style="{StaticResource SmallLabel}" Margin="0,0,0,10" />
-
-                                                <ScrollViewer Height="180" VerticalScrollBarVisibility="Auto">
-                                                    <ItemsControl x:Name="GameOptimizationOptionsItemsControl">
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Border Style="{StaticResource ListRow}" Padding="2,10">
-                                                                    <Grid>
-                                                                        <Grid.ColumnDefinitions>
-                                                                            <ColumnDefinition Width="Auto" />
-                                                                            <ColumnDefinition Width="*" />
-                                                                            <ColumnDefinition Width="Auto" />
-                                                                        </Grid.ColumnDefinitions>
-                                                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,9,0" />
-                                                                        <StackPanel Grid.Column="1">
-                                                                            <TextBlock Text="{Binding Title}" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" FontSize="11.5" />
-                                                                            <TextBlock Text="{Binding Description}" Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                                                        </StackPanel>
-                                                                        <Border Grid.Column="2" Background="{StaticResource ThemeWindowBg}" CornerRadius="6" Padding="5,2" VerticalAlignment="Top">
-                                                                            <TextBlock Text="{Binding KindLabel}" Style="{StaticResource SmallLabel}" FontSize="11.5" />
-                                                                        </Border>
-                                                                    </Grid>
-                                                                </Border>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </ScrollViewer>
-
-                                                <CheckBox x:Name="GamePriorityCheckBox" Content="Aplicar prioridade Alta aos processos do jogo aberto" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" Margin="0,8,0,0" />
-
-                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                                                    <Button x:Name="GameRevertAllButton" Content="Reverter backup" IsEnabled="False" Style="{StaticResource SecondaryButton}" Padding="12,7" Click="RevertGameSettings_Click" Margin="0,0,8,0" />
-                                                    <Button x:Name="GameSettingsApplyButton" Content="Aplicar selecionadas" IsEnabled="False" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="ApplyGameSettings_Click" />
-                                                </StackPanel>
-                                            </StackPanel>
-
-                                            <!-- Tab 2: Tools -->
-                                            <StackPanel x:Name="GameToolsPanel" Visibility="Collapsed">
-                                                <TextBlock Text="Ferramentas auxiliares" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Button Content="Atualizar detecção" Style="{StaticResource SecondaryButton}" Padding="12,8" Click="RefreshGames_Click" />
-                                                    <Button Content="Configurações do Windows" Style="{StaticResource SecondaryButton}" Padding="12,8" Margin="8,0,0,0" Click="OpenGameSettings_Click" />
-                                                </StackPanel>
-                                            </StackPanel>
-
-                                            <!-- Tab 3: Overlay Crosshair -->
-                                            <StackPanel x:Name="GameOverlayPanel" Visibility="Collapsed">
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                                    <Button x:Name="CrosshairToggleButton" Content="Ativar mira selecionada" Style="{StaticResource PrimaryButton}" Padding="12,7" Click="CrosshairToggle_Click" />
-                                                    <TextBlock x:Name="CrosshairStatusText" Text="Nenhuma mira ativa." Style="{StaticResource SmallLabel}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                                                </StackPanel>
-                                                <ScrollViewer Height="160" VerticalScrollBarVisibility="Auto">
-                                                    <ItemsControl x:Name="CrosshairItemsControl">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Border Width="130" Height="100" Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="6" Margin="0,0,8,8">
-                                                                    <Button Click="CrosshairSelect_Click" Tag="{Binding Id}" Style="{StaticResource TileButton}" AutomationProperties.Name="{Binding Name}">
-                                                                        <Grid>
-                                                                            <Grid.RowDefinitions><RowDefinition Height="60" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                                                            <Image Grid.Row="0" Source="{Binding AssetPath}" Stretch="Uniform" />
-                                                                            <TextBlock Grid.Row="1" Text="{Binding Name}" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,4,0,0" />
-                                                                        </Grid>
-                                                                    </Button>
-                                                                </Border>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </ScrollViewer>
-                                                <TextBlock x:Name="CrosshairSelectedText" Text="Selecione uma mira acima." Style="{StaticResource SmallLabel}" Margin="0,6,0,0" />
-                                            </StackPanel>
-                                        </Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="GameName" Text="{Binding Name}" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="GameState" Grid.Column="1" Text="{Binding StateText}" Style="{StaticResource SmallLabel}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="10,0,0,0" />
                                     </Grid>
-                                </Border>
-
-                                <!-- Hidden items control for backwards compatibility if needed -->
-                                <ItemsControl x:Name="GameCardsItemsControl" Visibility="Collapsed" />
-                            </StackPanel>
-                        </ScrollViewer>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                            <Setter TargetName="GameState" Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                            <Setter TargetName="GameName" Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Button x:Name="GamesRefreshButton" Grid.Row="2" Content="Procurar de novo" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="-14,10,0,0" Click="GamesRefresh_Click" ToolTip="Lê de novo as bibliotecas da Steam, da Epic Games e do Riot Client e o menu Iniciar." />
                     </Grid>
+                    <ScrollViewer x:Name="GamesScroll" Grid.Column="1" Style="{StaticResource PageScroll}" Margin="16,0,0,0">
+                        <StackPanel Margin="12,0,22,16">
+                            <TextBlock x:Name="GameDetailTitle" Style="{StaticResource DetailTitle}" />
+                            <TextBlock x:Name="GameDetailState" Style="{StaticResource PageLead}" AutomationProperties.LiveSetting="Polite" />
+                            <Button x:Name="GameLaunchButton" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,18,0,0" Visibility="Collapsed" Click="GameLaunch_Click" />
+
+                            <TextBlock Text="Enquanto o jogo está aberto" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Dar prioridade acima do normal ao jogo" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Quando o processador está disputado, o Windows atende o jogo antes dos programas em prioridade normal. Vale até o jogo fechar. O Aetheris não usa prioridade alta nem tempo real, que disputam com o próprio Windows." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="GamePriorityText" Grid.Column="1" Text="Jogo fechado" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="GamePriorityToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" IsEnabled="False" AutomationProperties.Name="Dar prioridade acima do normal ao jogo" Checked="GamePriority_Changed" Unchecked="GamePriority_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+
+                            <TextBlock Text="Arquivo de configuração" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock x:Name="GameConfigLead" Style="{StaticResource SectionLead}" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="GameConfigPath" Style="{StaticResource MonoText}" Margin="0,8,0,0" Visibility="Collapsed" />
+                            <StackPanel x:Name="GameConfigBody" Margin="0,18,0,0" Visibility="Collapsed">
+                                <Border Style="{StaticResource SegmentTrack}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="GameProfilePerformanceRadio" Content="Desempenho" Tag="Performance" GroupName="GameProfile" Style="{StaticResource SegmentRadio}" Checked="GameProfile_Checked" />
+                                        <RadioButton x:Name="GameProfileBalancedRadio" Content="Equilibrado" Tag="Balanced" GroupName="GameProfile" Style="{StaticResource SegmentRadio}" Checked="GameProfile_Checked" />
+                                        <RadioButton x:Name="GameProfileQualityRadio" Content="Qualidade" Tag="Quality" GroupName="GameProfile" Style="{StaticResource SegmentRadio}" Checked="GameProfile_Checked" />
+                                    </StackPanel>
+                                </Border>
+                                <Grid Margin="0,16,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="150" /></Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="1" Text="Agora" Style="{StaticResource SmallLabel}" />
+                                    <TextBlock Grid.Column="2" Text="Com o perfil" Style="{StaticResource SmallLabel}" />
+                                </Grid>
+                                <ItemsControl x:Name="GameConfigRows" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource ListRow}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="150" /><ColumnDefinition Width="150" /></Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Label}" Style="{StaticResource RowTitle}" Margin="0,0,16,0" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding Current}" Style="{StaticResource FieldValue}" Foreground="{StaticResource ThemeTextMid}" Margin="0,0,12,0" />
+                                                    <TextBlock x:Name="TargetValue" Grid.Column="2" Text="{Binding Target}" Style="{StaticResource FieldValue}" Foreground="{StaticResource ThemeTextMuted}" />
+                                                </Grid>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Changes}" Value="True">
+                                                    <Setter TargetName="TargetValue" Property="Foreground" Value="{StaticResource ThemeTextStrong}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Grid Margin="0,16,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="GameConfigSummary" Style="{StaticResource RowTitle}" AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock x:Name="GameConfigBackupText" Style="{StaticResource RowDetail}" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                        <Button x:Name="GameConfigRestoreButton" Content="Desfazer a última aplicação" Style="{StaticResource QuietButton}" Visibility="Collapsed" Click="GameConfigRestore_Click" ToolTip="Devolve o arquivo ao que ele era antes da última aplicação. Cada vez que você desfaz, o arquivo recua uma aplicação." />
+                                        <Button x:Name="GameConfigApplyButton" Content="Aplicar ao arquivo" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" IsEnabled="False" Click="GameConfigApply_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+
+                            <TextBlock Text="Mira na tela" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock Text="Uma mira no centro do monitor principal, por cima de qualquer jogo. É uma janela transparente do Aetheris, que não mexe no jogo. Em tela cheia exclusiva o jogo pode cobri-la; em janela sem bordas ela aparece." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Mostrar a mira na tela" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Fica na tela até você desligar aqui ou fechar o Aetheris." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="CrosshairState" Grid.Column="1" Text="Desativado" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="CrosshairToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Mostrar a mira na tela" Checked="Crosshair_Changed" Unchecked="Crosshair_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <ListBox x:Name="CrosshairList" Style="{StaticResource SwatchList}" Margin="0,16,0,0" AutomationProperties.Name="Desenho da mira" SelectionChanged="CrosshairList_SelectionChanged">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource SwatchItem}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Image Source="{Binding Preview}" Width="36" Height="36" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock x:Name="CrosshairNameText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
                 <Grid x:Name="EnergyPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
@@ -2171,6 +1843,20 @@
                                     <TextBlock x:Name="RepairSpoolerStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                             </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Religar serviços desativados por otimizadores" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="Inicia PcaSvc, PlugPlay, DPS, DiagTrack, SysMain e EventLog, seis serviços do Windows que scripts de otimização costumam desativar. O tipo de início só muda em quem estava Desativado." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="RepairServicesButton" Grid.Column="1" Content="Religar" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Religar serviços desativados por otimizadores" Click="RepairJob_Click" />
+                                    </Grid>
+                                    <ProgressBar x:Name="RepairServicesProgress" Height="3" Maximum="100" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Andamento: Religar serviços desativados por otimizadores" />
+                                    <TextBlock x:Name="RepairServicesStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
                             <TextBlock Text="Ferramentas do Windows" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
                             <TextBlock Text="Cada linha abre a tela do Windows que cuida do caso." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
                             <Button Style="{StaticResource ExternalRow}" Tag="ms-settings:appsfeatures" AutomationProperties.Name="Reparar ou redefinir um aplicativo" AutomationProperties.HelpText="Na lista de aplicativos das Configurações, as Opções avançadas de cada aplicativo da Store têm Reparar e Redefinir." Click="OpenWindowsTool_Click">
@@ -2254,7 +1940,7 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                     <TextBlock Text="Jogos da lista" Style="{StaticResource FieldLabel}" VerticalAlignment="Top" Margin="0,1,0,0" />
-                                    <TextBlock Grid.Column="1" Text="Counter-Strike 2 e CS:GO, Valorant, Fortnite, Apex Legends, Call of Duty, Overwatch, League of Legends, Dota 2, Rainbow Six Siege, PUBG, Rocket League, GTA V, FiveM, Battlefield 2042 e Rust." Style="{StaticResource FieldValue}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="ProWatchedGamesText" Grid.Column="1" Style="{StaticResource FieldValue}" TextWrapping="Wrap" />
                                 </Grid>
                             </Border>
                             <TextBlock Text="Interrupções por mensagem (MSI)" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />

@@ -45,7 +45,8 @@ public partial class MainWindow
         // Parar no meio deixaria os serviços de atualização desligados ou a pasta pela metade.
         new RepairJob("Redefinir o Windows Update", RepairUpdateButton, RepairUpdateProgress, RepairUpdateStatusText, Cancellable: false, _repairService.ResetWindowsUpdateAsync, ConfirmWindowsUpdateReset),
         new RepairJob("Redefinir o cache da Microsoft Store", RepairStoreButton, RepairStoreProgress, RepairStoreStatusText, Cancellable: false, _repairService.ResetStoreCacheAsync),
-        new RepairJob("Reiniciar o spooler de impressão", RepairSpoolerButton, RepairSpoolerProgress, RepairSpoolerStatusText, Cancellable: false, _repairService.RestartPrintSpoolerAsync)
+        new RepairJob("Reiniciar o spooler de impressão", RepairSpoolerButton, RepairSpoolerProgress, RepairSpoolerStatusText, Cancellable: false, _repairService.RestartPrintSpoolerAsync),
+        new RepairJob("Religar serviços desativados por otimizadores", RepairServicesButton, RepairServicesProgress, RepairServicesStatusText, Cancellable: false, _repairService.StartGuardedServicesAsync)
     ];
 
     private bool ConfirmWindowsUpdateReset() => CleanConfirmationDialog.Confirm(
