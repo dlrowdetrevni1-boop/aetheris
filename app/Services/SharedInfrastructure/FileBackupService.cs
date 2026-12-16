@@ -8,11 +8,13 @@ namespace DlrowOptimizer;
 /// <summary>Uma cópia de segurança e o momento, em UTC, em que foi feita.</summary>
 public sealed record FileBackupInfo(string Path, DateTime TakenAtUtc);
 
+/// <param name="TargetModified">Verdadeiro quando o arquivo já foi substituído pela cópia, conferido ou não.</param>
 public sealed record FileBackupOperationResult(
     bool Success,
     string Message,
     string? TargetPath = null,
-    string? BackupPath = null);
+    string? BackupPath = null,
+    bool TargetModified = false);
 
 /// <summary>
 /// Verified, atomic backup/restore for per-game configuration files. Keeps the historical
@@ -89,10 +91,22 @@ public sealed class FileBackupService
                 }
 
                 File.Move(temporary, target, overwrite: true);
-                if (!ComputeSha256(target).Equals(backupHash, StringComparison.OrdinalIgnoreCase))
-                    return new(false, "O arquivo restaurado não passou na verificação SHA-256.", target, backup);
 
-                return new(true, "Backup válido restaurado e verificado por SHA-256.", target, backup);
+                // O arquivo já mudou: daqui em diante nenhuma cópia mais antiga é tentada.
+                string restoredHash;
+                try
+                {
+                    restoredHash = ComputeSha256(target);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return new(false, "O arquivo foi substituído pela cópia, mas a verificação não pôde ser feita: " + exception.Message, target, backup, TargetModified: true);
+                }
+
+                if (!restoredHash.Equals(backupHash, StringComparison.OrdinalIgnoreCase))
+                    return new(false, "O arquivo restaurado não passou na verificação SHA-256.", target, backup, TargetModified: true);
+
+                return new(true, "Backup válido restaurado e verificado por SHA-256.", target, backup, TargetModified: true);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

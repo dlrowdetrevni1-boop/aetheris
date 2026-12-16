@@ -58,13 +58,26 @@ internal static class LibraryTests
             var library = new GameLibraryService(() => fixture.Folders, () =>
             {
                 startMenuReads++;
-                return [];
+                return new StartMenuRead([], Complete: true);
             }, _ => true);
 
             var scan = library.Scan();
             Expect.Lines(scan.Select(entry => entry.Game.Id).ToList(), GameCatalog.Library.Select(game => game.Id).ToArray());
             Expect.True(scan.All(entry => entry.Install is null), "jogo instalado num PC vazio: " + string.Join(", ", scan.Where(entry => entry.Install is not null).Select(entry => entry.Game.Id)));
+            Expect.True(scan.All(entry => !entry.StartMenuUnread), "o menu Iniciar lido por inteiro veio como não lido");
             Expect.Equal(1, startMenuReads, "leituras do menu Iniciar");
+        });
+
+        run.Check("Menu Iniciar que não pôde ser lido: o jogo que só ele mostraria não é dado como ausente", () =>
+        {
+            using var fixture = new GameFixture();
+            InstallOnSteam(fixture.SteamRoot, 730, "Counter-Strike Global Offensive");
+            var library = new GameLibraryService(() => fixture.Folders, () => new StartMenuRead([], Complete: false), _ => true);
+
+            var scan = library.Scan();
+            Expect.True(scan.Single(entry => entry.Game.Id == "Roblox") is { Install: null, StartMenuUnread: true }, "Roblox, que só o menu Iniciar mostra");
+            Expect.True(scan.Single(entry => entry.Game.Id == "Apex") is { Install: null, StartMenuUnread: true }, "Apex, que a Steam não tem e o menu Iniciar poderia mostrar");
+            Expect.True(scan.Single(entry => entry.Game.Id == "CS2") is { Install: not null, StartMenuUnread: false }, "Counter-Strike 2, que a Steam prova sem o menu Iniciar");
         });
 
         run.Check("FiveM: o executável na pasta do usuário prova a instalação e é o que o botão abre", () =>

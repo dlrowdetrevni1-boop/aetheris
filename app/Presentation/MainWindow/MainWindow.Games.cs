@@ -105,8 +105,8 @@ public partial class MainWindow
 
             foreach (var entry in _games)
             {
-                var install = found.Installs.FirstOrDefault(item => item.Game.Id == entry.Game.Id)?.Install;
-                entry.SetScan(install, found.ConfigFiles.Contains(entry.Game.Id));
+                var scanned = found.Installs.FirstOrDefault(item => item.Game.Id == entry.Game.Id);
+                entry.SetScan(scanned?.Install, found.ConfigFiles.Contains(entry.Game.Id), scanned?.StartMenuUnread == true);
                 entry.SetProcesses(found.Running.GetValueOrDefault(entry.Game.Id) ?? []);
             }
 
@@ -214,6 +214,9 @@ public partial class MainWindow
             };
         }
 
+        // Sem o menu Iniciar, a falta dos jogos que só ele mostra não está provada.
+        if (_games.Any(entry => entry.IsScanned && !entry.IsFound && entry.StartMenuUnread)) text += " O menu Iniciar não pôde ser lido.";
+
         SetLiveText(GamesLead, text);
     }
 
@@ -270,6 +273,9 @@ public partial class MainWindow
         {
             sentences.Add(
                 entry.HasConfigFile ? "A instalação não foi encontrada, mas o arquivo de configuração do jogo está neste PC." :
+                entry.StartMenuUnread ? (game.RunsInEmulator
+                    ? "O menu Iniciar não pôde ser lido, então o Aetheris não sabe se há um emulador Android neste PC. Use Procurar de novo."
+                    : $"O menu Iniciar não pôde ser lido, então o Aetheris não sabe se o {game.Name} está neste PC. Use Procurar de novo.") :
                 game.RunsInEmulator ? "Nenhum emulador Android foi encontrado no menu Iniciar. O Aetheris procura BlueStacks, MSI App Player, LDPlayer, MEmu, GameLoop e Nox." :
                 $"Não encontrado neste PC. O Aetheris procura {DescribeProbes(game)}.");
         }
@@ -304,13 +310,12 @@ public partial class MainWindow
             var subject = entry.Game.RunsInEmulator ? "o emulador" : $"o {entry.Name}";
             if (!outcome.Started)
             {
-                Notify($"O Windows não abriu {subject}: {outcome.Failure}", failed: true);
+                var byHand = entry.Game.RunsInEmulator ? "pelo menu Iniciar" : "pelo menu Iniciar ou pelo aplicativo da loja";
+                Notify($"O Aetheris não abriu {subject}. {outcome.Failure} Você pode abri-lo por conta própria, {byHand}.", failed: true);
                 return;
             }
 
-            Notify(outcome.Unelevated
-                ? $"O Windows recebeu o pedido para abrir {subject}."
-                : $"O Windows recebeu o pedido para abrir {subject}. Ele abre com os privilégios de administrador do Aetheris, porque o Explorador de Arquivos não estava disponível para iniciá-lo.");
+            Notify($"O Windows recebeu o pedido para abrir {subject}.");
 
             // O jogo leva alguns segundos para aparecer na lista de processos; até lá o botão não repete o pedido.
             await Task.Delay(TimeSpan.FromSeconds(4));

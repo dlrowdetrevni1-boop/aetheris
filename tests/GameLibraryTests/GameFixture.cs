@@ -27,7 +27,7 @@ internal sealed class GameFixture : IDisposable
     public GameSettingsService Settings() => new(() => Folders);
 
     public GameLibraryService Library(IReadOnlyList<StartMenuApp>? startMenu = null, bool protocols = true) =>
-        new(() => Folders, () => startMenu ?? [], _ => protocols);
+        new(() => Folders, () => new StartMenuRead(startMenu ?? [], Complete: true), _ => protocols);
 
     public static GameDefinition Game(string id) =>
         GameCatalog.Find(id) ?? throw new InvalidOperationException($"o catálogo não tem o jogo {id}");

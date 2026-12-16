@@ -15,7 +15,11 @@ public sealed record GameLaunch(string ButtonLabel, string Target, string? Argum
 public sealed record GameInstall(string Evidence, string? Location, GameLaunch? Launch);
 
 /// <summary>Um jogo do catálogo e o que foi encontrado dele neste PC.</summary>
-public sealed record GameScanEntry(GameDefinition Game, GameInstall? Install);
+/// <param name="StartMenuUnread">
+/// Verdadeiro quando o jogo não foi encontrado e o menu Iniciar, onde ele ainda poderia estar, não
+/// pôde ser lido: a falta do jogo não está provada.
+/// </param>
+public sealed record GameScanEntry(GameDefinition Game, GameInstall? Install, bool StartMenuUnread = false);
 
 /// <summary>
 /// Diz quais jogos do <see cref="GameCatalog"/> estão neste PC e por onde iniciar cada um.
@@ -28,7 +32,7 @@ public sealed record GameScanEntry(GameDefinition Game, GameInstall? Install);
 public sealed class GameLibraryService
 {
     private readonly Func<GameEnvironment> _environment;
-    private readonly Func<IReadOnlyList<StartMenuApp>> _startMenu;
+    private readonly Func<StartMenuRead> _startMenu;
     private readonly Func<string, bool> _protocolRegistered;
 
     public GameLibraryService()
@@ -39,7 +43,7 @@ public sealed class GameLibraryService
     /// <summary>Para testes: as pastas, o menu Iniciar e os protocolos vêm de quem chama.</summary>
     public GameLibraryService(
         Func<GameEnvironment> environment,
-        Func<IReadOnlyList<StartMenuApp>> startMenu,
+        Func<StartMenuRead> startMenu,
         Func<string, bool> protocolRegistered)
     {
         _environment = environment;
@@ -55,10 +59,16 @@ public sealed class GameLibraryService
     {
         var environment = _environment();
         // O menu Iniciar só é lido se algum jogo precisar dele, e uma vez só.
-        var startMenu = new Lazy<IReadOnlyList<StartMenuApp>>(_startMenu);
+        var startMenu = new Lazy<StartMenuRead>(_startMenu);
 
         return GameCatalog.Library
-            .Select(game => new GameScanEntry(game, FindInstall(game, environment, startMenu)))
+            .Select(game =>
+            {
+                var install = FindInstall(game, environment, startMenu);
+                // Sem a instalação, todas as provas foram tentadas, e a do menu Iniciar já leu o menu.
+                var startMenuUnread = install is null && game.Probes.Any(probe => probe is StartMenuProbe) && !startMenu.Value.Complete;
+                return new GameScanEntry(game, install, startMenuUnread);
+            })
             .ToList();
     }
 
@@ -67,7 +77,7 @@ public sealed class GameLibraryService
         ? UnelevatedLauncher.OpenShellTarget(launch.Target)
         : UnelevatedLauncher.Start(launch.Target, launch.Arguments);
 
-    private GameInstall? FindInstall(GameDefinition game, GameEnvironment environment, Lazy<IReadOnlyList<StartMenuApp>> startMenu)
+    private GameInstall? FindInstall(GameDefinition game, GameEnvironment environment, Lazy<StartMenuRead> startMenu)
     {
         foreach (var probe in game.Probes)
         {
@@ -76,7 +86,7 @@ public sealed class GameLibraryService
                 SteamProbe steam => FindOnSteam(steam, environment),
                 EpicProbe epic => FindOnEpic(epic, environment),
                 RiotProbe riot => FindOnRiot(riot, environment),
-                StartMenuProbe menu => FindOnStartMenu(menu, game, startMenu.Value),
+                StartMenuProbe menu => FindOnStartMenu(menu, game, startMenu.Value.Apps),
                 FileProbe file => FindFile(file, environment),
                 _ => null
             };

@@ -46,7 +46,8 @@ internal static class WindowsTests
 
         run.Check("Este Windows: o menu Iniciar é lido", () =>
         {
-            var apps = StartMenuApps.ReadAll();
+            var (apps, complete) = StartMenuApps.ReadAll();
+            Expect.True(complete, "a leitura não terminou");
             Expect.True(apps.Count > 0, "nenhum item foi lido");
             Expect.True(apps.All(app => app.Name.Length > 0 && app.AppId.Length > 0), "item sem nome ou sem identificador");
             Console.WriteLine($"  {apps.Count} itens no menu Iniciar");
@@ -68,8 +69,17 @@ internal static class WindowsTests
             using var game = StandIn.Start("cs2");
             Expect.True(Running("CS2").Contains(game.Id), "o cs2.exe aberto não foi reconhecido como Counter-Strike 2");
 
-            var watched = GameProcesses.FindFirstWatched() ?? throw new InvalidOperationException("o acompanhamento não viu nenhum jogo aberto");
-            if (watched.Pid == game.Id) Expect.Equal("Counter-Strike 2", watched.Name, "nome que o acompanhamento mostra");
+            var watched = GameProcesses.OpenFirstWatched() ?? throw new InvalidOperationException("o acompanhamento não viu nenhum jogo aberto");
+            using (watched.Handle)
+            {
+                Expect.Equal(game.Id, watched.Pid, "processo que o acompanhamento mostra");
+                Expect.Equal("Counter-Strike 2", watched.Name, "nome que o acompanhamento mostra");
+                Expect.True(GameProcesses.HasEnded(watched.Handle) == false, "o jogo aberto aparece como fechado");
+
+                game.Process.Kill();
+                game.Process.WaitForExit();
+                Expect.True(GameProcesses.HasEnded(watched.Handle) == true, "o jogo fechado continua aparecendo como aberto");
+            }
         });
 
         run.Check("Processos: nome com trecho variável, como FiveM_b3095_GTAProcess", () =>
@@ -83,8 +93,12 @@ internal static class WindowsTests
             using var emulator = StandIn.Start("HD-Player");
             Expect.True(Running("FreeFire").Contains(emulator.Id), "o HD-Player aberto não foi reconhecido");
 
-            var watched = GameProcesses.FindFirstWatched() ?? throw new InvalidOperationException("o acompanhamento não viu o emulador");
-            if (watched.Pid == emulator.Id) Expect.Equal("Emulador Android", watched.Name, "nome que o acompanhamento mostra");
+            var watched = GameProcesses.OpenFirstWatched() ?? throw new InvalidOperationException("o acompanhamento não viu o emulador");
+            using (watched.Handle)
+            {
+                Expect.Equal(emulator.Id, watched.Pid, "processo que o acompanhamento mostra");
+                Expect.Equal("Emulador Android", watched.Name, "nome que o acompanhamento mostra");
+            }
         });
 
         run.Check("Processos: javaw só é o Minecraft quando a linha de comando diz", () =>
@@ -172,9 +186,18 @@ internal static class WindowsTests
         {
             var marker = "inicio-" + Guid.NewGuid().ToString("N");
             var outcome = UnelevatedLauncher.Start(host, $"{Program.StandInArgument} 120 {marker}");
-            Expect.True(outcome.Started, outcome.Failure ?? "o programa não iniciou");
-            Console.WriteLine($"  teste elevado: {(elevated ? "sim" : "não")}; Explorador de Arquivos: {(shell is { } id ? $"processo {id}" : "não há")}; o resultado diz que ficou sem a elevação do teste: {(outcome.Unelevated ? "sim" : "não")}");
+            Console.WriteLine($"  teste elevado: {(elevated ? "sim" : "não")}; Explorador de Arquivos: {(shell is { } id ? $"processo {id}" : "não há")}");
+            if (elevated && shell is null)
+            {
+                // Sem Explorador não há de quem herdar, e o programa não começa com a elevação do teste.
+                Console.WriteLine("  rota: nenhuma, não há Explorador de Arquivos para servir de pai");
+                Expect.True(!outcome.Started, "o programa iniciou com a elevação do teste");
+                Expect.True(!string.IsNullOrWhiteSpace(outcome.Failure), "a falha veio sem explicação");
+                Expect.True(WaitForCommandLine(marker) is null, "o programa apareceu entre os processos");
+                return;
+            }
 
+            Expect.True(outcome.Started, outcome.Failure ?? "o programa não iniciou");
             var launched = WaitForCommandLine(marker)
                 ?? throw new InvalidOperationException("o programa iniciado não apareceu entre os processos. " + DescribeTestProcesses());
             try
@@ -183,15 +206,13 @@ internal static class WindowsTests
                 {
                     var shellElevated = IsElevated(shellId);
                     Console.WriteLine($"  rota: filho do Explorador de Arquivos, que roda {(shellElevated ? "elevado nesta máquina (sem UAC)" : "sem elevação")}");
-                    Expect.True(outcome.Unelevated, "o resultado diz que o programa ficou com as permissões do Aetheris");
                     Expect.Equal(shellId, launched.ParentId, "processo pai");
                     Expect.Equal(shellElevated, IsElevated(launched.Id), "elevação do programa iniciado, que deve ser a do Explorador");
                 }
                 else
                 {
-                    // Sem elevação não há o que tirar; sem Explorador não há de quem herdar.
-                    Console.WriteLine($"  rota: início direto ({(elevated ? "não há Explorador de Arquivos para servir de pai" : "o teste não está elevado")})");
-                    Expect.Equal(!elevated, outcome.Unelevated, "o que o resultado diz sobre a elevação");
+                    // Sem elevação não há o que tirar.
+                    Console.WriteLine("  rota: início direto (o teste não está elevado)");
                     Expect.Equal(Environment.ProcessId, launched.ParentId, "processo pai");
                 }
             }
@@ -220,10 +241,18 @@ internal static class WindowsTests
                 Expect.True(GameLibraryService.IsProtocolRegistered(scheme), "o endereço registrado não foi reconhecido");
 
                 var outcome = UnelevatedLauncher.OpenShellTarget($"{scheme}://abrir");
+                if (elevated && shell is null)
+                {
+                    // Sem Explorador não há de quem herdar, e o endereço não abre com a elevação do teste.
+                    Expect.True(!outcome.Started, "o endereço abriu com a elevação do teste");
+                    Expect.True(!string.IsNullOrWhiteSpace(outcome.Failure), "a falha veio sem explicação");
+                    return;
+                }
+
                 Expect.True(outcome.Started, outcome.Failure ?? "o endereço não abriu");
                 var launched = WaitForCommandLine(scheme)
                     ?? throw new InvalidOperationException("o programa do endereço não apareceu entre os processos. " + DescribeTestProcesses());
-                Console.WriteLine($"  o programa do endereço abriu como filho do processo {launched.ParentId}; o resultado diz que ficou sem a elevação do teste: {(outcome.Unelevated ? "sim" : "não")}");
+                Console.WriteLine($"  o programa do endereço abriu como filho do processo {launched.ParentId}");
                 Kill(launched.Id);
             }
             finally
@@ -233,7 +262,7 @@ internal static class WindowsTests
         });
 
         const string startMenuCheck = "Início: um item do menu Iniciar abre por shell:AppsFolder";
-        var apps = StartMenuApps.ReadAll();
+        var apps = StartMenuApps.ReadAll().Apps;
         var notepad = apps.FirstOrDefault(app => app.AppId.EndsWith(@"\notepad.exe", StringComparison.OrdinalIgnoreCase))
                       ?? apps.FirstOrDefault(app => app.AppId.StartsWith("Microsoft.WindowsNotepad_", StringComparison.OrdinalIgnoreCase));
         if (notepad is null)
@@ -249,6 +278,14 @@ internal static class WindowsTests
             run.Check(startMenuCheck, () =>
             {
                 var outcome = UnelevatedLauncher.OpenShellTarget(@"shell:AppsFolder\" + notepad.AppId);
+                if (elevated && shell is null)
+                {
+                    // Sem Explorador o item não abre com a elevação do teste.
+                    Expect.True(!outcome.Started, "o item abriu com a elevação do teste");
+                    Expect.True(!string.IsNullOrWhiteSpace(outcome.Failure), "a falha veio sem explicação");
+                    return;
+                }
+
                 Expect.True(outcome.Started, outcome.Failure ?? "o item não abriu");
 
                 var limit = Stopwatch.StartNew();

@@ -300,6 +300,9 @@ public static class RiotInstalls
 /// <summary>Um item do menu Iniciar. <see cref="AppId"/> é o que <c>shell:AppsFolder</c> abre.</summary>
 public sealed record StartMenuApp(string Name, string AppId);
 
+/// <summary>Os itens lidos do menu Iniciar. <see cref="Complete"/> é falso quando a leitura falhou ou passou do tempo.</summary>
+public sealed record StartMenuRead(IReadOnlyList<StartMenuApp> Apps, bool Complete);
+
 /// <summary>
 /// Lista o menu Iniciar pela pasta de aplicativos do shell, a mesma origem do Get-StartApps:
 /// traz os atalhos de programas comuns e os aplicativos da Microsoft Store.
@@ -308,19 +311,29 @@ public static class StartMenuApps
 {
     private static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(15);
 
-    public static IReadOnlyList<StartMenuApp> ReadAll()
+    public static StartMenuRead ReadAll()
     {
         var apps = new List<StartMenuApp>();
+        var finished = false;
 
         // Os objetos do shell pertencem a uma thread STA; a leitura roda numa thread só dela.
         var thread = new Thread(() =>
         {
             try
             {
-                if (Type.GetTypeFromProgID("Shell.Application") is not { } type) return;
+                if (Type.GetTypeFromProgID("Shell.Application") is not { } type)
+                {
+                    AppLogger.Warning("O menu Iniciar não foi lido", "Shell.Application não está registrado");
+                    return;
+                }
+
                 dynamic shell = Activator.CreateInstance(type)!;
                 dynamic? folder = shell.NameSpace("shell:AppsFolder");
-                if (folder is null) return;
+                if (folder is null)
+                {
+                    AppLogger.Warning("O menu Iniciar não foi lido", "a pasta shell:AppsFolder não abriu");
+                    return;
+                }
 
                 foreach (dynamic item in folder.Items())
                 {
@@ -329,6 +342,8 @@ public static class StartMenuApps
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(id)) continue;
                     lock (apps) apps.Add(new StartMenuApp(name, id));
                 }
+
+                lock (apps) finished = true;
             }
             catch (Exception exception)
             {
@@ -343,6 +358,6 @@ public static class StartMenuApps
         thread.Start();
 
         if (!thread.Join(ReadLimit)) AppLogger.Warning("A leitura do menu Iniciar passou do tempo limite");
-        lock (apps) return apps.ToList();
+        lock (apps) return new StartMenuRead(apps.ToList(), finished);
     }
 }

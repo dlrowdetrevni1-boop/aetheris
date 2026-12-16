@@ -110,6 +110,8 @@ public sealed class GameSettingsService
     {
         if (Refusal(game, gameIsRunning, out var source, out var file) is { } refusal) return refusal;
 
+        // Depois de gravar, um erro não pode mais dizer que o arquivo ficou como estava.
+        var saved = false;
         try
         {
             var document = ConfigDocument.Load(file);
@@ -132,21 +134,36 @@ public sealed class GameSettingsService
 
             _backups.CreateBackup(file);
             document.Save(text);
+            saved = true;
 
             if (ConfigDocument.Load(file).Text != text)
             {
                 var restored = _backups.RestoreLatest(file);
-                AppLogger.Error("O arquivo de configuração não ficou como foi gravado", data: new { jogo = game.Id, restaurado = restored.Success });
-                return new GameConfigResult(false, restored.Success
-                    ? "O arquivo não ficou como o Aetheris gravou, então a cópia de antes foi restaurada."
-                    : "O arquivo não ficou como o Aetheris gravou e a cópia de antes não pôde ser restaurada. Ela está na mesma pasta do arquivo.");
+                AppLogger.Error("O arquivo de configuração não ficou como foi gravado", data: new { jogo = game.Id, restaurado = restored.Success, motivo = restored.Message });
+                return new GameConfigResult(false,
+                    restored.Success ? "O arquivo não ficou como o Aetheris gravou, então a cópia de antes foi restaurada." :
+                    restored.TargetModified ? "O arquivo não ficou como o Aetheris gravou. A cópia de antes foi posta no lugar, mas o Aetheris não confirmou que o arquivo ficou igual a ela. A cópia continua na mesma pasta." :
+                    "O arquivo não ficou como o Aetheris gravou e a cópia de antes não pôde ser restaurada. Ela está na mesma pasta do arquivo.");
             }
 
-            _backups.Prune(file, BackupsToKeep);
+            try
+            {
+                _backups.Prune(file, BackupsToKeep);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                AppLogger.Warning("As cópias antigas do arquivo de configuração não foram apagadas", new { jogo = game.Id, erro = exception.Message });
+            }
+
             AppLogger.Info("Perfil aplicado ao arquivo de configuração", new { jogo = game.Id, perfil = profile.ToString(), linhas = changed, arquivo = file });
             return new GameConfigResult(true, changed == 1
                 ? $"1 linha alterada em {Path.GetFileName(file)}. A cópia de antes ficou na mesma pasta."
                 : $"{changed.ToString(CultureInfo.InvariantCulture)} linhas alteradas em {Path.GetFileName(file)}. A cópia de antes ficou na mesma pasta.");
+        }
+        catch (Exception exception) when (saved && exception is IOException or UnauthorizedAccessException)
+        {
+            AppLogger.Error("O arquivo de configuração do jogo foi gravado, mas não foi conferido", exception, new { jogo = game.Id });
+            return new GameConfigResult(false, "O arquivo foi alterado, mas o Aetheris não conseguiu conferir o resultado. A cópia de antes está na mesma pasta.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -167,6 +184,13 @@ public sealed class GameSettingsService
             if (result.BackupPath is { } restored) _backups.Discard(restored);
             AppLogger.Info("Cópia do arquivo de configuração restaurada", new { jogo = game.Id, arquivo = file });
             return new GameConfigResult(true, $"{Path.GetFileName(file)} voltou ao que era antes da última aplicação.");
+        }
+
+        if (result.TargetModified)
+        {
+            // A cópia já está no lugar do arquivo, mas sem conferência: ela fica guardada, e o próximo desfazer a tenta de novo.
+            AppLogger.Warning("A cópia do arquivo de configuração foi posta no lugar, mas não foi conferida", new { jogo = game.Id, motivo = result.Message });
+            return new GameConfigResult(false, "O arquivo foi substituído pela cópia guardada, mas o Aetheris não confirmou que ele ficou igual a ela. A cópia continua na mesma pasta.");
         }
 
         AppLogger.Warning("A cópia do arquivo de configuração não foi restaurada", new { jogo = game.Id, motivo = result.Message });

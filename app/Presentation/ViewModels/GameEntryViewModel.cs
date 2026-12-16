@@ -25,23 +25,28 @@ public sealed class GameEntryViewModel(GameDefinition game) : INotifyPropertyCha
     /// <summary>Falso até a primeira procura terminar: antes disso a tela não afirma que o jogo falta.</summary>
     public bool IsScanned { get; private set; }
 
+    /// <summary>O jogo não foi encontrado, mas o menu Iniciar, onde ele poderia estar, não pôde ser lido.</summary>
+    public bool StartMenuUnread { get; private set; }
+
     public bool IsFound => IsRunning || Install is not null || HasConfigFile;
 
-    public bool IsMissing => IsScanned && !IsFound;
+    public bool IsMissing => IsScanned && !IsFound && !StartMenuUnread;
 
     /// <summary>A palavra ao lado do nome: vazia para um jogo instalado e fechado.</summary>
     public string StateText =>
         IsRunning ? (Game.RunsInEmulator ? "Emulador aberto" : "Aberto") :
         IsMissing ? "Não encontrado" :
+        IsScanned && !IsFound ? "Menu Iniciar não lido" :
         string.Empty;
 
     /// <summary>O que um leitor de tela anuncia para o item.</summary>
     public string AutomationName => StateText.Length == 0 ? Name : $"{Name}, {StateText}";
 
-    public void SetScan(GameInstall? install, bool hasConfigFile)
+    public void SetScan(GameInstall? install, bool hasConfigFile, bool startMenuUnread)
     {
         Install = install;
         HasConfigFile = hasConfigFile;
+        StartMenuUnread = startMenuUnread;
         IsScanned = true;
         RaiseStateChanged();
     }

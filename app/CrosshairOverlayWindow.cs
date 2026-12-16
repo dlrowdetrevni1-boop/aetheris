@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace DlrowOptimizer;
 
@@ -62,7 +64,30 @@ public sealed class CrosshairOverlayWindow : Window
         var exStyle = GetWindowLongPtr(handle, GwlExstyle).ToInt64();
         exStyle |= WsExTransparent | WsExToolwindow | WsExNoactivate;
         SetWindowLongPtr(handle, GwlExstyle, new IntPtr(exStyle));
+
+        // Um jogo que troca a resolução do monitor principal muda o centro dele.
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        base.OnClosed(e);
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        CenterOnPrimaryMonitor();
+    }
+
+    // O aviso vem de uma thread do sistema. Com prioridade baixa, a tela já releu as medidas novas
+    // do monitor; uma janela fechada nesse meio-tempo fica como está.
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (IsVisible) CenterOnPrimaryMonitor();
+        }, DispatcherPriority.Background);
 
     protected override void OnContentRendered(EventArgs e)
     {

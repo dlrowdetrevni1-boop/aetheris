@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 
 namespace DlrowOptimizer;
 
@@ -38,6 +38,8 @@ public sealed class DynamicGameWatcherService : IDisposable
     private Timer? _timer;
     private bool _isWatcherActive;
     private int? _activeGamePid;
+    // Segura o processo do jogo: enquanto o handle está aberto, o identificador não vai para outro processo.
+    private SafeProcessHandle? _activeGameHandle;
     private string? _activeGameName;
     private Guid? _previousScheme;
     private bool _planSwitched;
@@ -96,14 +98,19 @@ public sealed class DynamicGameWatcherService : IDisposable
         {
             if (!_isWatcherActive) return;
 
-            if (_activeGamePid is { } pid)
+            if (_activeGameHandle is { } handle)
             {
-                if (IsProcessRunning(pid)) return;
-                status = Snapshot(Disengage($"{_activeGameName} foi fechado."));
+                var ended = GameProcesses.HasEnded(handle);
+                if (ended == false) return;
+
+                // Sem resposta do Windows o acompanhamento solta o jogo e devolve o plano: nunca fica preso a ele.
+                status = Snapshot(Disengage(ended == true
+                    ? $"{_activeGameName} foi fechado."
+                    : $"O Windows parou de informar se {_activeGameName} está aberto."));
             }
-            else if (GameProcesses.FindFirstWatched() is { } game)
+            else if (GameProcesses.OpenFirstWatched() is { } game)
             {
-                status = Snapshot(Engage(game.Name, game.Pid));
+                status = Snapshot(Engage(game.Name, game.Pid, game.Handle));
             }
         }
         catch (Exception exception)
@@ -118,27 +125,15 @@ public sealed class DynamicGameWatcherService : IDisposable
         if (status is not null) OnStatusChanged?.Invoke(status);
     }
 
-    private static bool IsProcessRunning(int pid)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(pid);
-            return !process.HasExited;
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            return false;
-        }
-    }
-
     /// <summary>
     /// Troca para o plano Alto desempenho, guardando o plano anterior. A troca só conta quando
     /// o Windows confirma o novo plano na releitura.
     /// </summary>
-    private string Engage(string name, int pid)
+    private string Engage(string name, int pid, SafeProcessHandle handle)
     {
         _activeGameName = name;
         _activeGamePid = pid;
+        _activeGameHandle = handle;
         _planSwitched = false;
 
         var current = NativeWin32.GetActivePowerSchemeNative();
@@ -186,6 +181,8 @@ public sealed class DynamicGameWatcherService : IDisposable
             }
         }
 
+        _activeGameHandle?.Dispose();
+        _activeGameHandle = null;
         _activeGamePid = null;
         _activeGameName = null;
         _planSwitched = false;

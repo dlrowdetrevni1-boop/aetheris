@@ -9,8 +9,8 @@ using static DlrowOptimizer.ProcessCreationNative;
 namespace DlrowOptimizer;
 
 /// <summary>O resultado de iniciar um programa a pedido de quem usa o Aetheris.</summary>
-/// <param name="Unelevated">Verdadeiro quando o programa começou sem os privilégios de administrador do Aetheris.</param>
-public sealed record LaunchOutcome(bool Started, bool Unelevated, string? Failure = null);
+/// <param name="Failure">Quando o programa não começou, uma frase que diz por quê.</param>
+public sealed record LaunchOutcome(bool Started, string? Failure = null);
 
 /// <summary>
 /// Inicia programas da pessoa (um jogo, o launcher de uma loja) sem os privilégios de
@@ -22,12 +22,15 @@ public sealed record LaunchOutcome(bool Started, bool Unelevated, string? Failur
 /// <c>PROC_THREAD_ATTRIBUTE_PARENT_PROCESS</c> do CreateProcess, que só precisa do acesso
 /// PROCESS_CREATE_PROCESS ao Explorador.
 ///
-/// Quando não há Explorador para servir de pai (outra shell, sessão sem área de trabalho), o
-/// programa é iniciado direto e o resultado diz que ficou elevado.
+/// Quando o processo não pode ser criado como filho do Explorador (outra shell, sessão sem área
+/// de trabalho, recusa do Windows), o programa não é iniciado: o resultado diz por quê. Só quando o
+/// Aetheris não está elevado o programa é iniciado direto, porque não há elevação para herdar.
 /// </summary>
 public static class UnelevatedLauncher
 {
     private const uint ProcessCreateProcess = 0x0080;
+    private const int ErrorFileNotFound = 2;
+    private const int ErrorPathNotFound = 3;
     private static readonly IntPtr ParentProcessAttribute = 0x00020000;
 
     private static string ExplorerPath =>
@@ -40,8 +43,8 @@ public static class UnelevatedLauncher
         var commandLine = string.IsNullOrWhiteSpace(arguments) ? $"\"{fileName}\"" : $"\"{fileName}\" {arguments}";
         var directory = workingDirectory ?? Path.GetDirectoryName(fileName);
 
-        if (ProcessRunner.IsAdministrator() && TryStartAsShellChild(commandLine, directory))
-            return new LaunchOutcome(true, true);
+        if (ProcessRunner.IsAdministrator())
+            return StartAsShellChild(commandLine, directory);
 
         return StartDirect(new ProcessStartInfo(fileName, arguments ?? string.Empty)
         {
@@ -58,41 +61,40 @@ public static class UnelevatedLauncher
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
 
-        if (ProcessRunner.IsAdministrator() && TryStartAsShellChild($"\"{ExplorerPath}\" \"{target}\"", null))
-            return new LaunchOutcome(true, true);
+        if (ProcessRunner.IsAdministrator())
+            return StartAsShellChild($"\"{ExplorerPath}\" \"{target}\"", null);
 
         return StartDirect(new ProcessStartInfo(target) { UseShellExecute = true });
     }
 
+    /// <summary>Só para quando o Aetheris não está elevado: o programa herda o token normal da pessoa.</summary>
     private static LaunchOutcome StartDirect(ProcessStartInfo startInfo)
     {
-        var elevated = ProcessRunner.IsAdministrator();
         try
         {
             using var process = Process.Start(startInfo);
-            if (elevated) AppLogger.Warning("Programa iniciado com os privilégios do Aetheris: não há Explorador de Arquivos para servir de pai", startInfo.FileName);
-            return new LaunchOutcome(true, !elevated);
+            return new LaunchOutcome(true);
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or FileNotFoundException)
         {
             AppLogger.Warning("O Windows não iniciou o programa", new { destino = startInfo.FileName, erro = exception.Message });
-            return new LaunchOutcome(false, false, exception.Message);
+            return new LaunchOutcome(false, exception.Message);
         }
     }
 
-    private static bool TryStartAsShellChild(string commandLine, string? workingDirectory)
+    private static LaunchOutcome StartAsShellChild(string commandLine, string? workingDirectory)
     {
+        const string noShell = "O Explorador de Arquivos não está aberto para iniciar o programa sem os privilégios de administrador do Aetheris.";
+        const string refused = "O Windows recusou criar o processo sem os privilégios de administrador do Aetheris.";
+
         var shellWindow = GetShellWindow();
-        if (shellWindow == IntPtr.Zero) return false;
+        if (shellWindow == IntPtr.Zero) return NotStarted(noShell, "não há janela do Explorador de Arquivos", 0);
         GetWindowThreadProcessId(shellWindow, out var shellProcessId);
-        if (shellProcessId == 0) return false;
+        if (shellProcessId == 0) return NotStarted(noShell, "a janela do Explorador de Arquivos não tem processo", 0);
 
         using var shell = OpenProcess(ProcessCreateProcess, false, shellProcessId);
         if (shell.IsInvalid)
-        {
-            AppLogger.Warning("O Explorador de Arquivos não pôde servir de pai do novo processo", new { erro = Marshal.GetLastWin32Error() });
-            return false;
-        }
+            return NotStarted(refused, "o Explorador de Arquivos não pôde servir de pai do novo processo", Marshal.GetLastWin32Error());
 
         var attributes = IntPtr.Zero;
         var attributesInitialized = false;
@@ -106,11 +108,12 @@ public static class UnelevatedLauncher
             var size = IntPtr.Zero;
             InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
             attributes = Marshal.AllocHGlobal(size);
-            if (!InitializeProcThreadAttributeList(attributes, 1, 0, ref size)) return false;
+            if (!InitializeProcThreadAttributeList(attributes, 1, 0, ref size))
+                return NotStarted(refused, "a lista de atributos do novo processo não foi criada", Marshal.GetLastWin32Error());
             attributesInitialized = true;
 
             if (!UpdateProcThreadAttribute(attributes, 0, ParentProcessAttribute, parent, IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
-                return false;
+                return NotStarted(refused, "o Explorador de Arquivos não foi aceito como pai do novo processo", Marshal.GetLastWin32Error());
 
             var startup = new StartupInfoEx { lpAttributeList = attributes };
             startup.StartupInfo.cb = Marshal.SizeOf<StartupInfoEx>();
@@ -121,13 +124,14 @@ public static class UnelevatedLauncher
             if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, CreateNewConsole | ExtendedStartupInfoPresent,
                     IntPtr.Zero, string.IsNullOrWhiteSpace(workingDirectory) ? null : workingDirectory, ref startup, out var information))
             {
-                AppLogger.Warning("O Windows não criou o processo como filho do Explorador de Arquivos", new { erro = Marshal.GetLastWin32Error() });
-                return false;
+                var error = Marshal.GetLastWin32Error();
+                return NotStarted(error is ErrorFileNotFound or ErrorPathNotFound ? "O arquivo do programa não foi encontrado." : refused,
+                    "o Windows não criou o processo como filho do Explorador de Arquivos", error);
             }
 
             CloseHandle(information.hThread);
             CloseHandle(information.hProcess);
-            return true;
+            return new LaunchOutcome(true);
         }
         finally
         {
@@ -135,6 +139,13 @@ public static class UnelevatedLauncher
             if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes);
             Marshal.FreeHGlobal(parent);
         }
+    }
+
+    // Com o Aetheris elevado não há início direto: o programa herdaria o token de administrador.
+    private static LaunchOutcome NotStarted(string failure, string cause, int error)
+    {
+        AppLogger.Warning("O programa não foi iniciado sem os privilégios do Aetheris", new { causa = cause, erro = error });
+        return new LaunchOutcome(false, failure);
     }
 
     [DllImport("user32.dll")]

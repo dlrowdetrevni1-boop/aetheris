@@ -26,6 +26,10 @@ public partial class MainWindow
 
     private void ShowGameWatcherStatus(GameWatcherStatus status)
     {
+        // Um aviso do timer pode chegar depois do aviso de um Stop ou Start que veio em seguida:
+        // o que não bate mais com o serviço já foi substituído e não volta para a tela.
+        if (status.IsRunning != _gameWatcherService.IsRunning) return;
+
         _synchronizingProUi = true;
         ProWatcherToggle.IsChecked = status.IsRunning;
         _synchronizingProUi = false;

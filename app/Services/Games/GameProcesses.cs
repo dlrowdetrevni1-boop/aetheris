@@ -39,6 +39,10 @@ public static class GameProcesses
     private const uint RealtimePriorityClass = 0x00000100;
     private const uint AboveNormalPriorityClass = 0x00008000;
     private const uint StillActive = 259;
+    private const uint Synchronize = 0x00100000;
+    private const uint WaitObject0 = 0x00000000;
+    private const uint WaitTimeout = 0x00000102;
+    private const int ErrorInvalidParameter = 87;
 
     private static readonly string[] JavaHosts = ["javaw", "java"];
 
@@ -48,6 +52,10 @@ public static class GameProcesses
     // é que diz se é o jogo. A chave junta o identificador com o início do processo, porque o
     // Windows reaproveita identificadores.
     private static readonly ConcurrentDictionary<(int Pid, long Start), string?> JavaGames = new();
+
+    // Processos que o Windows não deixou acompanhar: cada um vai para o registro uma vez só,
+    // e não a cada verificação do acompanhamento.
+    private static readonly ConcurrentDictionary<int, byte> RefusedWatch = new();
 
     /// <summary>Para cada jogo da biblioteca que está aberto, os identificadores dos processos dele.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<int>> ReadLibrary()
@@ -64,10 +72,51 @@ public static class GameProcesses
         return running.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<int>)pair.Value.Order().ToList(), StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>O primeiro jogo reconhecido que está aberto, com o nome que a tela mostra.</summary>
-    public static (string Name, int Pid)? FindFirstWatched()
+    /// <summary>
+    /// O primeiro jogo reconhecido que está aberto e que o Windows deixa acompanhar, com o nome que
+    /// a tela mostra e o handle que segura o processo. Um jogo que não abre para isso não esconde
+    /// os outros.
+    /// </summary>
+    public static (string Name, int Pid, SafeProcessHandle Handle)? OpenFirstWatched()
     {
-        foreach (var (entry, pid) in Scan()) return (entry.DisplayName, pid);
+        foreach (var (entry, pid) in Scan())
+        {
+            if (OpenToWatch(pid) is { } handle) return (entry.DisplayName, pid, handle);
+        }
+
+        return null;
+    }
+
+    /// <summary>Se o processo de um handle de <see cref="OpenFirstWatched"/> terminou; nulo quando o Windows não responde.</summary>
+    public static bool? HasEnded(SafeProcessHandle handle)
+    {
+        var result = WaitForSingleObject(handle, 0);
+        if (result == WaitTimeout) return false;
+        if (result == WaitObject0) return true;
+        AppLogger.Warning("O Windows não informou se o jogo acompanhado continua aberto", new { erro = Marshal.GetLastWin32Error() });
+        return null;
+    }
+
+    /// <summary>
+    /// Abre o processo só para saber quando ele termina, ou devolve nulo quando ele já terminou ou o
+    /// Windows nega o acesso. Enquanto o handle está aberto, o Windows não dá o identificador dele a
+    /// outro processo.
+    /// </summary>
+    private static SafeProcessHandle? OpenToWatch(int pid)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation | Synchronize, false, pid);
+        if (handle.IsInvalid)
+        {
+            // Erro 87 quer dizer que o processo fechou entre a lista e a abertura.
+            var error = Marshal.GetLastWin32Error();
+            if (error != ErrorInvalidParameter && RefusedWatch.TryAdd(pid, 0))
+                AppLogger.Warning("O Windows não deixou acompanhar um jogo aberto", new { processo = pid, erro = error });
+            handle.Dispose();
+            return null;
+        }
+
+        if (HasEnded(handle) == false) return handle;
+        handle.Dispose();
         return null;
     }
 
@@ -293,6 +342,9 @@ public static class GameProcesses
 
     private static bool HasExited(SafeProcessHandle handle) =>
         GetExitCodeProcess(handle, out var exitCode) && exitCode != StillActive;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle hHandle, uint dwMilliseconds);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint GetPriorityClass(SafeProcessHandle hProcess);
