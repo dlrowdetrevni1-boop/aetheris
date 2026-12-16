@@ -53,9 +53,14 @@ public sealed class OptimizationController
         "Aetheris",
         "optimization-service-backup.json");
 
-    /// <summary>Obtém o estado de todas as otimizações disponíveis.</summary>
+    private readonly WriteCounter _writes = new();
+
+    /// <summary>
+    /// Obtém o estado de todas as otimizações disponíveis. A leitura que cruza uma gravação deste
+    /// controlador é refeita, então o que volta nunca é de antes de uma gravação já terminada.
+    /// </summary>
     public Task<IReadOnlyList<OptimizationToggleStatus>> GetAllOptimizationStatusAsync(CancellationToken cancellationToken = default) =>
-        Task.Run<IReadOnlyList<OptimizationToggleStatus>>(() =>
+        _writes.ReadAsync(() => Task.Run<IReadOnlyList<OptimizationToggleStatus>>(() =>
         {
             var statuses = new List<OptimizationToggleStatus>(OptionKeys.Count);
             foreach (var optionKey in OptionKeys)
@@ -64,7 +69,7 @@ public sealed class OptimizationController
                 statuses.Add(GetStatusCore(optionKey, cancellationToken));
             }
             return statuses;
-        }, cancellationToken);
+        }, cancellationToken));
 
     /// <summary>Obtém o estado atual de uma otimização.</summary>
     public Task<OptimizationToggleStatus> GetOptimizationStatus(string optionKey, CancellationToken cancellationToken = default) =>
@@ -79,7 +84,7 @@ public sealed class OptimizationController
         Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return ApplyCore(optionKey, state, cancellationToken);
+            return _writes.Track(() => ApplyCore(optionKey, state, cancellationToken));
         }, cancellationToken);
 
     /// <summary>Obtém em JSON o estado de todas as otimizações.</summary>

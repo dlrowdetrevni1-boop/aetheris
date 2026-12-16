@@ -74,13 +74,19 @@ public sealed class CustomizationController
         new("Spotlight", "Desativar Windows Spotlight", "A tela de bloqueio para de trocar imagens e de mostrar dicas.", false, true),
     };
 
-    /// <summary>Lê os estados das opções informadas sem bloquear a interface.</summary>
+    private readonly WriteCounter _writes = new();
+
+    /// <summary>
+    /// Lê os estados das opções informadas sem bloquear a interface. A leitura que cruza uma
+    /// gravação deste controlador é refeita, então o que volta nunca é de antes de uma gravação já
+    /// terminada.
+    /// </summary>
     public Task<IReadOnlyList<CustomizationStatus>> ReadAsync(IEnumerable<CustomizationOption> options, CancellationToken cancellationToken = default) =>
-        Task.Run<IReadOnlyList<CustomizationStatus>>(() => options.Select(ReadCore).ToList(), cancellationToken);
+        _writes.ReadAsync(() => Task.Run<IReadOnlyList<CustomizationStatus>>(() => options.Select(ReadCore).ToList(), cancellationToken));
 
     /// <summary>Aplica ou restaura uma opção de personalização.</summary>
     public Task<CustomizationResult> ApplyAsync(string key, bool enabled, int? contextMenuDelay = null, CancellationToken cancellationToken = default) =>
-        Task.Run(() => ApplyCore(key, enabled, contextMenuDelay), cancellationToken);
+        Task.Run(() => _writes.Track(() => ApplyCore(key, enabled, contextMenuDelay)), cancellationToken);
 
     private static CustomizationStatus ReadCore(CustomizationOption option)
     {

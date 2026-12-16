@@ -267,12 +267,13 @@ public partial class MainWindow
             }
             foreach (var pair in _customizationControls)
             {
-                if (!_customizationStatuses.TryGetValue(pair.Key, out var status)) continue;
+                // A linha que está sendo gravada fica com quem a grava: o fim da gravação mostra o que o Windows respondeu.
+                if (_customizationApplying.Contains(pair.Key) || !_customizationStatuses.TryGetValue(pair.Key, out var status)) continue;
                 pair.Value.Toggle.IsChecked = status.Enabled;
                 SyncCustomizationToggle(pair.Key, pair.Value.Toggle, status);
                 SetRowState(pair.Value.Tag, status.Enabled);
             }
-            if (_contextMenuDelaySelector is not null && _customizationStatuses.TryGetValue("ContextMenuDelay", out var menuDelay))
+            if (_contextMenuDelaySelector is not null && !_customizationApplying.Contains("ContextMenuDelay") && _customizationStatuses.TryGetValue("ContextMenuDelay", out var menuDelay))
             {
                 ShowMenuDelay(menuDelay.Value);
                 _contextMenuDelaySelector.IsEnabled = menuDelay.Available;

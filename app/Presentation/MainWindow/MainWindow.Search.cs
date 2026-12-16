@@ -38,8 +38,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Um resultado. <see cref="Open"/> leva à tela dele, já na aba certa quando ele fica numa;
-    /// <see cref="Target"/> é o elemento que recebe a rolagem e o realce.
+    /// Um resultado. <see cref="Open"/> leva à tela dele, já na aba certa quando ele fica numa.
+    /// <see cref="Target"/> é o elemento que recebe o foco: o botão da aba, num resultado que é
+    /// uma aba, ou a seção ou linha, que também recebe a rolagem e o realce.
     /// </summary>
     private sealed record SearchEntry(
         SearchKind Kind,
@@ -67,7 +68,7 @@ public partial class MainWindow
         {
             if (tab is not { Tag: string key, Content: string label }) continue;
             FrameworkElement? content = key == "Basic" ? OptimizationBasicPanel : _optimizationSections.GetValueOrDefault(key);
-            AddSearchTab("Otimizações", label, content, () => OpenOptimizationPageAsync(key));
+            AddSearchTab("Otimizações", tab, label, content, () => OpenOptimizationPageAsync(key));
         }
 
         AddSearchPage(nameof(WindowsAppsPage), "Debloat", content: null);
@@ -80,7 +81,7 @@ public partial class MainWindow
                  })
         {
             if (tab is not { Tag: string key, Content: string label }) continue;
-            AddSearchTab("Debloat", label, content, async () =>
+            AddSearchTab("Debloat", tab, label, content, async () =>
             {
                 await SwitchPageAsync(nameof(WindowsAppsPage));
                 SetDebloatTab(key);
@@ -110,9 +111,9 @@ public partial class MainWindow
     }
 
     /// <summary>Uma aba de uma tela e o que há dentro dela; <paramref name="open"/> abre a tela já nessa aba.</summary>
-    private void AddSearchTab(string pageTitle, string tabTitle, FrameworkElement? content, Func<Task> open)
+    private void AddSearchTab(string pageTitle, Button tab, string tabTitle, FrameworkElement? content, Func<Task> open)
     {
-        _searchEntries.Add(new SearchEntry(SearchKind.Place, tabTitle, $"Aba de {pageTitle}", open, null, SearchText.Fold(tabTitle), SearchText.Fold($"{tabTitle} {pageTitle}")));
+        _searchEntries.Add(new SearchEntry(SearchKind.Place, tabTitle, $"Aba de {pageTitle}", open, tab, SearchText.Fold(tabTitle), SearchText.Fold($"{tabTitle} {pageTitle}")));
         if (content is not null) AddSearchContent(content, $"{pageTitle}, aba {tabTitle}", open);
     }
 
@@ -340,11 +341,12 @@ public partial class MainWindow
             }
 
             target.BringIntoView();
-            // Uma linha de ação é ela mesma o controle; nas outras o foco vai para o primeiro controle dentro.
-            if (target is Control { Focusable: true, IsEnabled: true } row) row.Focus();
+            // Uma aba ou uma linha de ação já é o controle; nos outros destinos o foco vai para o primeiro controle dentro.
+            if (target is Control { Focusable: true, IsEnabled: true } itself) itself.Focus();
             else if (FindSearchFocusTarget(target) is { } control) control.Focus();
             else FocusCurrentPage();
-            FlashSearchTarget(target);
+            // A aba aberta já aparece marcada; o realce é para o que fica no meio de uma tela.
+            if (entry.Kind != SearchKind.Place) FlashSearchTarget(target);
         }
         catch (Exception exception)
         {

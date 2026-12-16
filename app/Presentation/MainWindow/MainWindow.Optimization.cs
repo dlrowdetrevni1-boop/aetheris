@@ -249,7 +249,8 @@ public partial class MainWindow
             _synchronizingControllerUi = true;
             foreach (var pair in _controllerControls)
             {
-                if (!_controllerStatuses.TryGetValue(pair.Key, out var status)) continue;
+                // A linha que está sendo gravada fica com quem a grava: o fim da gravação mostra o que o Windows respondeu.
+                if (_controllerApplying.Contains(pair.Key) || !_controllerStatuses.TryGetValue(pair.Key, out var status)) continue;
                 var shown = status.Available && !_unavailableOptimizationOptions.Contains(pair.Key);
                 if (_controllerRows.TryGetValue(pair.Key, out var row)) row.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
                 if (!shown)

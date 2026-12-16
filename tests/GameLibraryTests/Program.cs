@@ -3,9 +3,10 @@ using System.Text;
 /// <summary>
 /// Testa o que a tela Jogos usa. Primeiro a lógica, com pastas temporárias no lugar das lojas e
 /// dos jogos: leitura e escrita dos arquivos de configuração, cópia e desfazer, e a detecção de
-/// instalações; junto vão as frases do Reparo e do ponto de restauração, que são lógica pura
-/// também. Depois o Windows desta máquina: o menu Iniciar, o reconhecimento de processos, a
-/// prioridade e o início de um programa sem herdar a elevação.
+/// instalações; junto vão as frases do Reparo e do ponto de restauração e a regra das leituras
+/// que cruzam uma gravação, que são lógica pura também. Depois o Windows desta máquina: o menu
+/// Iniciar, o reconhecimento de processos, a prioridade e o início de um programa sem herdar a
+/// elevação.
 /// </summary>
 internal static class Program
 {
@@ -31,6 +32,7 @@ internal static class Program
         LibraryTests.Run(run);
         RepairTextTests.Run(run);
         RestorePointTests.Run(run);
+        WriteCounterTests.Run(run);
         if (OperatingSystem.IsWindows()) WindowsTests.Run(run);
         else run.Skip("Menu Iniciar, processos, prioridade e início de programas", "precisa do Windows");
 
