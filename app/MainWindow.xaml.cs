@@ -106,6 +106,10 @@ public partial class MainWindow : Window
             await RefreshMetricsAsync();
             _unavailableOptimizationOptions.UnionWith(await UnavailableFeatureStore.LoadAsync());
             await RefreshOptimizationStateAsync();
+            // A contagem da tela inicial soma as duas leituras; sem esta, o número mudava
+            // sozinho na primeira visita a Otimizações.
+            await RefreshOptimizationControllerStateAsync();
+            MarkHomeStateRead();
             await RefreshCustomizationStateAsync();
             await RefreshHardwareStateAsync();
         }
@@ -117,6 +121,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            MarkHomeStateRead();
             // Mantém as métricas ativas mesmo quando uma consulta inicial falha.
             if (!_metricsTimer.IsEnabled) _metricsTimer.Start();
         }
@@ -604,9 +609,6 @@ public partial class MainWindow : Window
         }
         else if (pageName == nameof(NetworkPage))
         {
-            NetworkPage.IsEnabled = true;
-            NetworkStateText.Text = "Consultando o adaptador ativo...";
-            DnsStatusText.Text = "DNS atual: verificando";
             _ = RefreshNetworkStateAsync();
         }
         else if (pageName == nameof(StoragePage))

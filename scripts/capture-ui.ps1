@@ -66,6 +66,15 @@ function Open-Step([string]$Step, [int]$WaitMs) {
     Start-Sleep -Milliseconds $WaitMs
 }
 
+# Leva uma área de rolagem até o fim, para a captura mostrar o que fica abaixo da primeira dobra.
+function Scroll-ToEnd([string]$AutomationId) {
+    $scroll = Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $AutomationId
+    if (-not $scroll) { throw "Área de rolagem não encontrada: $AutomationId" }
+    $pattern = $scroll.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
+    Start-Sleep -Milliseconds 500
+}
+
 function Save-Capture([string]$Name) {
     if ($process.HasExited) { throw "O Aetheris encerrou antes da captura '$Name' (código $($process.ExitCode))." }
     $bounds = $window.Current.BoundingRectangle
@@ -152,6 +161,13 @@ try {
     Start-Sleep -Milliseconds 900
     Save-Capture '06d-debloat-filtro'
     $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
+
+    # Rede: o teste de conexão escreve o resultado na própria linha (quatro envios de até 2 s cada);
+    # o fim da tela traz as ferramentas do Windows.
+    Open-Step 'Rede' 2500
+    Open-Step '#NetworkPingButton' 9500
+    Scroll-ToEnd 'NetworkScroll'
+    Save-Capture '07a-rede-teste'
 
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
     Open-Step 'Início' 600

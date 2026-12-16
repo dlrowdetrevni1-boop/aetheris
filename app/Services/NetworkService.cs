@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -14,7 +16,24 @@ public sealed record NetworkState(
     bool AutoTuningNormal,
     bool BandwidthThrottlingDisabled,
     bool EcnEnabled,
-    string DnsSummary);
+    DnsState Dns);
+
+/// <summary>Um par de servidores DNS públicos que o usuário pode escolher.</summary>
+public sealed record DnsProfile(string Name, string Primary, string Secondary)
+{
+    /// <summary>O nome é o que um leitor de tela anuncia para o item da lista.</summary>
+    public override string ToString() => Name;
+}
+
+/// <summary>
+/// DNS IPv4 do adaptador que leva o tráfego para fora. <see cref="Manual"/> é nulo quando o
+/// Registro não diz se os servidores foram digitados ou vieram do roteador;
+/// <see cref="Profile"/> é o perfil conhecido que usa exatamente esses servidores.
+/// </summary>
+public sealed record DnsState(string? Adapter, IReadOnlyList<string> Servers, bool? Manual, DnsProfile? Profile)
+{
+    public static DnsState None { get; } = new(null, Array.Empty<string>(), null, null);
+}
 
 /// <summary>
 /// Resultado de uma ação de rede. <see cref="Detail"/> contém apenas o diagnóstico
@@ -26,8 +45,11 @@ public sealed record NetworkActionResult(bool Success, string Message, string De
     public static NetworkActionResult Fail(string message, string detail = "") => new(false, message, detail);
 }
 
-/// <summary>Resumo de um teste de ping.</summary>
-public sealed record PingSummary(string Host, int Sent, int Received, double AverageMs, double LossPercent);
+/// <summary>Resumo de um teste de ping. Os tempos valem só quando alguma resposta chegou.</summary>
+public sealed record PingSummary(string Host, int Sent, int Received, double AverageMs, long MinMs, long MaxMs)
+{
+    public int Lost => Sent - Received;
+}
 
 /// <summary>
 /// Ajustes de rede: DNS, Nagle, Auto-Tuning, Bandwidth Throttling e ECN.
@@ -54,13 +76,14 @@ public sealed class NetworkService
 
     public bool HasBufferBackup => File.Exists(BufferBackupPath);
 
-    private static readonly IReadOnlyDictionary<string, string[]> PerfisDns = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Os perfis oferecidos na tela, na ordem em que aparecem.</summary>
+    public static IReadOnlyList<DnsProfile> DnsProfiles { get; } = new DnsProfile[]
     {
-        ["Cloudflare"] = new[] { "1.1.1.1", "1.0.0.1" },
-        ["Google"] = new[] { "8.8.8.8", "8.8.4.4" },
-        ["Quad9"] = new[] { "9.9.9.9", "149.112.112.112" },
-        ["OpenDNS"] = new[] { "208.67.222.222", "208.67.220.220" },
-        ["AdGuard"] = new[] { "94.140.14.14", "94.140.15.15" }
+        new("Cloudflare", "1.1.1.1", "1.0.0.1"),
+        new("Google", "8.8.8.8", "8.8.4.4"),
+        new("Quad9", "9.9.9.9", "149.112.112.112"),
+        new("OpenDNS", "208.67.222.222", "208.67.220.220"),
+        new("AdGuard", "94.140.14.14", "94.140.15.15")
     };
 
     // ------------------------------------------------------------------ leitura
@@ -79,15 +102,22 @@ public sealed class NetworkService
         // por linha, procurando o rótulo em pt-BR ou en-US e o valor após o ":".
         var autoTuning = CasarLinha(texto, new[] { "auto-tuning", "ajuste automático", "ajuste automatico" }, new[] { "normal" });
         var ecn = CasarLinha(texto, new[] { "ecn" }, new[] { "enabled", "habilitado", "ativado" });
+        // Sem as duas linhas não há como saber o estado: melhor dizer que a leitura falhou do
+        // que mostrar "desativado" para um ajuste que pode estar ligado.
+        if (autoTuning is null || ecn is null)
+        {
+            throw new InvalidOperationException("O netsh não informou o ajuste automático da janela nem o ECN.");
+        }
 
-        return new NetworkState(nagle, autoTuning, throttling, ecn, DescreverDns());
+        return new NetworkState(nagle, autoTuning.Value, throttling, ecn.Value, LerDns());
     }, cancellationToken);
 
     /// <summary>
-    /// Procura uma linha "rótulo : valor" na saída do netsh em que o rótulo contenha
-    /// um dos termos aceitos e o valor comece por um dos esperados.
+    /// Procura uma linha "rótulo : valor" na saída do netsh em que o rótulo contenha um dos
+    /// termos aceitos e diz se o valor começa por um dos esperados. Devolve nulo quando
+    /// nenhuma linha tem o rótulo.
     /// </summary>
-    private static bool CasarLinha(string saida, string[] rotulos, string[] valores)
+    private static bool? CasarLinha(string saida, string[] rotulos, string[] valores)
     {
         foreach (var linha in saida.Split('\n'))
         {
@@ -100,7 +130,7 @@ public sealed class NetworkService
 
             return valores.Any(esperado => valor.StartsWith(esperado, StringComparison.OrdinalIgnoreCase));
         }
-        return false;
+        return null;
     }
 
     private static bool LerNagleDesativado()
@@ -117,80 +147,103 @@ public sealed class NetworkService
         return false;
     }
 
-    private static string DescreverDns()
+    private static DnsState LerDns()
     {
         try
         {
-            var adaptador = NetworkInterface.GetAllNetworkInterfaces()
-                .FirstOrDefault(a => a.OperationalStatus == OperationalStatus.Up
-                                     && a.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                                     && a.NetworkInterfaceType != NetworkInterfaceType.Tunnel);
-            if (adaptador is null) return "nenhum adaptador ativo";
+            var adaptador = AdaptadorAtivo();
+            if (adaptador is null) return DnsState.None;
 
             var servidores = adaptador.GetIPProperties().DnsAddresses
-                .Where(e => e.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                .Where(e => e.AddressFamily == AddressFamily.InterNetwork)
                 .Select(e => e.ToString())
                 .ToList();
+            var perfil = DnsProfiles.FirstOrDefault(p =>
+                servidores.Count == 2 && servidores.Contains(p.Primary) && servidores.Contains(p.Secondary));
 
-            return servidores.Count == 0
-                ? $"{adaptador.Name} sem DNS IPv4 definido"
-                : $"{string.Join(", ", servidores)} ({adaptador.Name})";
+            return new DnsState(adaptador.Name, servidores, LerDnsManual(adaptador), perfil);
         }
-        catch (Exception exception) { return "indisponível: " + exception.Message; }
+        catch (Exception exception)
+        {
+            Trace.WriteLine($"[dlrow] NetworkService não leu o DNS do adaptador ativo: {exception.Message}");
+            return DnsState.None;
+        }
     }
 
-    private static string? NomeAdaptadorAtivo()
+    /// <summary>
+    /// O Windows guarda em <c>NameServer</c> os servidores digitados para a interface e deixa o
+    /// valor vazio quando eles vêm do DHCP (esses ficam em <c>DhcpNameServer</c>).
+    /// </summary>
+    private static bool? LerDnsManual(NetworkInterface adaptador)
+    {
+        var caminho = $@"{TcpipInterfaces}\{adaptador.Id}";
+        if (!RegistryService.KeyExists(Registry.LocalMachine, caminho)) return null;
+        return !string.IsNullOrWhiteSpace(RegistryService.ReadString(Registry.LocalMachine, caminho, "NameServer"));
+    }
+
+    /// <summary>
+    /// O adaptador que leva o tráfego para fora. Com Hyper-V, WSL ou uma VPN instalados há
+    /// vários adaptadores ligados ao mesmo tempo; o que tem gateway IPv4 é o da conexão real.
+    /// </summary>
+    private static NetworkInterface? AdaptadorAtivo()
     {
         try
         {
-            return NetworkInterface.GetAllNetworkInterfaces()
-                .FirstOrDefault(a => a.OperationalStatus == OperationalStatus.Up
-                                     && a.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                                     && a.NetworkInterfaceType != NetworkInterfaceType.Tunnel)?.Name;
+            var ligados = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(a => a.OperationalStatus == OperationalStatus.Up
+                            && a.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                            && a.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
+                .ToList();
+            return ligados.FirstOrDefault(TemGatewayIpv4) ?? ligados.FirstOrDefault();
         }
         catch { return null; }
     }
 
+    private static bool TemGatewayIpv4(NetworkInterface adaptador)
+    {
+        try
+        {
+            return adaptador.GetIPProperties().GatewayAddresses
+                .Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+        }
+        catch { return false; }
+    }
+
     // ---------------------------------------------------------------------- DNS
 
-    public async Task<NetworkActionResult> ApplyDnsAsync(string profile)
+    public async Task<NetworkActionResult> ApplyDnsAsync(DnsProfile profile)
     {
-        if (!PerfisDns.TryGetValue(profile, out var servidores))
-        {
-            return NetworkActionResult.Fail($"Perfil DNS desconhecido: {profile}.");
-        }
-
-        var adaptador = NomeAdaptadorAtivo();
+        var adaptador = AdaptadorAtivo()?.Name;
         if (adaptador is null) return NetworkActionResult.Fail("Nenhum adaptador de rede ativo foi encontrado.");
 
-        var primeiro = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" static {servidores[0]} primary", $"DNS primário {servidores[0]}").ConfigureAwait(false);
+        var primeiro = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" static {profile.Primary} primary", $"DNS primário {profile.Primary}").ConfigureAwait(false);
         if (!primeiro.Success) return primeiro;
 
-        var segundo = await ExecutarAsync("netsh.exe", $"interface ip add dns name=\"{adaptador}\" {servidores[1]} index=2", $"DNS secundário {servidores[1]}").ConfigureAwait(false);
+        var segundo = await ExecutarAsync("netsh.exe", $"interface ip add dns name=\"{adaptador}\" {profile.Secondary} index=2", $"DNS secundário {profile.Secondary}").ConfigureAwait(false);
         if (!segundo.Success) return segundo;
 
         await ProcessRunner.RunCommandAsync("ipconfig.exe", "/flushdns", elevated: false, timeoutMs: 15000).ConfigureAwait(false);
-        return NetworkActionResult.Ok($"DNS {profile} aplicado em {adaptador}: {string.Join(" e ", servidores)}.");
+        return NetworkActionResult.Ok($"{adaptador} passou a usar o DNS {profile.Name}: {profile.Primary} e {profile.Secondary}.");
     }
 
     public async Task<NetworkActionResult> RestoreDhcpAsync()
     {
-        var adaptador = NomeAdaptadorAtivo();
+        var adaptador = AdaptadorAtivo()?.Name;
         if (adaptador is null) return NetworkActionResult.Fail("Nenhum adaptador de rede ativo foi encontrado.");
 
-        var resultado = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" dhcp", "DNS via DHCP").ConfigureAwait(false);
+        var resultado = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" dhcp", "DNS automático").ConfigureAwait(false);
         if (!resultado.Success) return resultado;
 
         await ProcessRunner.RunCommandAsync("ipconfig.exe", "/flushdns", elevated: false, timeoutMs: 15000).ConfigureAwait(false);
-        return NetworkActionResult.Ok($"DNS de {adaptador} devolvido ao DHCP.");
+        return NetworkActionResult.Ok($"{adaptador} voltou a usar o DNS informado pela rede.");
     }
 
     public async Task<NetworkActionResult> FlushDnsAsync()
     {
         var resultado = await ProcessRunner.RunCommandAsync("ipconfig.exe", "/flushdns", elevated: false, timeoutMs: 15000).ConfigureAwait(false);
         return resultado.ExitCode == 0 && resultado.Started
-            ? NetworkActionResult.Ok("Cache DNS do resolvedor foi limpo.")
-            : NetworkActionResult.Fail("Não foi possível limpar o cache DNS.", Detalhar(resultado));
+            ? NetworkActionResult.Ok("O cache de nomes do Windows foi limpo.")
+            : NetworkActionResult.Fail("Não foi possível limpar o cache de nomes.", Detalhar(resultado));
     }
 
     // -------------------------------------------------------------------- Nagle
@@ -451,7 +504,7 @@ public sealed class NetworkService
         if (!winsock.Success) return winsock;
         var ip = await ExecutarAsync("netsh.exe", "int ip reset", "Pilha IP resetada").ConfigureAwait(false);
         return ip.Success
-            ? NetworkActionResult.Ok("Winsock e pilha IP resetados. Reinicie o computador para concluir.")
+            ? NetworkActionResult.Ok("Winsock e TCP/IP redefinidos. Reinicie o computador para concluir.")
             : ip;
     }
 
@@ -460,36 +513,29 @@ public sealed class NetworkService
         const string script = "Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Restart-NetAdapter -Confirm:$false";
         var resultado = await ProcessRunner.RunPowerShellAsync(script, elevated: true, timeoutMs: 60000).ConfigureAwait(false);
         return resultado.Started && resultado.ExitCode == 0
-            ? NetworkActionResult.Ok("Adaptadores físicos ativos foram reiniciados.")
+            ? NetworkActionResult.Ok("Os adaptadores físicos ativos foram reiniciados.")
             : NetworkActionResult.Fail("Não foi possível reiniciar os adaptadores.", Detalhar(resultado));
     }
 
     public Task<PingSummary> PingAsync(string? host, int tentativas = 4) => Task.Run(() =>
     {
         var destino = string.IsNullOrWhiteSpace(host) ? "1.1.1.1" : host.Trim();
-        var enviados = 0;
-        var recebidos = 0;
-        var somaMs = 0L;
+        var tempos = new List<long>(tentativas);
 
         using var ping = new Ping();
         for (var i = 0; i < tentativas; i++)
         {
-            enviados++;
             try
             {
                 var resposta = ping.Send(destino, 2000);
-                if (resposta?.Status == IPStatus.Success)
-                {
-                    recebidos++;
-                    somaMs += resposta.RoundtripTime;
-                }
+                if (resposta?.Status == IPStatus.Success) tempos.Add(resposta.RoundtripTime);
             }
             catch { /* host inválido ou sem rota: conta como perda */ }
         }
 
-        var media = recebidos == 0 ? 0 : (double)somaMs / recebidos;
-        var perda = enviados == 0 ? 100 : (enviados - recebidos) * 100.0 / enviados;
-        return new PingSummary(destino, enviados, recebidos, media, perda);
+        return tempos.Count == 0
+            ? new PingSummary(destino, tentativas, 0, 0, 0, 0)
+            : new PingSummary(destino, tentativas, tempos.Count, tempos.Average(), tempos.Min(), tempos.Max());
     });
 
     // ------------------------------------------------------------------ helpers

@@ -453,6 +453,8 @@ public partial class MainWindow
         }
     }
 
+    private void OpenWindowsAppsSettings_Click(object sender, RoutedEventArgs e) => OpenUri("ms-settings:appsfeatures");
+
     private static string JoinSentences(string message, string detail) =>
         string.IsNullOrWhiteSpace(detail) ? message : $"{EndSentence(message)} {detail}";
 }

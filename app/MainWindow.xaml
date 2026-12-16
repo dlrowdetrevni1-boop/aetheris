@@ -1665,7 +1665,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="DebloatAppsCountText" Text="Lendo o Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="O Windows abre o desinstalador de cada aplicativo. Depois o Aetheris remove as sobras que ele deixou." Style="{StaticResource RowDetail}" />
+                                    <TextBlock Text="O Windows abre o desinstalador de cada um. O Aetheris limpa as sobras depois." Style="{StaticResource RowDetail}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBox x:Name="DebloatAppsSearchBox" Width="230" Style="{StaticResource CleanSearchTextBox}" Tag="Filtrar por nome ou fabricante" MaxLength="60" AutomationProperties.Name="Filtrar aplicativos" TextChanged="DebloatAppsSearch_TextChanged" />
@@ -1869,17 +1869,164 @@
                     </ScrollViewer>
                 </Grid>
                 <Grid x:Name="NetworkPage" Visibility="Collapsed" Margin="34,22,24,14">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0" Margin="0,0,0,14"><TextBlock Text="Rede" Style="{StaticResource PageTitle}" /><TextBlock Text="DNS, TCP/IP e diagnóstico de latência com consulta ativa do Windows." Style="{StaticResource PageLead}" /></StackPanel>
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12" Padding="16"><StackPanel><Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center"><ProgressBar x:Name="NetworkLoadingSpinner" Width="34" Height="4" IsIndeterminate="True" Style="{StaticResource FluidLoader}" Visibility="Visible" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock x:Name="NetworkStateText" Text="Consultando o adaptador ativo..." TextWrapping="Wrap" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" VerticalAlignment="Center" /></StackPanel><TextBlock x:Name="DnsStatusText" Grid.Column="1" Text="DNS atual: verificando" Style="{StaticResource SmallLabel}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" TextAlignment="Right" Margin="18,0,0,0" /></Grid><Button Content="Atualizar rede" ToolTip="Relê adaptadores, DNS, TCP/IP e Registro em segundo plano sem bloquear a aba." Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Padding="12,7" Margin="0,12,0,0" Click="RefreshNetwork_Click" /></StackPanel></Border>
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Grid Margin="0,0,4,0"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Border x:Name="NetworkDnsCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,6,12"><StackPanel><TextBlock Text="DNS e resolução de nomes" Style="{StaticResource SectionTitle}" /><TextBlock Text="Troca os servidores DNS do adaptador IPv4 ativo; restaure DHCP para voltar ao comportamento original do Windows." FontSize="13.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,12,0,0" /><ComboBox x:Name="DnsProfileCombo" SelectedIndex="0" Margin="0,12,0,0" Padding="8,6"><ComboBoxItem Content="Cloudflare · 1.1.1.1 / 1.0.0.1" Tag="Cloudflare" /><ComboBoxItem Content="Google · 8.8.8.8 / 8.8.4.4" Tag="Google" /><ComboBoxItem Content="Quad9 · 9.9.9.9 / 149.112.112.112" Tag="Quad9" /><ComboBoxItem Content="AdGuard · 94.140.14.14 / 94.140.15.15" Tag="AdGuard" /></ComboBox><StackPanel Orientation="Horizontal" Margin="0,10,0,0"><Button x:Name="ApplyDnsButton" Content="Aplicar DNS" ToolTip="Aplica o perfil selecionado no adaptador IPv4 ativo e limpa o cache local." Style="{StaticResource PrimaryButton}" Padding="12,8" Click="ApplyDns_Click" /><Button x:Name="RestoreDnsButton" Content="Restaurar DHCP" ToolTip="Remove o DNS manual e devolve a resolução ao DHCP da rede." Style="{StaticResource SecondaryButton}" Padding="12,8" Margin="8,0,0,0" Click="RestoreDns_Click" /></StackPanel><Button x:Name="FlushDnsButton" Content="Limpar cache DNS" ToolTip="Executa ipconfig /flushdns para corrigir nomes de domínio armazenados de forma incorreta." Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Padding="12,8" Margin="0,10,0,0" Click="FlushDns_Click" /></StackPanel></Border>
-                        <Border x:Name="NetworkTcpCard" Grid.Row="0" Grid.Column="1" Style="{StaticResource Card}" Margin="6,0,0,12"><StackPanel><TextBlock Text="TCP/IP e latência" Style="{StaticResource SectionTitle}" /><Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Nagle / TCP ACK Frequency" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Grava TcpAckFrequency=1 e TCPNoDelay=1 nas interfaces TCP/IP válidas para enviar pequenos pacotes sem a espera do algoritmo de Nagle." Style="{StaticResource SmallLabel}" /></StackPanel><ToggleButton x:Name="TcpNagleToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" /></Grid><Grid Margin="0,11,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="TCP Window Auto-Tuning" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Ajusta dinamicamente a janela TCP para equilibrar estabilidade e taxa de transferência." Style="{StaticResource SmallLabel}" /></StackPanel><ToggleButton x:Name="TcpAutoTuneToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" /></Grid><Grid Margin="0,11,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Bandwidth Throttling" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Remove a reserva de throttling do perfil multimídia para liberar a banda disponível ao uso ativo." Style="{StaticResource SmallLabel}" /></StackPanel><ToggleButton x:Name="TcpThrottleToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" /></Grid><Grid Margin="0,11,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="ECN Capability" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="ECN sinaliza congestionamento sem descartar pacotes; o estado ativo é confirmado por netsh." Style="{StaticResource SmallLabel}" /></StackPanel><ToggleButton x:Name="TcpEcnToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" /></Grid><TextBlock x:Name="NetworkTcpStatus" Text="Altere um toggle e aplique com confirmação." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,13,0,0" /><StackPanel Orientation="Horizontal" Margin="0,10,0,0"><Button x:Name="ApplyNetworkTcpButton" Content="Aplicar ajustes TCP/IP" ToolTip="Grava Nagle/TCP ACK, Auto-Tuning, Bandwidth Throttling e ECN conforme os toggles selecionados; cada comando possui limite de 3 segundos." Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Padding="12,8" Click="ApplyNetworkTcp_Click" /><ProgressBar x:Name="NetworkTcpSpinner" Width="34" Height="4" IsIndeterminate="True" Style="{StaticResource FluidLoader}" Visibility="Collapsed" Margin="10,0,0,0" VerticalAlignment="Center" /></StackPanel></StackPanel></Border>
-                        <Border x:Name="NetworkPingCard" Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Card}" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Ping e perda de pacotes" Style="{StaticResource SectionTitle}" /><TextBlock Text="Quatro amostras ICMP; a estabilidade é calculada pela perda observada." FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" Margin="0,9,0,0" /><StackPanel Orientation="Horizontal" Margin="0,12,0,0"><TextBox x:Name="NetworkPingHostBox" Text="1.1.1.1" Width="150" Padding="8,6" /><Button Content="Testar ping" ToolTip="Envia quatro amostras ICMP assíncronas e calcula média e perda de pacotes." Style="{StaticResource PrimaryButton}" Padding="12,8" Margin="8,0,0,0" Click="PingNetwork_Click" /></StackPanel><TextBlock x:Name="NetworkPingResult" Text="Nenhum teste executado." FontSize="13.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,10,0,0" /></StackPanel></Grid></Border>
-                        <Border Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock Text="Ferramentas de sistema" Style="{StaticResource SectionTitle}" /><StackPanel Orientation="Horizontal" Margin="0,12,0,0"><Button x:Name="OpenNetworkConnectionsButton" Content="Abrir conexões (ncpa.cpl)" Style="{StaticResource SecondaryButton}" Padding="12,8" Click="OpenNetworkConnections_Click" /><Button Content="Resetar pilha TCP/IP" Style="{StaticResource SecondaryButton}" Padding="12,8" Margin="8,0,0,0" Click="ResetTcpStack_Click" /><Button x:Name="RestartAdaptersButton" Content="Redefinir adaptadores" Style="{StaticResource SecondaryButton}" Padding="12,8" Margin="8,0,0,0" Click="RestartNetworkAdapters_Click" /></StackPanel><TextBlock Text="Resetar a pilha ou reiniciar adaptadores pode interromper a conexão atual." Style="{StaticResource SmallLabel}" Margin="0,10,0,0" /></StackPanel></Border>
-                    </Grid></ScrollViewer>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,22">
+                        <StackPanel>
+                            <TextBlock Text="Rede" Style="{StaticResource PageTitle}" />
+                            <TextBlock Text="O DNS do adaptador em uso, a pilha TCP/IP e um teste de conexão. Os interruptores só são gravados quando você aplica." Style="{StaticResource PageLead}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                            <ProgressBar x:Name="NetworkLoadingSpinner" Width="38" Height="4" IsIndeterminate="True" Style="{StaticResource FluidLoader}" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" />
+                            <Button Content="Atualizar" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Atualizar o estado da rede" Click="RefreshNetwork_Click" />
+                        </StackPanel>
+                    </Grid>
+                    <ScrollViewer x:Name="NetworkScroll" Grid.Row="1" Style="{StaticResource PageScroll}">
+                        <StackPanel Margin="12,0,22,16">
+                            <TextBlock Text="DNS" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Traduz nomes de sites em endereços. Trocar muda o tempo para abrir um site, não o ping dentro da partida." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Servidor DNS" Style="{StaticResource RowTitle}" />
+                                        <TextBlock x:Name="DnsStateText" Text="Lendo o adaptador ativo" Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="DnsProfileCombo" Width="220" ItemsSource="{x:Static dlrow:NetworkService.DnsProfiles}" SelectedIndex="0" AutomationProperties.Name="Servidor DNS para usar" SelectionChanged="DnsProfileCombo_SelectionChanged">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock><Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding Primary, Mode=OneWay, StringFormat='&#x2003;{0}'}" Style="{StaticResource RowSignal}" /></TextBlock>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <Button x:Name="ApplyDnsButton" Content="Usar este DNS" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ApplyDns_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="DNS automático" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="O adaptador volta a usar o servidor informado pela rede, sem endereço fixo." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <Button x:Name="RestoreDnsButton" Grid.Column="1" Content="Voltar ao automático" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Click="RestoreDns_Click" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Cache de nomes" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Apaga os endereços que o Windows guardou. Ajuda quando um site mudou de servidor e parou de abrir." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <Button x:Name="FlushDnsButton" Grid.Column="1" Content="Limpar cache" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" AutomationProperties.Name="Limpar o cache de nomes" Click="FlushDns_Click" />
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="TCP/IP" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Desativar o algoritmo de Nagle" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Pacotes TCP pequenos saem na hora e as confirmações deixam de ser atrasadas. Só muda algo em jogos que usam TCP." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="TcpNagleState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="TcpNagleToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Desativar o algoritmo de Nagle" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource RowTitle}"><Run Text="Manter o ajuste automático da janela TCP" /><Run Text="&#x2003;Recomendado" Style="{StaticResource RowSignalMid}" /></TextBlock>
+                                        <TextBlock Text="O Windows aumenta a janela de recepção conforme a conexão. Desligado, downloads em conexões rápidas ficam mais lentos." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="TcpAutoTuneState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="TcpAutoTuneToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Manter o ajuste automático da janela TCP" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource RowTitle}"><Run Text="Remover o limite de rede durante áudio e vídeo" /><Run Text="&#x2003;Requer reinício" Style="{StaticResource RowSignal}" /></TextBlock>
+                                        <TextBlock Text="Enquanto há mídia tocando, o Windows limita o restante do tráfego de rede. Ligado, esse limite deixa de valer." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="TcpThrottleState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="TcpThrottleToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Remover o limite de rede durante áudio e vídeo" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Ativar ECN" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Roteadores avisam de congestionamento sem descartar pacotes. Alguns equipamentos antigos não lidam bem com isso." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="TcpEcnState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="TcpEcnToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Ativar ECN" Checked="NetworkToggle_Changed" Unchecked="NetworkToggle_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <TextBlock Text="Teste de conexão" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Tempo de resposta" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Quatro envios ao endereço escolhido medem o tempo de ida e volta e a perda." Style="{StaticResource RowDetail}" />
+                                        <TextBlock x:Name="NetworkPingResult" Style="{StaticResource FieldValue}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBox x:Name="NetworkPingHostBox" Width="190" Text="1.1.1.1" MaxLength="253" AutomationProperties.Name="Endereço para o teste" KeyDown="NetworkPingHostBox_KeyDown" />
+                                        <Button x:Name="NetworkPingButton" Content="Testar" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" AutomationProperties.Name="Testar o tempo de resposta" Click="PingNetwork_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="Ferramentas do Windows" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Conexões de rede" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="A lista de adaptadores do Windows, para ativar, desativar ou abrir as propriedades de cada um." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <Button x:Name="OpenNetworkConnectionsButton" Grid.Column="1" Content="Abrir" Style="{StaticResource QuietButton}" VerticalAlignment="Center" AutomationProperties.Name="Abrir as conexões de rede do Windows" Click="OpenNetworkConnections_Click" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource RowTitle}"><Run Text="Reiniciar os adaptadores" /><Run Text="&#x2003;Atenção" Style="{StaticResource RowSignalWarning}" /></TextBlock>
+                                        <TextBlock Text="Desliga e religa os adaptadores físicos. A conexão cai por alguns segundos." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <Button x:Name="RestartAdaptersButton" Grid.Column="1" Content="Reiniciar" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" AutomationProperties.Name="Reiniciar os adaptadores de rede" Click="RestartNetworkAdapters_Click" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource RowTitle}"><Run Text="Redefinir Winsock e TCP/IP" /><Run Text="&#x2003;Atenção" Style="{StaticResource RowSignalWarning}" /></TextBlock>
+                                        <TextBlock Text="Reescreve as configurações de rede do Windows, como numa reinstalação do protocolo. Pede reinício." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                    <Button x:Name="ResetTcpStackButton" Grid.Column="1" Content="Redefinir" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" AutomationProperties.Name="Redefinir Winsock e TCP/IP" Click="ResetTcpStack_Click" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="2" Style="{StaticResource ActionBar}">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="4,0,16,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="NetworkSummaryText" Text="Lendo o estado do Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="NetworkSummaryDetail" Text="Os interruptores aparecem como o Windows está agora." Style="{StaticResource RowDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button x:Name="ApplyNetworkTcpButton" Grid.Column="1" Content="Aplicar alterações" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" IsEnabled="False" Click="ApplyNetworkTcp_Click" />
+                        </Grid>
+                    </Border>
                 </Grid>
-
                 <Grid x:Name="RepairPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <ScrollViewer x:Name="RepairScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Padding="0,0,8,20">
                         <StackPanel>

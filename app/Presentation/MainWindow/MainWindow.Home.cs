@@ -8,6 +8,16 @@ public partial class MainWindow
 {
     private bool _homeRestorePointCreated;
 
+    /// <summary>As leituras de estado da abertura terminaram, com ou sem resultado.</summary>
+    private bool _homeStateRead;
+
+    private void MarkHomeStateRead()
+    {
+        if (_homeStateRead) return;
+        _homeStateRead = true;
+        UpdateHomeScoreCard();
+    }
+
     private void UpdateHomeScoreCard()
     {
         var availableLegacy = _optimizationSnapshot?.Items.Values.Count(state => state.IsAvailable) ?? 0;
@@ -16,17 +26,21 @@ public partial class MainWindow
         var enabledController = _controllerStatuses.Values.Count(status => status.Available && status.Enabled);
         var totalAvailable = availableLegacy + availableController;
         var totalApplied = optimizedLegacy + enabledController;
-        var dataReady = totalAvailable > 0;
+        // Só há número quando as duas leituras terminaram: metade da conta não vai para a tela.
+        var dataReady = _homeStateRead && totalAvailable > 0;
 
         HomeScoreValue.Text = dataReady ? "OK" : "N/D";
-        HomeScoreLabel.Text = !dataReady ? "Lendo o estado do Windows"
+        HomeScoreLabel.Text = !_homeStateRead ? "Lendo o estado do Windows"
+            : totalAvailable == 0 ? "O estado dos ajustes não foi lido"
             : totalApplied == 0 ? "Nenhum ajuste aplicado ainda"
             : totalApplied == 1 ? "1 ajuste ativo, confirmado pelo Windows"
             : $"{totalApplied} ajustes ativos, confirmados pelo Windows";
 
         HomeScoreDetail.Text = dataReady
             ? "Cada ajuste é conferido no próprio sistema depois de aplicado e pode ser desfeito a qualquer momento."
-            : "O estado dos ajustes ainda não está disponível. As leituras de hardware abaixo já são reais.";
+            : _homeStateRead
+                ? "O Windows não respondeu às leituras de estado. As medições de hardware abaixo continuam reais."
+                : "As medições de hardware abaixo já são reais.";
 
         if (TryFindResource("ThemeAccent") is Brush accentBrush)
             HomeScoreArc.Stroke = accentBrush;
