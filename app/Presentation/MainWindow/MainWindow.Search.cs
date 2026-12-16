@@ -38,15 +38,14 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Um resultado. <see cref="Reveal"/> abre a aba certa dentro da tela;
+    /// Um resultado. <see cref="Open"/> leva à tela dele, já na aba certa quando ele fica numa;
     /// <see cref="Target"/> é o elemento que recebe a rolagem e o realce.
     /// </summary>
     private sealed record SearchEntry(
         SearchKind Kind,
         string Title,
         string Where,
-        string PageName,
-        Action? Reveal,
+        Func<Task> Open,
         FrameworkElement? Target,
         string FoldedTitle,
         string Haystack);
@@ -68,7 +67,7 @@ public partial class MainWindow
         {
             if (tab is not { Tag: string key, Content: string label }) continue;
             FrameworkElement? content = key == "Basic" ? OptimizationBasicPanel : _optimizationSections.GetValueOrDefault(key);
-            AddSearchTab(nameof(OptimizationPage), "Otimizações", label, content, () => OpenOptimizationCategory(key, animate: false));
+            AddSearchTab("Otimizações", label, content, () => OpenOptimizationPageAsync(key));
         }
 
         AddSearchPage(nameof(WindowsAppsPage), "Debloat", content: null);
@@ -81,7 +80,11 @@ public partial class MainWindow
                  })
         {
             if (tab is not { Tag: string key, Content: string label }) continue;
-            AddSearchTab(nameof(WindowsAppsPage), "Debloat", label, content, () => SetDebloatTab(key));
+            AddSearchTab("Debloat", label, content, async () =>
+            {
+                await SwitchPageAsync(nameof(WindowsAppsPage));
+                SetDebloatTab(key);
+            });
         }
 
         AddSearchPage(nameof(NetworkPage), "Rede", NetworkPage);
@@ -100,16 +103,17 @@ public partial class MainWindow
     /// <summary>Uma tela e, quando <paramref name="content"/> é dado, as seções e linhas dentro dela.</summary>
     private void AddSearchPage(string pageName, string title, FrameworkElement? content, string parent = "")
     {
+        Task Open() => SwitchPageAsync(pageName);
         var lead = content is null ? string.Empty : FindSearchLead(content);
-        _searchEntries.Add(new SearchEntry(SearchKind.Place, title, parent, pageName, null, null, SearchText.Fold(title), SearchText.Fold($"{title} {parent} {lead}")));
-        if (content is not null) AddSearchContent(content, pageName, title, reveal: null);
+        _searchEntries.Add(new SearchEntry(SearchKind.Place, title, parent, Open, null, SearchText.Fold(title), SearchText.Fold($"{title} {parent} {lead}")));
+        if (content is not null) AddSearchContent(content, title, Open);
     }
 
-    /// <summary>Uma aba de uma tela e o que há dentro dela.</summary>
-    private void AddSearchTab(string pageName, string pageTitle, string tabTitle, FrameworkElement? content, Action reveal)
+    /// <summary>Uma aba de uma tela e o que há dentro dela; <paramref name="open"/> abre a tela já nessa aba.</summary>
+    private void AddSearchTab(string pageTitle, string tabTitle, FrameworkElement? content, Func<Task> open)
     {
-        _searchEntries.Add(new SearchEntry(SearchKind.Place, tabTitle, $"Aba de {pageTitle}", pageName, reveal, null, SearchText.Fold(tabTitle), SearchText.Fold($"{tabTitle} {pageTitle}")));
-        if (content is not null) AddSearchContent(content, pageName, $"{pageTitle}, aba {tabTitle}", reveal);
+        _searchEntries.Add(new SearchEntry(SearchKind.Place, tabTitle, $"Aba de {pageTitle}", open, null, SearchText.Fold(tabTitle), SearchText.Fold($"{tabTitle} {pageTitle}")));
+        if (content is not null) AddSearchContent(content, $"{pageTitle}, aba {tabTitle}", open);
     }
 
     /// <summary>
@@ -117,7 +121,7 @@ public partial class MainWindow
     /// abaixo da raiz está escondido por um motivo que a busca não sabe desfazer (um recurso
     /// que o PC não tem, um painel de outro estado), então o que há nele fica de fora.
     /// </summary>
-    private void AddSearchContent(DependencyObject parent, string pageName, string where, Action? reveal)
+    private void AddSearchContent(DependencyObject parent, string where, Func<Task> open)
     {
         foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<FrameworkElement>())
         {
@@ -126,14 +130,14 @@ public partial class MainWindow
             if (child is TextBlock heading)
             {
                 if (_searchSectionStyle is not null && ReferenceEquals(heading.Style, _searchSectionStyle))
-                    AddSearchTarget(SearchKind.Section, ReadSearchText(heading), string.Empty, heading, pageName, where, reveal);
+                    AddSearchTarget(SearchKind.Section, ReadSearchText(heading), string.Empty, heading, where, open);
                 continue;
             }
 
             if (child is OptionRow || (child is Border border && _searchRowStyle is not null && ReferenceEquals(border.Style, _searchRowStyle)))
             {
                 var (title, detail) = ReadSearchRow(child);
-                AddSearchTarget(SearchKind.Row, title, detail, child, pageName, where, reveal);
+                AddSearchTarget(SearchKind.Row, title, detail, child, where, open);
                 continue;
             }
 
@@ -142,11 +146,11 @@ public partial class MainWindow
                 // Uma linha que só leva a outra tela repetiria o resultado da própria tela.
                 if (action.Tag is string tag && tag.EndsWith("Page", StringComparison.Ordinal)) continue;
                 var (title, detail) = action.Content is string label ? (label, string.Empty) : ReadSearchRow(action);
-                AddSearchTarget(SearchKind.Row, title, detail, action, pageName, where, reveal);
+                AddSearchTarget(SearchKind.Row, title, detail, action, where, open);
                 continue;
             }
 
-            AddSearchContent(child, pageName, where, reveal);
+            AddSearchContent(child, where, open);
         }
     }
 
@@ -155,10 +159,10 @@ public partial class MainWindow
         _searchActionStyle is not null
         && (ReferenceEquals(button.Style, _searchActionStyle) || ReferenceEquals(button.Style?.BasedOn, _searchActionStyle));
 
-    private void AddSearchTarget(SearchKind kind, string title, string detail, FrameworkElement target, string pageName, string where, Action? reveal)
+    private void AddSearchTarget(SearchKind kind, string title, string detail, FrameworkElement target, string where, Func<Task> open)
     {
         if (title.Length == 0) return;
-        _searchEntries.Add(new SearchEntry(kind, title, where, pageName, reveal, target, SearchText.Fold(title), SearchText.Fold($"{title} {detail} {where}")));
+        _searchEntries.Add(new SearchEntry(kind, title, where, open, target, SearchText.Fold(title), SearchText.Fold($"{title} {detail} {where}")));
     }
 
     /// <summary>Título e detalhe de uma linha: os dois primeiros textos, quando vizinhos.</summary>
@@ -325,8 +329,7 @@ public partial class MainWindow
         {
             SearchPopup.IsOpen = false;
             SearchBox.Clear();
-            await SwitchPageAsync(entry.PageName);
-            entry.Reveal?.Invoke();
+            await entry.Open();
             // A tela acabou de aparecer: só depois do layout o destino tem posição para rolar até ele.
             await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
 

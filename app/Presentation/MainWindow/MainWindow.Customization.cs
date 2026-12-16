@@ -381,6 +381,16 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// Leva à tela Otimizações já na aba pedida. É a abertura da tela que mostra a aba e relê o
+    /// que ela exibe, então o atalho de outra tela e o resultado da busca chegam com a aba carregada.
+    /// </summary>
+    private Task OpenOptimizationPageAsync(string category)
+    {
+        _activeOptimizationCategory = category;
+        return SwitchPageAsync(nameof(OptimizationPage));
+    }
+
+    /// <summary>
     /// Mostra uma aba da tela. "Basic" é a lista de essenciais, com a barra de perfis e de
     /// aplicação; as demais vivem no painel montado em código.
     /// </summary>

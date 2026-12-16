@@ -90,6 +90,7 @@ Nenhum texto da interface usa tamanho fora desta escala; o texto de console (`Mo
 ## Acessibilidade
 - Todo controle acionável tem nome para leitores de tela; um ícone sozinho tem nome e dica.
 - O foco do teclado usa um anel único na cor de destaque (`FocusRing`; `RowFocusRing` dentro de listas) e segue a ordem da tela.
+- Um controle que se desliga enquanto trabalha perde o foco para a janela, porque o WPF não deixa o foco num controle desligado. Quando ele volta a ficar disponível, o foco volta para ele se a pessoa está no teclado e não foi para outro lugar (`MainWindow.Focus.cs`).
 - Uma mudança de texto longe do controle que a causou é anunciada: além de `AutomationProperties.LiveSetting`, o código dispara `LiveRegionChanged` no elemento.
 - Um `TextBlock` dentro de um `ControlTemplate` não aparece para a automação de interface; o nome vai no controle.
 - Uma chave de recurso que falta só quebra ao abrir a tela: conferir as chaves antes de enviar.

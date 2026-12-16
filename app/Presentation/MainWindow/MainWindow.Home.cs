@@ -77,9 +77,5 @@ public partial class MainWindow
         HomeGpuUsageProgress.Value = snapshot.GpuUsage;
     }
 
-    private async void OpenOptimizationFromHome_Click(object sender, RoutedEventArgs e)
-    {
-        await SwitchPageAsync(nameof(OptimizationPage));
-        SetActiveOptimizationCategory("Basic", animate: true);
-    }
+    private async void OpenOptimizationFromHome_Click(object sender, RoutedEventArgs e) => await OpenOptimizationPageAsync("Basic");
 }

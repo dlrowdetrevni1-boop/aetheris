@@ -106,11 +106,7 @@ public partial class MainWindow
         PostInstallToggleAllButton.Content = marked == PostInstallSteps.Length ? "Desmarcar todas" : "Marcar todas";
     }
 
-    private async void OpenOptimizationFromPostInstall_Click(object sender, RoutedEventArgs e)
-    {
-        await SwitchPageAsync(nameof(OptimizationPage));
-        SetActiveOptimizationCategory("Basic", animate: true);
-    }
+    private async void OpenOptimizationFromPostInstall_Click(object sender, RoutedEventArgs e) => await OpenOptimizationPageAsync("Basic");
 
     private void ApplyPostInstall_Click(object sender, RoutedEventArgs e)
     {

@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        KeepFocusOnBusyControls();
         // A geometria da moldura é centralizada em ApplyWindowFrameGeometry
         // para evitar aplicações duplicadas e regiões nativas com dimensões divergentes.
         // O aviso entra antes do primeiro quadro: a tela inicial não chega a piscar por trás dele.
@@ -222,6 +223,8 @@ public partial class MainWindow : Window
         else if (pageName == nameof(OptimizationPage))
         {
             _ = RefreshOptimizationControllerStateAsync();
+            // A aba que ficou aberta relê o Windows junto com a tela, como num clique nela.
+            OpenOptimizationCategory(_activeOptimizationCategory, animate: false);
         }
         else if (pageName is nameof(ProcessorPage) or nameof(InputPage))
         {

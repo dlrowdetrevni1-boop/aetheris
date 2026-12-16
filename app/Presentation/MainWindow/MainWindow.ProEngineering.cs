@@ -92,8 +92,6 @@ public partial class MainWindow
     private async void OpenOptimizationTab_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { CommandParameter: string category }) return;
-        await SwitchPageAsync(nameof(OptimizationPage));
-        SetActiveOptimizationCategory(category, animate: true);
-        if (category == "Cleanup") _ = RefreshCleanupSizesAsync();
+        await OpenOptimizationPageAsync(category);
     }
 }
