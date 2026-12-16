@@ -28,11 +28,14 @@
     Aplica de verdade dois ajustes da aba Essenciais de Otimizações, a aceleração do mouse e as
     notificações de aplicativos, pelo botão de aplicar em lote, e desfaz cada um em seguida no
     próprio interruptor. Os dois moram no Registro do usuário; desfazer grava o padrão do Windows,
-    não o valor que havia antes. Também troca o atraso dos menus, no Registro e pelo seletor de
-    Personalização, e devolve o valor que havia. Por fim age enquanto a tela ainda lê o Windows:
-    marca um perfil e aciona o interruptor da aceleração do mouse nesse intervalo, e muda por
-    fora, no Registro, a política das notificações, para ver a leitura chegar. Os dois voltam ao
-    que eram. Feito para a máquina descartável do CI.
+    não o valor que havia antes. Onde o Windows recusou o ponto de restauração da tela inicial,
+    confirma também o lote do perfil Otimizado para ver a pergunta sobre aplicar sem ponto, e a
+    cancela; se o Windows aceitar o ponto nesse segundo pedido, o perfil inteiro é aplicado.
+    Também troca o atraso dos menus, no Registro e pelo seletor de Personalização, e devolve o
+    valor que havia. Por fim age enquanto a tela ainda lê o Windows: marca um perfil e aciona o
+    interruptor da aceleração do mouse nesse intervalo, e muda por fora, no Registro, a política
+    das notificações, para ver a leitura chegar. Os dois voltam ao que eram. Feito para a máquina
+    descartável do CI.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -99,34 +102,55 @@ catch { Write-Host "Resolução da tela não alterada: $($_.Exception.Message)" 
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-# Os jogos de mentira da tela Jogos. $games fica nulo quando nada foi montado.
+# Os jogos de mentira da tela Jogos. $games fica nulo quando nada foi montado. $staged anota cada
+# peça antes de ela ser criada, para a limpeza desfazer o que houver, pare onde parar a montagem.
 $games = $null
-if ($StageGames) {
-    $steamKey = 'HKCU:\Software\Valve\Steam'
-    $protocolKey = 'HKCU:\Software\Classes\steam'
-    $fortniteFolder = Join-Path $env:LOCALAPPDATA 'FortniteGame'
-    $real = @($steamKey, 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'HKLM:\SOFTWARE\Valve\Steam', 'Registry::HKEY_CLASSES_ROOT\steam',
-        (Join-Path ${env:ProgramFiles(x86)} 'Steam'), $fortniteFolder) | Where-Object { Test-Path $_ }
-    if ($real) { throw "-StageGames não monta jogos de mentira por cima dos de verdade. Já existe neste PC: $($real -join ', ')" }
-    if (Get-Process -Name cs2 -ErrorAction SilentlyContinue) { throw '-StageGames precisa do Counter-Strike 2 fechado.' }
+$staged = @{}
+$process = $null
 
-    $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
-    $root = Join-Path $temp ('aetheris-jogos-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
-    $steam = Join-Path $root 'Steam'
-    $gameFolder = Join-Path $steam 'steamapps\common\Counter-Strike Global Offensive'
-    $standIn = Join-Path $gameFolder 'game\bin\win64\cs2.exe'
-    $video = Join-Path $steam 'userdata\10203040\730\local\cfg\cs2_video.txt'
-    $fortnite = Join-Path $fortniteFolder 'Saved\Config\WindowsClient\GameUserSettings.ini'
-    $createdValveKey = -not (Test-Path 'HKCU:\Software\Valve')
-    New-Item -ItemType Directory -Force -Path (Split-Path $standIn), (Split-Path $video), (Split-Path $fortnite) | Out-Null
+function Stop-StandIn {
+    Get-Process -Name cs2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
 
-    # O programa que faz o papel do jogo: sem janela, só espera. Quem o compila é o Windows
-    # PowerShell, porque o PowerShell 7 não gera executáveis.
-    $source = 'public static class StandIn { public static void Main() { System.Threading.Thread.Sleep(900000); } }'
-    powershell -NoProfile -Command "Add-Type -TypeDefinition '$source' -OutputAssembly '$standIn' -OutputType WindowsApplication"
-    if (-not (Test-Path $standIn)) { throw 'O programa que faz o papel do jogo não foi compilado.' }
+# Desfaz só o que a montagem anotou em $staged: o programa que faz o papel do jogo, as chaves do
+# Registro e as pastas.
+function Remove-StagedGames {
+    if ($staged.Count -eq 0) { return }
+    Stop-StandIn
+    foreach ($key in $staged.SteamKey, $staged.ProtocolKey) { if ($key) { Remove-Item $key -Recurse -Force -ErrorAction SilentlyContinue } }
+    if ($staged.ValveKey) { Remove-Item $staged.ValveKey -Force -ErrorAction SilentlyContinue }
+    foreach ($folder in $staged.FortniteFolder, $staged.Root) { if ($folder) { Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue } }
+}
 
-    $manifest = @'
+$launched = $false
+try {
+    if ($StageGames) {
+        $steamKey = 'HKCU:\Software\Valve\Steam'
+        $protocolKey = 'HKCU:\Software\Classes\steam'
+        $fortniteFolder = Join-Path $env:LOCALAPPDATA 'FortniteGame'
+        $real = @($steamKey, 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'HKLM:\SOFTWARE\Valve\Steam', 'Registry::HKEY_CLASSES_ROOT\steam',
+            (Join-Path ${env:ProgramFiles(x86)} 'Steam'), $fortniteFolder) | Where-Object { Test-Path $_ }
+        if ($real) { throw "-StageGames não monta jogos de mentira por cima dos de verdade. Já existe neste PC: $($real -join ', ')" }
+        if (Get-Process -Name cs2 -ErrorAction SilentlyContinue) { throw '-StageGames precisa do Counter-Strike 2 fechado.' }
+
+        $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+        $root = Join-Path $temp ('aetheris-jogos-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        $steam = Join-Path $root 'Steam'
+        $gameFolder = Join-Path $steam 'steamapps\common\Counter-Strike Global Offensive'
+        $standIn = Join-Path $gameFolder 'game\bin\win64\cs2.exe'
+        $video = Join-Path $steam 'userdata\10203040\730\local\cfg\cs2_video.txt'
+        $fortnite = Join-Path $fortniteFolder 'Saved\Config\WindowsClient\GameUserSettings.ini'
+        $staged.Root = $root
+        $staged.FortniteFolder = $fortniteFolder
+        New-Item -ItemType Directory -Force -Path (Split-Path $standIn), (Split-Path $video), (Split-Path $fortnite) | Out-Null
+
+        # O programa que faz o papel do jogo: sem janela, só espera. Quem o compila é o Windows
+        # PowerShell, porque o PowerShell 7 não gera executáveis.
+        $source = 'public static class StandIn { public static void Main() { System.Threading.Thread.Sleep(900000); } }'
+        powershell -NoProfile -Command "Add-Type -TypeDefinition '$source' -OutputAssembly '$standIn' -OutputType WindowsApplication"
+        if (-not (Test-Path $standIn)) { throw 'O programa que faz o papel do jogo não foi compilado.' }
+
+        $manifest = @'
 "AppState"
 {
 	"appid"		"730"
@@ -134,7 +158,7 @@ if ($StageGames) {
 	"installdir"		"Counter-Strike Global Offensive"
 }
 '@
-    $videoOriginal = @'
+        $videoOriginal = @'
 "video.cfg"
 {
 	"Version"		"15"
@@ -147,12 +171,12 @@ if ($StageGames) {
 	"setting.aspectratiomode"		"0"
 }
 '@
-    # O que o perfil Desempenho deve deixar: as quatro linhas em 0 e o resto igual, caractere por caractere.
-    $videoPerformance = $videoOriginal
-    foreach ($key in 'setting.mat_vsync', 'setting.videocfg_shadow_quality', 'setting.videocfg_particle_detail', 'setting.shaderquality') {
-        $videoPerformance = [regex]::Replace($videoPerformance, '("' + [regex]::Escape($key) + '"\s+")[^"]*(")', '${1}0${2}')
-    }
-    $fortniteOriginal = @'
+        # O que o perfil Desempenho deve deixar: as quatro linhas em 0 e o resto igual, caractere por caractere.
+        $videoPerformance = $videoOriginal
+        foreach ($key in 'setting.mat_vsync', 'setting.videocfg_shadow_quality', 'setting.videocfg_particle_detail', 'setting.shaderquality') {
+            $videoPerformance = [regex]::Replace($videoPerformance, '("' + [regex]::Escape($key) + '"\s+")[^"]*(")', '${1}0${2}')
+        }
+        $fortniteOriginal = @'
 [/Script/FortniteGame.FortGameUserSettings]
 bUseVSync=True
 ResolutionSizeX=1920
@@ -164,38 +188,50 @@ sg.ShadowQuality=3
 sg.EffectsQuality=2
 sg.PostProcessQuality=3
 '@
-    $utf8 = New-Object System.Text.UTF8Encoding $false
-    [IO.File]::WriteAllText((Join-Path $steam 'steamapps\appmanifest_730.acf'), $manifest, $utf8)
-    [IO.File]::WriteAllText($video, $videoOriginal, $utf8)
-    [IO.File]::WriteAllText($fortnite, $fortniteOriginal, $utf8)
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [IO.File]::WriteAllText((Join-Path $steam 'steamapps\appmanifest_730.acf'), $manifest, $utf8)
+        [IO.File]::WriteAllText($video, $videoOriginal, $utf8)
+        [IO.File]::WriteAllText($fortnite, $fortniteOriginal, $utf8)
 
-    # A Steam grava o caminho dela com a barra comum; o endereço steam:// abre o programa de mentira.
-    New-Item -Path $steamKey -Force | Out-Null
-    Set-ItemProperty -Path $steamKey -Name 'SteamPath' -Value ($steam -replace '\\', '/')
-    New-Item -Path "$protocolKey\shell\open\command" -Force | Out-Null
-    Set-ItemProperty -Path $protocolKey -Name '(default)' -Value 'URL:steam protocol'
-    Set-ItemProperty -Path $protocolKey -Name 'URL Protocol' -Value ''
-    Set-ItemProperty -Path "$protocolKey\shell\open\command" -Name '(default)' -Value "`"$standIn`" `"%1`""
+        # A Steam grava o caminho dela com a barra comum; o endereço steam:// abre o programa de mentira.
+        if (-not (Test-Path 'HKCU:\Software\Valve')) { $staged.ValveKey = 'HKCU:\Software\Valve' }
+        $staged.SteamKey = $steamKey
+        New-Item -Path $steamKey -Force | Out-Null
+        Set-ItemProperty -Path $steamKey -Name 'SteamPath' -Value ($steam -replace '\\', '/')
+        $staged.ProtocolKey = $protocolKey
+        New-Item -Path "$protocolKey\shell\open\command" -Force | Out-Null
+        Set-ItemProperty -Path $protocolKey -Name '(default)' -Value 'URL:steam protocol'
+        Set-ItemProperty -Path $protocolKey -Name 'URL Protocol' -Value ''
+        Set-ItemProperty -Path "$protocolKey\shell\open\command" -Name '(default)' -Value "`"$standIn`" `"%1`""
 
-    $games = @{
-        Root = $root; StandIn = $standIn; GameFolder = $gameFolder
-        Video = $video; VideoOriginal = $videoOriginal; VideoPerformance = $videoPerformance
-        FortniteFolder = $fortniteFolder; CreatedValveKey = $createdValveKey
+        $games = @{
+            StandIn = $standIn; GameFolder = $gameFolder
+            Video = $video; VideoOriginal = $videoOriginal; VideoPerformance = $videoPerformance
+        }
+        Write-Host "Jogos de mentira montados em $root"
     }
-    Write-Host "Jogos de mentira montados em $root"
-}
-$process = Start-Process -FilePath $Exe -PassThru
+    $process = Start-Process -FilePath $Exe -PassThru
 
-$deadline = (Get-Date).AddSeconds(90)
-while ($process.MainWindowHandle -eq [IntPtr]::Zero) {
-    if ($process.HasExited) { throw "O Aetheris encerrou durante a inicialização (código $($process.ExitCode))." }
-    if ((Get-Date) -gt $deadline) { throw 'A janela principal não apareceu em 90 segundos.' }
-    Start-Sleep -Milliseconds 500
-    $process.Refresh()
+    $deadline = (Get-Date).AddSeconds(90)
+    while ($process.MainWindowHandle -eq [IntPtr]::Zero) {
+        if ($process.HasExited) { throw "O Aetheris encerrou durante a inicialização (código $($process.ExitCode))." }
+        if ((Get-Date) -gt $deadline) { throw 'A janela principal não apareceu em 90 segundos.' }
+        Start-Sleep -Milliseconds 500
+        $process.Refresh()
+    }
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    [Native.Win]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+    $launched = $true
 }
-
-$window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-[Native.Win]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+finally {
+    # A montagem ou a abertura parou no meio, também por Ctrl+C: o Aetheris fecha, se abriu, e sai
+    # o que já foi montado. O erro segue adiante sozinho.
+    if (-not $launched) {
+        try { if ($process -and -not $process.HasExited) { $process.Kill() } }
+        catch { Write-Host "Aviso: o Aetheris não foi fechado: $($_.Exception.Message)" }
+        Remove-StagedGames
+    }
+}
 
 function Find-Element([System.Windows.Automation.AutomationProperty]$Property, [string]$Value) {
     $condition = New-Object System.Windows.Automation.PropertyCondition($Property, $Value)
@@ -574,10 +610,6 @@ function Add-Failure([string]$Section, [System.Management.Automation.ErrorRecord
     catch { Write-Host "A captura da falha não foi salva: $($_.Exception.Message)" }
 }
 
-function Stop-StandIn {
-    Get-Process -Name cs2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-}
-
 try {
     Start-Sleep -Seconds 3
     # Primeira abertura neste perfil do Windows: o aviso ocupa o lugar da tela inicial, e a barra
@@ -807,8 +839,9 @@ try {
 
     # Otimizações, aplicar em lote: um perfil deixa alterações pendentes e a pergunta escurece a janela.
     # Cancelar não grava nada. Onde o Windows recusa o ponto de restauração, a segunda pergunta traz a
-    # resposta dele, e cancelar ali também não grava nada. Nenhum caminho deste trecho aplica o perfil:
-    # a primeira pergunta só é confirmada quando o Windows acabou de recusar o ponto.
+    # resposta dele, e cancelar ali também não grava nada. A primeira pergunta só é confirmada com
+    # -ApplyOptimizations e quando o Windows acabou de recusar o ponto: se ele aceitar o pedido nessa
+    # vez, não há segunda pergunta e o perfil inteiro é aplicado.
     try {
         Open-Step 'Otimizações' 1500
         Open-Step 'Essenciais' 800
@@ -828,7 +861,7 @@ try {
             Wait-Enabled '#ApplyOptimizationControllerButton' 15
             Wait-Text 'OptimizationModernStateText' $pendingText
 
-            if ($restoreRefused) {
+            if ($restoreRefused -and $ApplyOptimizations) {
                 Open-Step '#ApplyOptimizationControllerButton' 600
                 $dialog = Find-Dialog $question 10
                 if (-not $dialog) { throw "A pergunta '$question' não abriu pela segunda vez." }
@@ -845,6 +878,9 @@ try {
                 Wait-Enabled '#OptimizationPresetDefaultButton' 15
                 Save-Capture '05i-otimizacoes-nada-aplicado'
             }
+            elseif ($restoreRefused) {
+                Write-Host 'Otimizações: sem -ApplyOptimizations a primeira pergunta não é confirmada, então a pergunta sobre aplicar sem ponto de restauração não foi aberta e o perfil não foi aplicado.'
+            }
             else {
                 Write-Host 'Otimizações: este Windows não recusou o ponto de restauração, então a primeira pergunta não foi confirmada e o perfil não foi aplicado.'
             }
@@ -859,272 +895,280 @@ try {
     if ($ApplyOptimizations) {
         $mouseKey = 'HKCU:\Control Panel\Mouse'
         $toastKey = 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications'
-        try {
-            $kept = 'Opt24MouseAccelerationTag', 'Opt24NotificationsTag'
-            # Abrir a tela de novo desfaz o perfil deixado pelo trecho anterior e relê o Windows.
-            Open-Step 'Início' 600
-            Open-Step 'Otimizações' 1500
-            Open-Step 'Essenciais' 800
-            Wait-Text 'OptimizationModernStateText' '* ajustes ativos' -Like
-            Open-Step '#OptimizationPresetOptimizedButton' 700
-            # Desmarcar uma linha pendente a devolve ao estado do Windows sem gravar nada.
-            foreach ($id in @(Get-PendingRows | Where-Object { $kept -notcontains $_ })) {
-                Switch-Toggle ('#' + ($id -replace 'Tag$', 'Toggle'))
-                Start-Sleep -Milliseconds 200
-            }
-            $pending = @(Get-PendingRows)
-            $extra = @($pending | Where-Object { $kept -notcontains $_ })
-            if ($extra.Count -gt 0) { throw "Linhas que deviam ter voltado ao estado do Windows continuam pendentes: $($extra -join ', ')" }
-            if ($pending.Count -eq 0) {
-                Write-Host 'Otimizações: os dois ajustes do teste já estão ativos neste Windows; não há lote para aplicar.'
-            }
-            else {
-                $one = $pending.Count -eq 1
-                $question = if ($one) { 'Aplicar 1 alteração?' } else { "Aplicar $($pending.Count) alterações?" }
-                $done = if ($one) { '1 alteração aplicada e confirmada pelo Windows.' } else { "$($pending.Count) alterações aplicadas e confirmadas pelo Windows." }
-                Wait-Text 'OptimizationModernStateText' $(if ($one) { '1 alteração pendente' } else { "$($pending.Count) alterações pendentes" })
-                Open-Step '#ApplyOptimizationControllerButton' 600
-                $dialog = Find-Dialog $question 10
-                if (-not $dialog) { throw "A pergunta '$question' não abriu." }
-                Invoke-DialogButton $dialog 'Aplicar'
-                # Onde o Windows recusa o ponto de restauração, a segunda pergunta precisa de um sim.
-                $withoutRestorePoint = $false
-                $deadline = (Get-Date).AddSeconds(240)
-                do {
-                    if (-not $withoutRestorePoint) {
-                        $second = Find-Dialog 'Aplicar sem ponto de restauração?' 1
-                        if ($second) {
-                            Invoke-DialogButton $second 'Aplicar mesmo assim'
-                            $withoutRestorePoint = $true
-                        }
-                    }
-                    Start-Sleep -Milliseconds 300
-                    $result = Read-Text 'StatusText'
-                    # Só as frases do lote terminam a espera: a linha de estado pode trazer outra, mais antiga, que também fala do Windows.
-                    $finished = $result -clike '*alteraç* confirmada* pelo Windows.*' -or $result -clike 'A aplicação parou*'
-                } while (-not $finished -and (Get-Date) -lt $deadline)
-                Write-Host "Otimizações, lote: $result"
-                $expected = if ($withoutRestorePoint) { "$done Sem ponto de restauração." } else { "$done*" }
-                if ($result -cnotlike $expected) { throw "O lote não terminou como esperado. Esperado: '$expected'. Linha de estado: '$result'." }
-                Wait-Enabled '#OptimizationPresetDefaultButton' 15
-                foreach ($id in $pending) { Wait-Text $id 'Ativado' 15 }
-                $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
-                $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
-                Write-Host "Registro depois do lote: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
-                if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '0') { throw "A tela diz que a aceleração do mouse está desativada, e MouseSpeed está em '$mouse'." }
-                if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 1) { throw "A tela diz que as notificações estão desativadas, e NoToastApplicationNotification está em '$toast'." }
-                Save-Capture '05j-otimizacoes-aplicado'
-
-                # Um interruptor mexido à mão grava na hora, sem pergunta; a linha de estado diz o nome
-                # da linha e o estado que o Windows confirmou.
-                foreach ($id in $pending) {
-                    $switch = '#' + ($id -replace 'Tag$', 'Toggle')
-                    $title = (Find-Step $switch).Current.Name
-                    Switch-Toggle $switch
-                    Wait-Text 'StatusText' "${title}: desativado e confirmado pelo Windows."
-                    Wait-Text $id 'Desativado' 15
-                }
-                $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
-                $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
-                Write-Host "Registro depois de desfazer: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
-                if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '1') { throw "A tela diz que a aceleração do mouse voltou, e MouseSpeed está em '$mouse'." }
-                if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 0) { throw "A tela diz que as notificações voltaram, e NoToastApplicationNotification está em '$toast'." }
-                Save-Capture '05k-otimizacoes-desfeito'
-            }
-        }
-        catch { Add-Failure 'otimizacoes-aplicar' $_ }
-
-        $desktopKey = 'HKCU:\Control Panel\Desktop'
-        $delayBefore = (Get-ItemProperty $desktopKey).MenuShowDelay
-        try {
-            # O atraso dos menus é um número, não um interruptor. O seletor precisa mostrar o que o
-            # Windows tem, mesmo um valor fora das quatro opções, e uma escolha é gravada e confirmada.
-            try {
-                Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '250'
-                # Abrir a aba relê o Windows.
-                Open-Step 'Início' 600
-                Open-Step 'Otimizações' 1500
-                Open-Step 'Personalização' 800
-                $combo = Find-Combo 'Atraso dos menus'
-                if (-not $combo) { throw 'Seletor do atraso dos menus não encontrado.' }
-                Wait-Combo $combo '250 ms' 20
-                # A linha fica no fim da aba.
-                Scroll-ToEnd 'OptimizationExtendedScrollViewer'
-                Write-ScrollPosition 'OptimizationExtendedScrollViewer' 'antes da captura'
-                Save-Capture '05l-otimizacoes-atraso-lido'
-                Write-ScrollPosition 'OptimizationExtendedScrollViewer' 'depois da captura'
-                Select-ComboItem $combo '100 ms'
-                Wait-Text 'StatusText' 'Atraso dos menus: 100 ms, confirmado pelo Windows.'
-                $written = (Get-ItemProperty $desktopKey).MenuShowDelay
-                Write-Host "Atraso dos menus: havia '$delayBefore' no Registro; posto em 250, o seletor mostrou 250 ms; escolhido 100 ms, o Registro ficou com '$written'."
-                if ($written -ne '100') { throw "A tela confirmou 100 ms, e MenuShowDelay está em '$written'." }
-                Wait-Combo $combo '100 ms' 10
-                Save-Capture '05m-otimizacoes-atraso-gravado'
-            }
-            catch { Add-Failure 'atraso-dos-menus' $_ }
-
-            # Voltar para Otimizações relê a aba que ficou aberta. O valor muda por fora com outra
-            # tela na frente, e a volta pela barra lateral, sem clique na aba, precisa mostrá-lo.
-            try {
-                Open-Step 'Otimizações' 1500
-                Open-Step 'Personalização' 800
-                Open-Step 'Início' 600
-                Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '200'
-                Open-Step 'Otimizações' 1500
-                $combo = Find-Combo 'Atraso dos menus'
-                if (-not $combo) { throw 'A aba Personalização não estava aberta na volta para Otimizações.' }
-                Wait-Combo $combo '200 ms' 20
-                Write-Host 'Otimizações, volta para a tela: o seletor mostrou os 200 ms postos no Registro, sem clique na aba.'
-            }
-            catch { Add-Failure 'otimizacoes-volta' $_ }
-        }
-        finally {
-            # O valor de antes volta pelo Registro, aconteça o que acontecer acima.
-            if ($null -eq $delayBefore) { Remove-ItemProperty $desktopKey -Name MenuShowDelay -ErrorAction SilentlyContinue }
-            else { Set-ItemProperty $desktopKey -Name MenuShowDelay -Value $delayBefore }
-        }
-
-        # Otimizações lê o Windows fora da tela, e uma leitura dura o tempo de várias consultas a
-        # serviços. O que a pessoa faz nesse intervalo precisa ficar: o perfil marcado continua
-        # marcado, e o interruptor aplicado continua como o Windows respondeu. A chegada da leitura
-        # é vista numa linha mudada por fora, a das notificações, que mora na política do usuário.
+        # O mouse e as notificações são lidos antes do primeiro trecho que os grava e voltam pelo
+        # Registro no fim deste bloco, aconteça o que acontecer nos trechos. $toastCreated é a chave
+        # mais alta do caminho da política que ainda não existe; se ela for criada, sai no fim.
         $toastBefore = if (Test-Path $toastKey) { (Get-ItemProperty $toastKey).NoToastApplicationNotification } else { $null }
+        $toastCreated = $null
+        $toastParent = $toastKey
+        while (-not (Test-Path $toastParent)) { $toastCreated = $toastParent; $toastParent = Split-Path $toastParent }
         $mouseBefore = Get-ItemProperty $mouseKey
         try {
-            if (-not (Test-Path $toastKey)) { New-Item $toastKey -Force | Out-Null }
-            $byId = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
-            $exercised = $false
-            foreach ($attempt in 1..3) {
+            try {
+                $kept = 'Opt24MouseAccelerationTag', 'Opt24NotificationsTag'
+                # Abrir a tela de novo desfaz o perfil deixado pelo trecho anterior e relê o Windows.
                 Open-Step 'Início' 600
                 Open-Step 'Otimizações' 1500
                 Open-Step 'Essenciais' 800
-                $bar = Find-Element $byId 'OptimizationModernStateText'
-                $toastTag = Find-Element $byId 'Opt24NotificationsTag'
-                $mouseTag = Find-Element $byId 'Opt24MouseAccelerationTag'
-                $mouseSwitch = Find-Step '#Opt24MouseAccelerationToggle'
-                $page = Find-Step 'Otimizações'
-                $preset = Find-Step '#OptimizationPresetOptimizedButton'
-                foreach ($needed in $bar, $toastTag, $mouseTag, $mouseSwitch, $page, $preset) {
-                    if (-not $needed) { throw 'Um elemento da aba Essenciais não foi encontrado.' }
+                Wait-Text 'OptimizationModernStateText' '* ajustes ativos' -Like
+                Open-Step '#OptimizationPresetOptimizedButton' 700
+                # Desmarcar uma linha pendente a devolve ao estado do Windows sem gravar nada.
+                foreach ($id in @(Get-PendingRows | Where-Object { $kept -notcontains $_ })) {
+                    Switch-Toggle ('#' + ($id -replace 'Tag$', 'Toggle'))
+                    Start-Sleep -Milliseconds 200
                 }
-
-                # Ponto de partida sem leitura a caminho. Uma mudança feita por fora só aparece na
-                # linha quando chega uma leitura começada depois dela, e as leituras vêm uma de cada
-                # vez: ver a mudança garante que as leituras anteriores chegaram. As notificações são
-                # ativadas por fora, e desativadas antes quando a linha já as mostra ativadas, para a
-                # chegada se ver como mudança. Aqui a tela é aberta de novo a cada 4 s, porque uma
-                # abertura que encontra uma leitura já começada não começa outra, e aquela pode não
-                # trazer a mudança.
-                $clock = [System.Diagnostics.Stopwatch]::StartNew()
-                $values = @(if ($toastTag.Current.Name -ceq 'Ativado') { 0 }) + 1
-                foreach ($value in $values) {
-                    $word = if ($value -eq 1) { 'Ativado' } else { 'Desativado' }
-                    Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value $value -Type DWord
-                    $clock.Restart()
-                    $seen = $false
+                $pending = @(Get-PendingRows)
+                $extra = @($pending | Where-Object { $kept -notcontains $_ })
+                if ($extra.Count -gt 0) { throw "Linhas que deviam ter voltado ao estado do Windows continuam pendentes: $($extra -join ', ')" }
+                if ($pending.Count -eq 0) {
+                    Write-Host 'Otimizações: os dois ajustes do teste já estão ativos neste Windows; não há lote para aplicar.'
+                }
+                else {
+                    $one = $pending.Count -eq 1
+                    $question = if ($one) { 'Aplicar 1 alteração?' } else { "Aplicar $($pending.Count) alterações?" }
+                    $done = if ($one) { '1 alteração aplicada e confirmada pelo Windows.' } else { "$($pending.Count) alterações aplicadas e confirmadas pelo Windows." }
+                    Wait-Text 'OptimizationModernStateText' $(if ($one) { '1 alteração pendente' } else { "$($pending.Count) alterações pendentes" })
+                    Open-Step '#ApplyOptimizationControllerButton' 600
+                    $dialog = Find-Dialog $question 10
+                    if (-not $dialog) { throw "A pergunta '$question' não abriu." }
+                    Invoke-DialogButton $dialog 'Aplicar'
+                    # Onde o Windows recusa o ponto de restauração, a segunda pergunta precisa de um sim.
+                    $withoutRestorePoint = $false
+                    $deadline = (Get-Date).AddSeconds(240)
                     do {
-                        $opened = $clock.ElapsedMilliseconds
-                        Invoke-Element $page
-                        do {
-                            Start-Sleep -Milliseconds 20
-                            $seen = $toastTag.Current.Name -ceq $word
-                        } while (-not $seen -and $clock.ElapsedMilliseconds - $opened -lt 4000)
-                    } while (-not $seen -and $clock.ElapsedMilliseconds -lt 20000)
-                    if (-not $seen) { throw "As notificações postas por fora em '$word' não apareceram na tela em 20 s, com a tela aberta a cada 4 s. Linha: '$($toastTag.Current.Name)'." }
+                        if (-not $withoutRestorePoint) {
+                            $second = Find-Dialog 'Aplicar sem ponto de restauração?' 1
+                            if ($second) {
+                                Invoke-DialogButton $second 'Aplicar mesmo assim'
+                                $withoutRestorePoint = $true
+                            }
+                        }
+                        Start-Sleep -Milliseconds 300
+                        $result = Read-Text 'StatusText'
+                        # Só as frases do lote terminam a espera: a linha de estado pode trazer outra, mais antiga, que também fala do Windows.
+                        $finished = $result -clike '*alteraç* confirmada* pelo Windows.*' -or $result -clike 'A aplicação parou*'
+                    } while (-not $finished -and (Get-Date) -lt $deadline)
+                    Write-Host "Otimizações, lote: $result"
+                    $expected = if ($withoutRestorePoint) { "$done Sem ponto de restauração." } else { "$done*" }
+                    if ($result -cnotlike $expected) { throw "O lote não terminou como esperado. Esperado: '$expected'. Linha de estado: '$result'." }
+                    Wait-Enabled '#OptimizationPresetDefaultButton' 15
+                    foreach ($id in $pending) { Wait-Text $id 'Ativado' 15 }
+                    $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                    $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
+                    Write-Host "Registro depois do lote: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
+                    if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '0') { throw "A tela diz que a aceleração do mouse está desativada, e MouseSpeed está em '$mouse'." }
+                    if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 1) { throw "A tela diz que as notificações estão desativadas, e NoToastApplicationNotification está em '$toast'." }
+                    Save-Capture '05j-otimizacoes-aplicado'
+
+                    # Um interruptor mexido à mão grava na hora, sem pergunta; a linha de estado diz o nome
+                    # da linha e o estado que o Windows confirmou.
+                    foreach ($id in $pending) {
+                        $switch = '#' + ($id -replace 'Tag$', 'Toggle')
+                        $title = (Find-Step $switch).Current.Name
+                        Switch-Toggle $switch
+                        Wait-Text 'StatusText' "${title}: desativado e confirmado pelo Windows."
+                        Wait-Text $id 'Desativado' 15
+                    }
+                    $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                    $toast = (Get-ItemProperty $toastKey -ErrorAction SilentlyContinue).NoToastApplicationNotification
+                    Write-Host "Registro depois de desfazer: MouseSpeed=$mouse; NoToastApplicationNotification=$toast."
+                    if ($pending -contains 'Opt24MouseAccelerationTag' -and $mouse -ne '1') { throw "A tela diz que a aceleração do mouse voltou, e MouseSpeed está em '$mouse'." }
+                    if ($pending -contains 'Opt24NotificationsTag' -and $toast -ne 0) { throw "A tela diz que as notificações voltaram, e NoToastApplicationNotification está em '$toast'." }
+                    Save-Capture '05k-otimizacoes-desfeito'
                 }
-                # Desativadas por fora e uma abertura só. Quando a linha mostrar a mudança, chegou a
-                # leitura que essa abertura começou ou encontrou a caminho, e nenhuma outra começou.
+            }
+            catch { Add-Failure 'otimizacoes-aplicar' $_ }
+
+            $desktopKey = 'HKCU:\Control Panel\Desktop'
+            $delayBefore = (Get-ItemProperty $desktopKey).MenuShowDelay
+            try {
+                # O atraso dos menus é um número, não um interruptor. O seletor precisa mostrar o que o
+                # Windows tem, mesmo um valor fora das quatro opções, e uma escolha é gravada e confirmada.
+                try {
+                    Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '250'
+                    # Abrir a aba relê o Windows.
+                    Open-Step 'Início' 600
+                    Open-Step 'Otimizações' 1500
+                    Open-Step 'Personalização' 800
+                    $combo = Find-Combo 'Atraso dos menus'
+                    if (-not $combo) { throw 'Seletor do atraso dos menus não encontrado.' }
+                    Wait-Combo $combo '250 ms' 20
+                    # A linha fica no fim da aba.
+                    Scroll-ToEnd 'OptimizationExtendedScrollViewer'
+                    Write-ScrollPosition 'OptimizationExtendedScrollViewer' 'antes da captura'
+                    Save-Capture '05l-otimizacoes-atraso-lido'
+                    Write-ScrollPosition 'OptimizationExtendedScrollViewer' 'depois da captura'
+                    Select-ComboItem $combo '100 ms'
+                    Wait-Text 'StatusText' 'Atraso dos menus: 100 ms, confirmado pelo Windows.'
+                    $written = (Get-ItemProperty $desktopKey).MenuShowDelay
+                    Write-Host "Atraso dos menus: havia '$delayBefore' no Registro; posto em 250, o seletor mostrou 250 ms; escolhido 100 ms, o Registro ficou com '$written'."
+                    if ($written -ne '100') { throw "A tela confirmou 100 ms, e MenuShowDelay está em '$written'." }
+                    Wait-Combo $combo '100 ms' 10
+                    Save-Capture '05m-otimizacoes-atraso-gravado'
+                }
+                catch { Add-Failure 'atraso-dos-menus' $_ }
+
+                # Voltar para Otimizações relê a aba que ficou aberta. O valor muda por fora com outra
+                # tela na frente, e a volta pela barra lateral, sem clique na aba, precisa mostrá-lo.
+                try {
+                    Open-Step 'Otimizações' 1500
+                    Open-Step 'Personalização' 800
+                    Open-Step 'Início' 600
+                    Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '200'
+                    Open-Step 'Otimizações' 1500
+                    $combo = Find-Combo 'Atraso dos menus'
+                    if (-not $combo) { throw 'A aba Personalização não estava aberta na volta para Otimizações.' }
+                    Wait-Combo $combo '200 ms' 20
+                    Write-Host 'Otimizações, volta para a tela: o seletor mostrou os 200 ms postos no Registro, sem clique na aba.'
+                }
+                catch { Add-Failure 'otimizacoes-volta' $_ }
+            }
+            finally {
+                # O valor de antes volta pelo Registro, aconteça o que acontecer acima.
+                if ($null -eq $delayBefore) { Remove-ItemProperty $desktopKey -Name MenuShowDelay -ErrorAction SilentlyContinue }
+                else { Set-ItemProperty $desktopKey -Name MenuShowDelay -Value $delayBefore }
+            }
+
+            # Otimizações lê o Windows fora da tela, e uma leitura dura o tempo de várias consultas a
+            # serviços. O que a pessoa faz nesse intervalo precisa ficar: o perfil marcado continua
+            # marcado, e o interruptor aplicado continua como o Windows respondeu. A chegada da leitura
+            # é vista numa linha mudada por fora, a das notificações, que mora na política do usuário.
+            try {
+                if (-not (Test-Path $toastKey)) { New-Item $toastKey -Force | Out-Null }
+                $byId = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
+                $exercised = $false
+                foreach ($attempt in 1..3) {
+                    Open-Step 'Início' 600
+                    Open-Step 'Otimizações' 1500
+                    Open-Step 'Essenciais' 800
+                    $bar = Find-Element $byId 'OptimizationModernStateText'
+                    $toastTag = Find-Element $byId 'Opt24NotificationsTag'
+                    $mouseTag = Find-Element $byId 'Opt24MouseAccelerationTag'
+                    $mouseSwitch = Find-Step '#Opt24MouseAccelerationToggle'
+                    $page = Find-Step 'Otimizações'
+                    $preset = Find-Step '#OptimizationPresetOptimizedButton'
+                    foreach ($needed in $bar, $toastTag, $mouseTag, $mouseSwitch, $page, $preset) {
+                        if (-not $needed) { throw 'Um elemento da aba Essenciais não foi encontrado.' }
+                    }
+
+                    # Ponto de partida sem leitura a caminho. Uma mudança feita por fora só aparece na
+                    # linha quando chega uma leitura começada depois dela, e as leituras vêm uma de cada
+                    # vez: ver a mudança garante que as leituras anteriores chegaram. As notificações são
+                    # ativadas por fora, e desativadas antes quando a linha já as mostra ativadas, para a
+                    # chegada se ver como mudança. Aqui a tela é aberta de novo a cada 4 s, porque uma
+                    # abertura que encontra uma leitura já começada não começa outra, e aquela pode não
+                    # trazer a mudança.
+                    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                    $values = @(if ($toastTag.Current.Name -ceq 'Ativado') { 0 }) + 1
+                    foreach ($value in $values) {
+                        $word = if ($value -eq 1) { 'Ativado' } else { 'Desativado' }
+                        Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value $value -Type DWord
+                        $clock.Restart()
+                        $seen = $false
+                        do {
+                            $opened = $clock.ElapsedMilliseconds
+                            Invoke-Element $page
+                            do {
+                                Start-Sleep -Milliseconds 20
+                                $seen = $toastTag.Current.Name -ceq $word
+                            } while (-not $seen -and $clock.ElapsedMilliseconds - $opened -lt 4000)
+                        } while (-not $seen -and $clock.ElapsedMilliseconds -lt 20000)
+                        if (-not $seen) { throw "As notificações postas por fora em '$word' não apareceram na tela em 20 s, com a tela aberta a cada 4 s. Linha: '$($toastTag.Current.Name)'." }
+                    }
+                    # Desativadas por fora e uma abertura só. Quando a linha mostrar a mudança, chegou a
+                    # leitura que essa abertura começou ou encontrou a caminho, e nenhuma outra começou.
+                    Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value 0 -Type DWord
+                    $clock.Restart()
+                    Invoke-Element $page
+                    try { $readMs = Wait-Name $toastTag $clock 20000 'notificações desativadas por fora' { param($text) $text -ceq 'Desativado' } }
+                    catch {
+                        Write-Host "Ponto de partida, tentativa ${attempt}: $($_.Exception.Message) A tentativa recomeça."
+                        continue
+                    }
+                    $startMouse = $mouseTag.Current.Name
+                    $startBar = $bar.Current.Name
+                    Write-Host "Ponto de partida, tentativa ${attempt}: a linha das notificações mostrou a mudança feita por fora $readMs ms depois de a tela ser aberta. Mouse: '$startMouse'. Barra: '$startBar'."
+                    if ($startMouse -cne 'Desativado' -or $startBar -cnotlike '* ajustes ativos') {
+                        throw "Ponto de partida fora do esperado. Mouse: '$startMouse'. Barra: '$startBar'."
+                    }
+
+                    # Um perfil marcado, para a abertura da tela ter o que desfazer.
+                    Invoke-Element $preset
+                    $null = Wait-Name $bar $clock 5000 'perfil Otimizado marcado' { param($text) $text -cmatch '^\d+ alteraç(ão pendente|ões pendentes)$' }
+                    $marked = $bar.Current.Name
+                    $count = [int]($marked -replace '\D')
+                    if ($toastTag.Current.Name -cne 'Desativado, alteração pendente' -or $mouseTag.Current.Name -cne 'Desativado, alteração pendente') {
+                        throw "O perfil Otimizado não marcou as duas linhas do teste. Notificações: '$($toastTag.Current.Name)'. Mouse: '$($mouseTag.Current.Name)'."
+                    }
+
+                    # As notificações mudam por fora. A tela só fica sabendo quando a leitura chegar.
+                    Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value 1 -Type DWord
+                    # Abrir a tela de novo desfaz a seleção na hora e começa a leitura do Windows.
+                    $clock.Restart()
+                    Invoke-Element $page
+                    $discardedMs = Wait-Name $bar $clock 5000 'seleção desfeita ao abrir a tela' { param($text) $text -clike '* ajustes ativos' }
+                    # O perfil é marcado com a leitura a caminho.
+                    Invoke-Element $preset
+                    $markedMs = Wait-Name $bar $clock 5000 'perfil marcado com a leitura a caminho' { param($text) $text -clike '*pendente*' }
+                    $markedAgain = $bar.Current.Name
+                    $toastAtMark = $toastTag.Current.Name
+                    if ($toastAtMark -cne 'Desativado, alteração pendente') {
+                        Write-Host "Perfil com a leitura a caminho, tentativa ${attempt}: a leitura do Windows chegou antes do perfil (seleção desfeita aos $discardedMs ms da abertura da tela, perfil marcado aos $markedMs ms, notificações em '$toastAtMark'). O caso não foi exercitado."
+                        continue
+                    }
+                    # A leitura chega: as notificações aparecem ativadas, e o resto da seleção fica.
+                    $landedMs = Wait-Name $toastTag $clock 30000 'leitura do Windows na linha das notificações' { param($text) $text -ceq 'Ativado' }
+                    $after = $bar.Current.Name
+                    $expected = if ($count -eq 2) { '1 alteração pendente' } else { "$($count - 1) alterações pendentes" }
+                    Write-Host "Perfil com a leitura a caminho, tentativa ${attempt}: seleção desfeita aos $discardedMs ms da abertura da tela, perfil marcado aos $markedMs ms, leitura do Windows aos $landedMs ms. Barra com o perfil marcado: '$markedAgain'. Depois da leitura: '$after'."
+                    if ($markedAgain -cne $marked) { throw "O perfil marcado de novo não deu a mesma barra da primeira vez: '$markedAgain' contra '$marked'." }
+                    if ($after -cne $expected -or $mouseTag.Current.Name -cne 'Desativado, alteração pendente') {
+                        throw "A leitura do Windows desfez o perfil marcado enquanto ela estava a caminho. Barra: '$after'; esperado '$expected'. Mouse: '$($mouseTag.Current.Name)'."
+                    }
+                    $exercised = $true
+                    break
+                }
+                if (-not $exercised) { throw 'Em três tentativas a leitura do Windows chegou antes do perfil. O caso não foi exercitado.' }
+
+                # Agora o interruptor. A leitura anterior chegou e nenhuma outra começou, então a abertura
+                # da tela começa uma leitura nova. As notificações voltam por fora a desativadas, para a
+                # chegada dela aparecer na linha, e a tela é aberta com o perfil ainda marcado.
+                $title = $mouseSwitch.Current.Name
+                $switch = $mouseSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
                 Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value 0 -Type DWord
                 $clock.Restart()
                 Invoke-Element $page
-                try { $readMs = Wait-Name $toastTag $clock 20000 'notificações desativadas por fora' { param($text) $text -ceq 'Desativado' } }
-                catch {
-                    Write-Host "Ponto de partida, tentativa ${attempt}: $($_.Exception.Message) A tentativa recomeça."
-                    continue
-                }
-                $startMouse = $mouseTag.Current.Name
-                $startBar = $bar.Current.Name
-                Write-Host "Ponto de partida, tentativa ${attempt}: a linha das notificações mostrou a mudança feita por fora $readMs ms depois de a tela ser aberta. Mouse: '$startMouse'. Barra: '$startBar'."
-                if ($startMouse -cne 'Desativado' -or $startBar -cnotlike '* ajustes ativos') {
-                    throw "Ponto de partida fora do esperado. Mouse: '$startMouse'. Barra: '$startBar'."
-                }
-
-                # Um perfil marcado, para a abertura da tela ter o que desfazer.
-                Invoke-Element $preset
-                $null = Wait-Name $bar $clock 5000 'perfil Otimizado marcado' { param($text) $text -cmatch '^\d+ alteraç(ão pendente|ões pendentes)$' }
-                $marked = $bar.Current.Name
-                $count = [int]($marked -replace '\D')
-                if ($toastTag.Current.Name -cne 'Desativado, alteração pendente' -or $mouseTag.Current.Name -cne 'Desativado, alteração pendente') {
-                    throw "O perfil Otimizado não marcou as duas linhas do teste. Notificações: '$($toastTag.Current.Name)'. Mouse: '$($mouseTag.Current.Name)'."
-                }
-
-                # As notificações mudam por fora. A tela só fica sabendo quando a leitura chegar.
-                Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value 1 -Type DWord
-                # Abrir a tela de novo desfaz a seleção na hora e começa a leitura do Windows.
-                $clock.Restart()
-                Invoke-Element $page
                 $discardedMs = Wait-Name $bar $clock 5000 'seleção desfeita ao abrir a tela' { param($text) $text -clike '* ajustes ativos' }
-                # O perfil é marcado com a leitura a caminho.
-                Invoke-Element $preset
-                $markedMs = Wait-Name $bar $clock 5000 'perfil marcado com a leitura a caminho' { param($text) $text -clike '*pendente*' }
-                $markedAgain = $bar.Current.Name
-                $toastAtMark = $toastTag.Current.Name
-                if ($toastAtMark -cne 'Desativado, alteração pendente') {
-                    Write-Host "Perfil com a leitura a caminho, tentativa ${attempt}: a leitura do Windows chegou antes do perfil (seleção desfeita aos $discardedMs ms da abertura da tela, perfil marcado aos $markedMs ms, notificações em '$toastAtMark'). O caso não foi exercitado."
-                    continue
+                $switch.Toggle()
+                $toggledMs = $clock.ElapsedMilliseconds
+                $toastAtToggle = $toastTag.Current.Name
+                if ($toastAtToggle -cne 'Ativado') {
+                    throw "A leitura do Windows chegou antes do interruptor, acionado aos $toggledMs ms da abertura da tela. O caso não foi exercitado. Notificações: '$toastAtToggle'."
                 }
-                # A leitura chega: as notificações aparecem ativadas, e o resto da seleção fica.
-                $landedMs = Wait-Name $toastTag $clock 30000 'leitura do Windows na linha das notificações' { param($text) $text -ceq 'Ativado' }
-                $after = $bar.Current.Name
-                $expected = if ($count -eq 2) { '1 alteração pendente' } else { "$($count - 1) alterações pendentes" }
-                Write-Host "Perfil com a leitura a caminho, tentativa ${attempt}: seleção desfeita aos $discardedMs ms da abertura da tela, perfil marcado aos $markedMs ms, leitura do Windows aos $landedMs ms. Barra com o perfil marcado: '$markedAgain'. Depois da leitura: '$after'."
-                if ($markedAgain -cne $marked) { throw "O perfil marcado de novo não deu a mesma barra da primeira vez: '$markedAgain' contra '$marked'." }
-                if ($after -cne $expected -or $mouseTag.Current.Name -cne 'Desativado, alteração pendente') {
-                    throw "A leitura do Windows desfez o perfil marcado enquanto ela estava a caminho. Barra: '$after'; esperado '$expected'. Mouse: '$($mouseTag.Current.Name)'."
+                $landedMs = Wait-Name $toastTag $clock 30000 'leitura do Windows na linha das notificações' { param($text) $text -ceq 'Desativado' }
+                Wait-Text 'StatusText' "${title}: ativado e confirmado pelo Windows." 20
+                $shown = $switch.Current.ToggleState
+                $tag = $mouseTag.Current.Name
+                $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                $summary = $bar.Current.Name
+                Write-Host "Interruptor com a leitura a caminho: seleção desfeita aos $discardedMs ms da abertura da tela, interruptor acionado aos $toggledMs ms, leitura do Windows aos $landedMs ms. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse. Barra: '$summary'."
+                if ($shown -ne [System.Windows.Automation.ToggleState]::On -or $tag -cne 'Ativado' -or $mouse -ne '0') {
+                    throw "O interruptor aplicado com a leitura a caminho não ficou como o Windows respondeu. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse."
                 }
-                $exercised = $true
-                break
-            }
-            if (-not $exercised) { throw 'Em três tentativas a leitura do Windows chegou antes do perfil. O caso não foi exercitado.' }
+                if ($summary -cnotlike '* ajustes ativos') { throw "Depois do interruptor a barra não voltou ao resumo: '$summary'." }
 
-            # Agora o interruptor. A leitura anterior chegou e nenhuma outra começou, então a abertura
-            # da tela começa uma leitura nova. As notificações voltam por fora a desativadas, para a
-            # chegada dela aparecer na linha, e a tela é aberta com o perfil ainda marcado.
-            $title = $mouseSwitch.Current.Name
-            $switch = $mouseSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-            Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value 0 -Type DWord
-            $clock.Restart()
-            Invoke-Element $page
-            $discardedMs = Wait-Name $bar $clock 5000 'seleção desfeita ao abrir a tela' { param($text) $text -clike '* ajustes ativos' }
-            $switch.Toggle()
-            $toggledMs = $clock.ElapsedMilliseconds
-            $toastAtToggle = $toastTag.Current.Name
-            if ($toastAtToggle -cne 'Ativado') {
-                throw "A leitura do Windows chegou antes do interruptor, acionado aos $toggledMs ms da abertura da tela. O caso não foi exercitado. Notificações: '$toastAtToggle'."
+                # Desfazer no próprio interruptor.
+                $switch.Toggle()
+                Wait-Text 'StatusText' "${title}: desativado e confirmado pelo Windows." 20
+                Wait-Text 'Opt24MouseAccelerationTag' 'Desativado' 15
+                $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
+                if ($mouse -ne '1') { throw "A tela diz que a aceleração do mouse voltou, e MouseSpeed está em '$mouse'." }
             }
-            $landedMs = Wait-Name $toastTag $clock 30000 'leitura do Windows na linha das notificações' { param($text) $text -ceq 'Desativado' }
-            Wait-Text 'StatusText' "${title}: ativado e confirmado pelo Windows." 20
-            $shown = $switch.Current.ToggleState
-            $tag = $mouseTag.Current.Name
-            $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
-            $summary = $bar.Current.Name
-            Write-Host "Interruptor com a leitura a caminho: seleção desfeita aos $discardedMs ms da abertura da tela, interruptor acionado aos $toggledMs ms, leitura do Windows aos $landedMs ms. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse. Barra: '$summary'."
-            if ($shown -ne [System.Windows.Automation.ToggleState]::On -or $tag -cne 'Ativado' -or $mouse -ne '0') {
-                throw "O interruptor aplicado com a leitura a caminho não ficou como o Windows respondeu. Interruptor: $shown. Linha: '$tag'. MouseSpeed=$mouse."
-            }
-            if ($summary -cnotlike '* ajustes ativos') { throw "Depois do interruptor a barra não voltou ao resumo: '$summary'." }
-
-            # Desfazer no próprio interruptor.
-            $switch.Toggle()
-            Wait-Text 'StatusText' "${title}: desativado e confirmado pelo Windows." 20
-            Wait-Text 'Opt24MouseAccelerationTag' 'Desativado' 15
-            $mouse = (Get-ItemProperty $mouseKey).MouseSpeed
-            if ($mouse -ne '1') { throw "A tela diz que a aceleração do mouse voltou, e MouseSpeed está em '$mouse'." }
+            catch { Add-Failure 'otimizacoes-leitura-a-caminho' $_ }
         }
-        catch { Add-Failure 'otimizacoes-leitura-a-caminho' $_ }
         finally {
-            # As notificações e o mouse voltam pelo Registro ao que eram, aconteça o que acontecer acima.
-            if ($null -ne $toastBefore) { Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value $toastBefore -Type DWord }
+            if ($toastCreated) { Remove-Item $toastCreated -Recurse -Force -ErrorAction SilentlyContinue }
+            elseif ($null -ne $toastBefore) { Set-ItemProperty $toastKey -Name NoToastApplicationNotification -Value $toastBefore -Type DWord }
             elseif (Test-Path $toastKey) { Remove-ItemProperty $toastKey -Name NoToastApplicationNotification -ErrorAction SilentlyContinue }
             foreach ($name in 'MouseSpeed', 'MouseThreshold1', 'MouseThreshold2') { Set-ItemProperty $mouseKey -Name $name -Value $mouseBefore.$name }
         }
@@ -1225,7 +1269,10 @@ try {
     catch { Add-Failure 'diagnostico-relatorio' $_ }
 
     # Engenharia Pro: o interruptor liga e desliga o acompanhamento de jogos, e a lista de MSI
-    # vem do WMI, então demora um pouco mais que a tela para aparecer.
+    # vem do WMI, então demora um pouco mais que a tela para aparecer. Se o teste parar no meio, o
+    # acompanhamento é desligado e o plano de energia de antes volta.
+    $planBefore = Get-ActivePowerPlan
+    $watcherOn = $false
     try {
         Open-Step 'Engenharia Pro' 3500
         $watcher = Find-Step '#ProWatcherToggle'
@@ -1234,11 +1281,11 @@ try {
         if ($games) {
             # Com um jogo aberto, o acompanhamento ativa o plano Alto desempenho e devolve o anterior quando o jogo fecha.
             Stop-StandIn
-            $planBefore = Get-ActivePowerPlan
             $watched = Start-Process -FilePath $games.StandIn -PassThru
         }
+        $watcherOn = $true
         $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-        Watch-Text 'ProWatcherState' { param($text) $text -eq 'Ativado' } 15
+        Wait-Text 'ProWatcherState' 'Ativado' 15
         Watch-Text 'ProWatcherGameText' { param($text) $text -ne 'Acompanhamento desligado' } 15
         if ($watched) {
             Wait-Text 'ProWatcherGameText' "Counter-Strike 2, processo $($watched.Id)"
@@ -1259,12 +1306,25 @@ try {
             if ($planAfter -ne $planBefore) { throw "O plano de energia anterior não voltou quando o jogo fechou: era $planBefore, ficou $planAfter." }
         }
         $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-        Watch-Text 'ProWatcherState' { param($text) $text -eq 'Desativado' } 15
+        Wait-Text 'ProWatcherState' 'Desativado' 15
+        $watcherOn = $false
         Scroll-ToEnd 'ProEngineeringScroll'
         Save-Capture '04b-engenharia-pro-fim'
     }
     catch { Add-Failure 'engenharia-pro' $_ }
-    finally { Stop-StandIn }
+    finally {
+        Stop-StandIn
+        if ($watcherOn) {
+            try {
+                if ((Read-Text 'ProWatcherState') -ceq 'Ativado') {
+                    $watcher.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+                    Watch-Text 'ProWatcherState' { param($text) $text -eq 'Desativado' } 15
+                }
+            }
+            catch { Write-Host "Aviso: o acompanhamento de jogos não foi desligado: $($_.Exception.Message)" }
+        }
+        if ($planBefore -and (Get-ActivePowerPlan) -ne $planBefore) { powercfg /setactive $planBefore }
+    }
 
     # Atalho da Engenharia Pro para a aba Energia: a lista de planos precisa ser a daquele momento.
     # O plano ativo é trocado por fora antes do atalho; uma lista lida antes ofereceria o plano que
@@ -1318,11 +1378,14 @@ try {
 
     # Perfil e ajustes: o interruptor de abrir com o Windows cria uma tarefa agendada. O registro
     # mostra o que o Agendador guardou, e a tarefa é removida em seguida pelo mesmo interruptor.
+    # Se o teste parar no meio, a tarefa sai pelo Agendador.
+    $logonToggled = $false
     try {
         Open-Step 'Perfil e ajustes' 2500
         Watch-Text 'SettingsLogonState' { param($text) $text -in 'Ativado', 'Desativado' } 40
         $logon = Find-Step '#SettingsLogonToggle'
         if (-not $logon) { throw 'Interruptor de abrir com o Windows não encontrado.' }
+        $logonToggled = $true
         $logon.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
         Watch-Text 'SettingsLogonState' { param($text) $text -eq 'Ativado' } 60
         cmd /c 'schtasks /Query /TN "Aetheris - Abrir ao entrar" /V /FO LIST 2>&1' | ForEach-Object { Write-Host "  | $_" }
@@ -1337,6 +1400,9 @@ try {
         Save-Capture '11b-ajustes-fim'
     }
     catch { Add-Failure 'ajustes' $_ }
+    finally {
+        if ($logonToggled) { cmd /c 'schtasks /Delete /TN "Aetheris - Abrir ao entrar" /F >nul 2>&1' }
+    }
 
     # Teclado: o interruptor se desliga enquanto o Agendador de Tarefas trabalha, e o WPF tira o
     # foco de um controle desligado. Quem usa o teclado precisa continuar no interruptor quando ele
@@ -1501,10 +1567,5 @@ try {
 }
 finally {
     if (-not $process.HasExited) { $process.Kill() }
-    if ($games) {
-        Stop-StandIn
-        Remove-Item 'HKCU:\Software\Valve\Steam', 'HKCU:\Software\Classes\steam' -Recurse -Force -ErrorAction SilentlyContinue
-        if ($games.CreatedValveKey) { Remove-Item 'HKCU:\Software\Valve' -Force -ErrorAction SilentlyContinue }
-        Remove-Item $games.FortniteFolder, $games.Root -Recurse -Force -ErrorAction SilentlyContinue
-    }
+    Remove-StagedGames
 }
