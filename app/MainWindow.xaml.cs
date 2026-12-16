@@ -111,16 +111,6 @@ public partial class MainWindow : Window
     // Mantém o comportamento original: expandir ao entrar e recolher ao sair.
     private void Sidebar_MouseLeave(object sender, MouseEventArgs e) => SetSidebarExpanded(false);
 
-    private void WindowRoot_MouseMove(object sender, MouseEventArgs e)
-    {
-        ParticleBackground?.SetCursorPosition(e.GetPosition(ParticleBackground));
-    }
-
-    private void WindowRoot_MouseLeave(object sender, MouseEventArgs e)
-    {
-        ParticleBackground?.ResetCursorPosition();
-    }
-
     private void SetSidebarExpanded(bool expanded)
     {
         _sidebarExpanded = expanded;

@@ -83,6 +83,7 @@ Nenhum texto da interface usa tamanho fora desta escala; o texto de console (`Mo
 - Sem sombras pesadas, sem gradientes decorativos, sem efeito que mova o texto vizinho. Preferir `RenderTransform` para o que não precisa mudar o layout.
 
 ## Performance
+- Sem animação contínua de fundo. Parada, a janela só redesenha o que muda, como as leituras de uso a cada segundo.
 - Virtualizar listas grandes.
 - Evitar mudanças repetidas de propriedades que invalidem o layout.
 - Leituras e alterações do Windows acontecem fora da thread da interface.

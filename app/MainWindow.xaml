@@ -110,17 +110,9 @@
         </Style>
     </Window.Resources>
 
-    <Border x:Name="WindowRoot" Margin="8" RenderOptions.BitmapScalingMode="HighQuality" Background="{StaticResource ThemeWindowBg}" BorderBrush="{StaticResource ThemeWindowStroke}" BorderThickness="1" CornerRadius="12" ClipToBounds="True" SnapsToDevicePixels="True" SizeChanged="WindowRoot_SizeChanged" MouseMove="WindowRoot_MouseMove" MouseLeave="WindowRoot_MouseLeave">
+    <Border x:Name="WindowRoot" Margin="8" RenderOptions.BitmapScalingMode="HighQuality" Background="{StaticResource ThemeWindowBg}" BorderBrush="{StaticResource ThemeWindowStroke}" BorderThickness="1" CornerRadius="12" ClipToBounds="True" SnapsToDevicePixels="True" SizeChanged="WindowRoot_SizeChanged">
 
-        <dlrow:ParticleBackgroundGrid x:Name="ParticleBackground"
-                                      Background="{StaticResource ThemeWindowBg}"
-                                      MouseMove="WindowRoot_MouseMove" MouseLeave="WindowRoot_MouseLeave"
-                                      Density="9" Coverage="0.30" Jitter="0.22" DotSize="0.55" SizeVariation="0.30"
-                                      Layers="2" LayerScale="1.45" LayerFade="0.58" Twinkle="0.08" TwinkleSpeed="0.65"
-                                      DriftSpeed="0.002" DriftAngle="90" Vignette="0.62" Brightness="0.62"
-                                      OpacityAmount="0.10" CursorInteraction="True" CursorParallax="0.012"
-                                      AdaptiveQuality="True" TargetFps="60" Dpr="1.5">
-            <Grid Background="Transparent">
+        <Grid Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="56" />
                 <RowDefinition Height="*" />
@@ -2228,8 +2220,7 @@
             <ItemsControl x:Name="ToastHost" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling" Grid.Row="1" Grid.Column="1" Panel.ZIndex="100" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,18" IsHitTestVisible="False">
                 <ItemsControl.ItemTemplate><DataTemplate><Border Background="{StaticResource ThemeOverlay}" BorderBrush="{StaticResource ThemeBorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="0,0,0,8" MaxWidth="420"><StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="{Binding Accent}" Margin="0,5,10,0" VerticalAlignment="Top" /><TextBlock Text="{Binding Message}" Foreground="{StaticResource ThemeTextStrong}" FontSize="12.5" TextWrapping="Wrap" MaxWidth="370" VerticalAlignment="Center" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
-            </Grid>
-        </dlrow:ParticleBackgroundGrid>
+        </Grid>
     </Border>
 </Window>
 
