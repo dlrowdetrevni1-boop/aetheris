@@ -3,11 +3,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace DlrowOptimizer;
 
-/// <summary>Overlay visual opcional. Não captura entrada e não altera o jogo.</summary>
+/// <summary>
+/// A mira desenhada por cima das outras janelas, no centro do monitor principal. Não recebe
+/// cliques nem teclado e não toca no jogo: é só uma janela transparente sempre visível.
+/// </summary>
 public sealed class CrosshairOverlayWindow : Window
 {
     private const int GwlExstyle = -20;
@@ -29,6 +33,8 @@ public sealed class CrosshairOverlayWindow : Window
 
     public CrosshairOverlayWindow(CrosshairStyleDefinition style)
     {
+        // O título não aparece: é como leitores de tela e ferramentas de automação reconhecem a janela.
+        Title = "Mira do Aetheris";
         Width = 96;
         Height = 96;
         WindowStyle = WindowStyle.None;
@@ -45,37 +51,11 @@ public sealed class CrosshairOverlayWindow : Window
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         Content = new Grid { Background = Brushes.Transparent, IsHitTestVisible = false, Children = { _image } };
         ApplyStyle(style);
-        CenterOnVirtualDesktop();
+        CenterOnPrimaryMonitor();
     }
 
-    public void ApplyStyle(CrosshairStyleDefinition style)
-    {
-        try
-        {
-            var uri = new Uri(style.AssetPath, UriKind.Absolute);
-            var resource = Application.GetResourceStream(uri);
-            if (resource is not null)
-            {
-                using (resource.Stream)
-                {
-                    var bitmap = new BitmapImage();
-                    bitmap.BeginInit();
-                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                    bitmap.StreamSource = resource.Stream;
-                    bitmap.EndInit();
-                    bitmap.Freeze();
-                    _image.Source = bitmap;
-                    return;
-                }
-            }
-        }
-        catch
-        {
-            // O fallback vetorial abaixo mantém a mira visível mesmo se o recurso falhar.
-        }
-
-        _image.Source = CreateVectorFallback(style);
-    }
+    // 192 px cobrem os 96 pontos da janela até 200% de escala do Windows.
+    public void ApplyStyle(CrosshairStyleDefinition style) => _image.Source = CrosshairCatalog.LoadImage(style, 192);
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -84,38 +64,46 @@ public sealed class CrosshairOverlayWindow : Window
         var exStyle = GetWindowLongPtr(handle, GwlExstyle).ToInt64();
         exStyle |= WsExTransparent | WsExToolwindow | WsExNoactivate;
         SetWindowLongPtr(handle, GwlExstyle, new IntPtr(exStyle));
+
+        // Um jogo que troca a resolução do monitor principal muda o centro dele.
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        base.OnClosed(e);
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        CenterOnPrimaryMonitor();
+    }
+
+    // O aviso vem de uma thread do sistema. Com prioridade baixa, a tela já releu as medidas novas
+    // do monitor; uma janela fechada nesse meio-tempo fica como está.
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (IsVisible) CenterOnPrimaryMonitor();
+        }, DispatcherPriority.Background);
 
     protected override void OnContentRendered(EventArgs e)
     {
         base.OnContentRendered(e);
-        CenterOnVirtualDesktop();
+        CenterOnPrimaryMonitor();
         Topmost = true;
         var handle = new WindowInteropHelper(this).Handle;
         SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0, SwpNoactivate | SwpNosize | SwpNomove);
     }
 
-    private void CenterOnVirtualDesktop()
+    // O centro da área de trabalho inteira cairia na emenda entre dois monitores. O monitor
+    // principal começa em (0, 0), e é nele que os jogos abrem por padrão.
+    private void CenterOnPrimaryMonitor()
     {
-        Left = SystemParameters.VirtualScreenLeft + (SystemParameters.VirtualScreenWidth - Width) / 2.0;
-        Top = SystemParameters.VirtualScreenTop + (SystemParameters.VirtualScreenHeight - Height) / 2.0;
-    }
-
-    private static ImageSource CreateVectorFallback(CrosshairStyleDefinition style)
-    {
-        Color color;
-        try { color = (Color)ColorConverter.ConvertFromString(style.StrokeHex); }
-        catch { color = Colors.White; }
-
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        var pen = new Pen(brush, 2.0) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square };
-        pen.Freeze();
-        var group = new DrawingGroup();
-        group.Children.Add(new GeometryDrawing(null, pen, Geometry.Parse("M48,12 L48,38 M48,58 L48,84 M12,48 L38,48 M58,48 L84,48")));
-        group.Children.Add(new GeometryDrawing(brush, null, new EllipseGeometry(new Point(48, 48), 2.5, 2.5)));
-        group.Freeze();
-        return new DrawingImage(group);
+        Left = (SystemParameters.PrimaryScreenWidth - Width) / 2.0;
+        Top = (SystemParameters.PrimaryScreenHeight - Height) / 2.0;
     }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]

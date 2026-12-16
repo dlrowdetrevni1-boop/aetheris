@@ -27,6 +27,7 @@ jobs:
       # Builds the native core, validates its ABI, builds the WPF app and runs the
       # read-only native smoke tests plus the isolated HKCU transaction/rollback tests.
       - name: Hybrid build and tests
+        id: build
         shell: pwsh
         run: ./scripts/build-all.ps1 -Configuration Release -Runtime win-x64 -SkipPublish
 
@@ -41,3 +42,48 @@ jobs:
         run: |
           dotnet build tests/UiAutomationSmoke/UiAutomationSmoke.csproj -c Release
           dotnet build installer/Setup/Setup.csproj -c Release
+
+      # Starts the real app, opens every page from the sidebar and saves a screenshot of each.
+      # Fails if the app exits or a page cannot be reached; the images are kept for visual review.
+      # -StageGames gives the Games page something to show on a machine without games: a Steam
+      # library in a temporary folder and a steam:// handler that starts a program which only
+      # waits. The script then checks, on the real page, detection, launch, priority, the profile
+      # written to the config file and its undo, and removes everything it staged.
+      # -ApplyOptimizations makes it write two per-user tweaks through the batch button of
+      # Otimizações and undo each through its own switch, checking the registry both times, and
+      # change the menu delay through its selector, putting the previous value back.
+      # Without it the script only opens and cancels the confirmation questions.
+      - name: Open every page and capture the interface
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem app/bin/Release -Recurse -Filter Aetheris.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Aetheris.exe was not built.' }
+          ./scripts/capture-ui.ps1 -Exe $exe.FullName -OutDir ui-captures -EmitBase64 -StageGames -ApplyOptimizations
+
+      # What the Games page relies on. First against temporary folders: reading and writing the
+      # config files, the backup and its undo, and detection through Steam, Epic, Riot and the
+      # Start menu. Then on this machine: the Start menu, process recognition and priority with
+      # stand-in executables, and starting a program as a child of File Explorer.
+      # Runs even when the capture step failed, so one run reports both.
+      - name: Game library tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: dotnet run --project tests/GameLibraryTests/GameLibraryTests.csproj -c Release
+
+      # Runs real console programs through the pseudoconsole on this machine: output arrives while
+      # the process runs, in-place repaints resolve to the last value, cancelling ends the process,
+      # and chkdsk.exe and DISM report a percentage while they scan (stopped right after).
+      # Kept after the interface capture: stopping DISM mid-scan leaves the Windows servicing
+      # stack busy for minutes, and the capture checks the SFC percentage on the Repair page.
+      - name: Console capture tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: dotnet run --project tests/ConsoleCaptureTests/ConsoleCaptureTests.csproj -c Release
+
+      - name: Upload interface captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-captures
+          path: ui-captures
+          if-no-files-found: ignore

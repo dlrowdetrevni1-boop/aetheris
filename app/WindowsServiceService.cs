@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using Microsoft.Win32;
 
 namespace DlrowOptimizer;
 
@@ -25,7 +26,7 @@ public sealed class WindowsServiceService
         if (!item.CanManage || SystemSafeguard.IsProtectedService(item.ServiceName) || SystemSafeguard.IsProtectedService(item.Name))
             return new(false, $"O serviço {item.Name} é protegido para evitar instabilidade do Windows.");
         if (!enabled && SystemSafeguard.IsNeverDisableService(item.ServiceName))
-            return new(false, $"O serviço {item.Name} está protegido pela política do Dlrow e não será desativado. Nenhuma alteração foi feita.");
+            return new(false, $"O serviço {item.Name} é protegido pelo Aetheris e não será desativado. Nenhuma alteração foi feita.");
 
         try { ProcessRunner.EnsureAdministrator(); }
         catch (Exception exception) { return new(false, "Alterar serviços exige Administrador.", exception.Message); }
@@ -47,7 +48,7 @@ public sealed class WindowsServiceService
                 SaveBackup(backup);
             }
             return result.Success
-                ? new(true, $"{item.Name} desativado para próximas inicializações.", "O serviço em execução não foi interrompido automaticamente.")
+                ? new(true, $"{item.Name} não inicia mais com o Windows.", "Se estiver em execução, continua até o próximo reinício.")
                 : result;
         }
 
@@ -57,7 +58,7 @@ public sealed class WindowsServiceService
         {
             backup.Remove(item.ServiceName);
             SaveBackup(backup);
-            return new(true, $"{item.Name} habilitado com inicialização {restoreMode}.");
+            return new(true, $"{item.Name} voltou ao modo {DescribeStartMode(restoreMode)}.");
         }
         return restored;
     }
@@ -95,8 +96,8 @@ public sealed class WindowsServiceService
                     ServiceName = serviceName,
                     StartupType = startMode,
                     ServiceState = state,
-                    Detail = $"{serviceName} · {GetString(element, "StartName")}",
-                    Status = $"{state} · {startMode}",
+                    Detail = GetString(element, "StartName"),
+                    Status = state,
                     Enabled = enabled,
                     CanManage = !protectedService,
                     RequiresAdministrator = true,
@@ -111,6 +112,33 @@ public sealed class WindowsServiceService
             throw new InvalidOperationException("A consulta de serviços retornou dados inválidos; a lista não será apresentada como vazia.", exception);
         }
     }
+
+    /// <summary>
+    /// Tipo de inicialização que o Windows tem gravado para o serviço, no vocabulário do Win32_Service
+    /// (Auto, Manual, Disabled, Boot, System). Null quando o serviço não existe ou o valor não pôde ser lido.
+    /// </summary>
+    public static string? ReadStartMode(string serviceName)
+    {
+        if (string.IsNullOrWhiteSpace(serviceName) || serviceName.Contains('\\')) return null;
+        var start = RegistryService.ReadDword(Registry.LocalMachine, $@"SYSTEM\CurrentControlSet\Services\{serviceName}", "Start");
+        return start switch
+        {
+            0 => "Boot",
+            1 => "System",
+            2 => "Auto",
+            3 => "Manual",
+            4 => "Disabled",
+            _ => null
+        };
+    }
+
+    private static string DescribeStartMode(string mode) => mode switch
+    {
+        "auto" => "automático",
+        "demand" => "manual",
+        "disabled" => "desativado",
+        _ => "de sistema"
+    };
 
     private static async Task<WindowsServiceActionResult> ConfigureAsync(string serviceName, string startMode, CancellationToken cancellationToken)
     {

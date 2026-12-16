@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -44,20 +44,17 @@ public sealed class InstalledProgramService
             using var process = Process.Start(startInfo);
             if (process is null) return new WindowsAppActionResult(false, $"{item.Name}: o Windows não iniciou o desinstalador.");
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            if (process.ExitCode != 0)
-                return new WindowsAppActionResult(false, $"{item.Name}: o desinstalador retornou código {process.ExitCode}.");
+            var exitCode = process.ExitCode;
+            // 3010 e 1641 são sucesso do Windows Installer: a remoção termina na reinicialização.
+            if (exitCode is not (0 or 3010 or 1641))
+            {
+                Trace.WriteLine($"[dlrow] InstalledProgramService: desinstalador de {item.Name} terminou com o código {exitCode}.");
+                return new WindowsAppActionResult(false, $"{item.Name}: o desinstalador não concluiu a remoção.");
+            }
 
-            var residuals = await CleanupSafeResidualsAsync(item, cancellationToken).ConfigureAwait(false);
-            var registryResult = await RemoveExactUninstallEntryAsync(item, cancellationToken).ConfigureAwait(false);
-            var appRegistryResult = await RemoveMatchingAppRegistryRootsAsync(item, cancellationToken).ConfigureAwait(false);
-            var cleanup = new List<string>();
-            if (residuals.Removed.Length > 0) cleanup.Add($"resíduos privados removidos: {residuals.Removed}");
-            if (residuals.Failed.Length > 0) cleanup.Add($"resíduos preservados por permissão/UAC: {residuals.Failed}");
-            if (registryResult.Length > 0) cleanup.Add(registryResult);
-            if (appRegistryResult.Length > 0) cleanup.Add(appRegistryResult);
-            return new WindowsAppActionResult(true, cleanup.Count == 0
-                ? $"{item.Name} desinstalado pelo desinstalador registrado; nenhuma sobra privada segura foi encontrada."
-                : $"{item.Name} desinstalado; {string.Join("; ", cleanup)}.");
+            // Um desinstalador que já tinha saído devolve o controle na mesma thread, que pode ser a
+            // da janela. A releitura, a busca de pastas e a Lixeira rodam fora dela.
+            return await Task.Run(() => FinishUninstallAsync(item, exitCode, cancellationToken)).ConfigureAwait(false);
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
@@ -67,6 +64,35 @@ public sealed class InstalledProgramService
         {
             return new WindowsAppActionResult(false, $"{item.Name}: falha na desinstalação. {exception.Message}");
         }
+    }
+
+    /// <summary>
+    /// Depois de um desinstalador que terminou bem: confere que o programa saiu da lista do
+    /// Windows, limpa as sobras e monta o resultado em frases.
+    /// </summary>
+    private static async Task<WindowsAppActionResult> FinishUninstallAsync(DebloatAppItem item, int exitCode, CancellationToken cancellationToken)
+    {
+        // Alguns desinstaladores se copiam para a pasta temporária e encerram na hora, com a
+        // janela deles ainda aberta; outros terminam quando a pessoa cancela. Só um programa
+        // que saiu da lista do Windows tem as sobras limpas.
+        if (IsStillRegistered(item))
+            return new WindowsAppActionResult(false, $"{item.Name}: o desinstalador terminou, mas o programa continua instalado. Nada foi apagado.");
+
+        var residuals = await CleanupSafeResidualsAsync(item, cancellationToken).ConfigureAwait(false);
+        var registryKeys = await RemoveMatchingAppRegistryRootsAsync(item, cancellationToken).ConfigureAwait(false);
+        var sentences = new List<string> { $"{item.Name} foi desinstalado." };
+        if (residuals.Recycled.Count > 0) sentences.Add($"Pastas enviadas para a Lixeira: {string.Join(", ", residuals.Recycled)}.");
+        if (residuals.Removed.Count > 0) sentences.Add($"Pastas apagadas: {string.Join(", ", residuals.Removed)}.");
+        if (residuals.Kept.Count > 0) sentences.Add($"Pastas que continuam no lugar: {string.Join(", ", residuals.Kept)}.");
+        if (registryKeys > 0)
+        {
+            sentences.Add(registryKeys == 1
+                ? "1 chave do programa saiu do Registro, com uma cópia guardada."
+                : $"{registryKeys} chaves do programa saíram do Registro, com uma cópia guardada.");
+        }
+        if (sentences.Count == 1) sentences.Add("Nenhuma sobra foi encontrada.");
+        if (exitCode is 3010 or 1641) sentences.Add("Reinicie o computador para concluir.");
+        return new WindowsAppActionResult(true, string.Join(" ", sentences));
     }
 
     private static IReadOnlyList<DebloatAppItem> Read(CancellationToken cancellationToken)
@@ -113,7 +139,7 @@ public sealed class InstalledProgramService
                             Version = version,
                             InstallLocation = installLocation,
                             UninstallCommand = uninstall,
-                            Detail = string.IsNullOrWhiteSpace(version) ? publisher : $"{publisher} · {version}",
+                            Detail = string.IsNullOrWhiteSpace(version) ? publisher : $"{publisher}, {version}",
                             Status = root.Location,
                             IsWindowsPackage = false,
                             CanUninstall = true,
@@ -137,39 +163,23 @@ public sealed class InstalledProgramService
         return items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    private static async Task<string> RemoveExactUninstallEntryAsync(DebloatAppItem item, CancellationToken cancellationToken)
+    /// <summary>
+    /// Relê a entrada de desinstalação na mesma raiz e visão em que o programa foi listado.
+    /// Sem como conferir, o programa conta como ainda instalado.
+    /// </summary>
+    private static bool IsStillRegistered(DebloatAppItem item)
     {
-        if (string.IsNullOrWhiteSpace(item.UninstallRegistrySubKey)) return string.Empty;
+        if (string.IsNullOrWhiteSpace(item.UninstallRegistrySubKey)) return true;
         try
         {
             using var baseKey = RegistryKey.OpenBaseKey(item.UninstallRegistryHive, item.UninstallRegistryView);
             using var key = baseKey.OpenSubKey(item.UninstallRegistrySubKey);
-            if (key is null) return string.Empty;
-            var displayName = key.GetValue("DisplayName")?.ToString()?.Trim();
-            if (!string.Equals(displayName, item.Name, StringComparison.OrdinalIgnoreCase))
-            {
-                Trace.WriteLine($"[dlrow] InstalledProgramService: chave de desinstalação não corresponde a {item.Name}; remoção ignorada.");
-                return "chave do Registro preservada porque não corresponde ao aplicativo selecionado";
-            }
-
-            var root = item.UninstallRegistryHive == RegistryHive.LocalMachine ? "HKLM" : "HKCU";
-            if (!await ExportRegistryKeyAsync($@"{root}\{item.UninstallRegistrySubKey}", item.UninstallRegistryHive, item.UninstallRegistryView, cancellationToken).ConfigureAwait(false))
-                return "chave do Registro preservada porque o backup não pôde ser criado";
-            var args = new List<string> { "delete", $@"{root}\{item.UninstallRegistrySubKey}", "/f" };
-            if (item.UninstallRegistryHive == RegistryHive.LocalMachine)
-                args.Add(item.UninstallRegistryView == RegistryView.Registry32 ? "/reg:32" : "/reg:64");
-            var result = await ProcessRunner.RunCommandAsync("reg.exe", args, elevated: item.UninstallRegistryHive == RegistryHive.LocalMachine, timeoutMs: 15000, cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (!result.Success)
-            {
-                Trace.WriteLine($"[dlrow] InstalledProgramService: falha ao remover registro de {item.Name}: {result.Combined}");
-                return "chave do Registro não removida: " + (string.IsNullOrWhiteSpace(result.FriendlyMessage) ? "permissão ou chave indisponível" : result.FriendlyMessage);
-            }
-            return "chave exata do Registro removida";
+            return key is not null;
         }
         catch (Exception exception)
         {
-            Trace.WriteLine($"[dlrow] InstalledProgramService: falha ao limpar registro de {item.Name}: {exception}");
-            return "chave do Registro preservada: " + exception.Message;
+            Trace.WriteLine($"[dlrow] InstalledProgramService: entrada de {item.Name} não relida: {exception.Message}");
+            return true;
         }
     }
 
@@ -201,10 +211,11 @@ public sealed class InstalledProgramService
         }
     }
 
-    private static async Task<string> RemoveMatchingAppRegistryRootsAsync(DebloatAppItem item, CancellationToken cancellationToken)
+    /// <summary>Apaga as chaves Software\&lt;nome do programa&gt;, cada uma com um backup .reg antes. Devolve quantas saíram.</summary>
+    private static async Task<int> RemoveMatchingAppRegistryRootsAsync(DebloatAppItem item, CancellationToken cancellationToken)
     {
         var identity = new string(item.Name.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-        if (identity.Length < 5) return string.Empty;
+        if (identity.Length < 5) return 0;
         var roots = new[]
         {
             (Hive: RegistryHive.CurrentUser, View: RegistryView.Default, Prefix: "HKCU"),
@@ -243,15 +254,21 @@ public sealed class InstalledProgramService
             if (result.Success) removed++;
             else Trace.WriteLine($"[dlrow] InstalledProgramService: chave de aplicativo preservada ({candidate.Name}): {result.Combined}");
         }
-        return removed == 0 ? string.Empty : $"{removed} chave(s) direta(s) do aplicativo removida(s) do Registro";
+        return removed;
     }
 
-    private sealed record ResidualCleanupResult(string Removed, string Failed);
+    /// <summary>Pastas que foram para a Lixeira, que foram apagadas e que ficaram onde estavam.</summary>
+    private sealed record ResidualCleanupResult(IReadOnlyList<string> Recycled, IReadOnlyList<string> Removed, IReadOnlyList<string> Kept);
 
+    /// <summary>
+    /// Procura pastas com o nome exato do programa. As da conta da pessoa (AppData, temporários)
+    /// vão para a Lixeira, de onde podem voltar; as de Arquivos de Programas e ProgramData são
+    /// apagadas por um processo elevado.
+    /// </summary>
     private static async Task<ResidualCleanupResult> CleanupSafeResidualsAsync(DebloatAppItem item, CancellationToken cancellationToken)
     {
         var identity = new string(item.Name.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-        if (identity.Length < 5) return new ResidualCleanupResult(string.Empty, string.Empty);
+        if (identity.Length < 5) return new ResidualCleanupResult(Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>());
 
         var roots = new[]
         {
@@ -282,41 +299,98 @@ public sealed class InstalledProgramService
             .Where(path => !string.Equals(path, Path.GetPathRoot(path), StringComparison.OrdinalIgnoreCase))
             .Where(path => MatchesApplicationDirectory(new DirectoryInfo(path).Name, identity))
             .Where(path => !IsProtectedDirectory(new DirectoryInfo(path)))
+            .Where(Directory.Exists)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var recycled = new List<string>();
         var removed = new List<string>();
+        var kept = new List<string>();
         var elevated = new List<string>();
         foreach (var candidate in safeCandidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (IsMachineRoot(candidate, roots)) elevated.Add(candidate);
-            else
-            {
-                try
-                {
-                    if (Directory.Exists(candidate))
-                    {
-                        Directory.Delete(candidate, recursive: true);
-                        removed.Add(candidate);
-                    }
-                }
-                catch (Exception exception) { Trace.WriteLine($"[dlrow] InstalledProgramService: resíduo privado preservado ({candidate}): {exception.Message}"); }
-            }
+            if (IsUnderMachineRoot(candidate)) elevated.Add(candidate);
+            else if (MoveToRecycleBin(candidate)) recycled.Add(candidate);
+            else kept.Add(candidate);
         }
 
         if (elevated.Count > 0)
         {
             var elevatedResult = await RemoveDirectoriesElevatedAsync(elevated, cancellationToken).ConfigureAwait(false);
-            if (elevatedResult.Success) removed.AddRange(elevated);
-            else return new ResidualCleanupResult(string.Join(", ", removed.Distinct(StringComparer.OrdinalIgnoreCase)), string.Join(", ", elevated));
+            if (!elevatedResult.Success)
+                Trace.WriteLine($"[dlrow] InstalledProgramService: limpeza elevada incompleta: {elevatedResult.Message}");
+            // Vale o disco, não o código de saída: a limpeza elevada pode ter apagado só parte da lista.
+            foreach (var directory in elevated) (Directory.Exists(directory) ? kept : removed).Add(directory);
         }
-        return new ResidualCleanupResult(string.Join(", ", removed.Distinct(StringComparer.OrdinalIgnoreCase)), string.Empty);
+        return new ResidualCleanupResult(recycled, removed, kept);
     }
 
-    private static bool IsMachineRoot(string path, IReadOnlyCollection<string> roots) =>
-        roots.Where(root => root.Contains("Program Files", StringComparison.OrdinalIgnoreCase) || root.Contains("ProgramData", StringComparison.OrdinalIgnoreCase))
-            .Any(root => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// Manda a pasta para a Lixeira da pessoa. Se ela não couber na Lixeira, o Windows pergunta
+    /// antes de apagar de vez. Verdadeiro só quando a pasta saiu do lugar.
+    /// </summary>
+    private static bool MoveToRecycleBin(string directory)
+    {
+        try
+        {
+            var operation = new ShellFileOperation
+            {
+                Function = FoDelete,
+                // A lista de caminhos termina com dois nulos; o segundo vem do marshaling.
+                From = directory + '\0',
+                Flags = FofSilent | FofNoConfirmation | FofAllowUndo | FofNoErrorUi | FofWantNukeWarning
+            };
+            var code = SHFileOperation(ref operation);
+            if (code == 0 && !Directory.Exists(directory)) return true;
+            Trace.WriteLine($"[dlrow] InstalledProgramService: pasta mantida ({directory}): a Lixeira devolveu {code}.");
+        }
+        catch (Exception exception)
+        {
+            Trace.WriteLine($"[dlrow] InstalledProgramService: pasta mantida ({directory}): {exception.Message}");
+        }
+        return false;
+    }
+
+    private const uint FoDelete = 0x0003;
+    private const ushort FofSilent = 0x0004;
+    private const ushort FofNoConfirmation = 0x0010;
+    private const ushort FofAllowUndo = 0x0040;
+    private const ushort FofNoErrorUi = 0x0400;
+    private const ushort FofWantNukeWarning = 0x4000;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShellFileOperation
+    {
+        public IntPtr Window;
+        public uint Function;
+        public string From;
+        public string? To;
+        public ushort Flags;
+        [MarshalAs(UnmanagedType.Bool)] public bool AnyOperationsAborted;
+        public IntPtr NameMappings;
+        public string? ProgressTitle;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHFileOperation(ref ShellFileOperation operation);
+
+    /// <summary>As pastas que valem para todos os usuários: as duas Arquivos de Programas e ProgramData.</summary>
+    private static IReadOnlyList<string> MachineRoots() => new[]
+        {
+            Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86,
+            Environment.SpecialFolder.CommonApplicationData
+        }
+        .Select(Environment.GetFolderPath)
+        .Where(path => !string.IsNullOrWhiteSpace(path))
+        .Select(path => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    /// <summary>Verdadeiro para uma pasta dentro de uma das <see cref="MachineRoots"/>, nunca a própria raiz.</summary>
+    private static bool IsUnderMachineRoot(string path) =>
+        MachineRoots().Any(root => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
 
     private static async Task<(bool Success, string Message)> RemoveDirectoriesElevatedAsync(IEnumerable<string> directories, CancellationToken cancellationToken)
     {
@@ -348,13 +422,27 @@ public sealed class InstalledProgramService
         try
         {
             var directories = JsonSerializer.Deserialize<string[]>(File.ReadAllText(file)) ?? Array.Empty<string>();
+            var exitCode = 0;
             foreach (var directory in directories)
             {
+                // Uma pasta recusada ou presa não impede as outras; quem pediu confere no disco o que saiu.
                 var fullPath = Path.GetFullPath(directory);
-                if (!IsSafeElevatedCleanupPath(fullPath)) return 2;
-                if (Directory.Exists(fullPath)) Directory.Delete(fullPath, recursive: true);
+                if (!IsSafeElevatedCleanupPath(fullPath))
+                {
+                    exitCode = 2;
+                    continue;
+                }
+                try
+                {
+                    if (Directory.Exists(fullPath)) Directory.Delete(fullPath, recursive: true);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Trace.WriteLine($"[dlrow] limpeza interna elevada não apagou {fullPath}: {exception.Message}");
+                    exitCode = 1;
+                }
             }
-            return 0;
+            return exitCode;
         }
         catch (Exception exception)
         {
@@ -364,13 +452,15 @@ public sealed class InstalledProgramService
         finally { try { File.Delete(file); } catch { } }
     }
 
+    /// <summary>
+    /// A regra do processo elevado, que só recebe a lista: uma pasta dentro de Arquivos de Programas
+    /// (os dois) ou ProgramData, nunca a raiz delas nem uma pasta do sistema.
+    /// </summary>
     private static bool IsSafeElevatedCleanupPath(string path)
     {
         var normalized = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (string.Equals(normalized, Path.GetPathRoot(normalized)?.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) return false;
         if (normalized.Contains("..", StringComparison.Ordinal)) return false;
-        return normalized.Contains("\\Program Files\\", StringComparison.OrdinalIgnoreCase)
-            || normalized.Contains("\\ProgramData\\", StringComparison.OrdinalIgnoreCase);
+        return IsUnderMachineRoot(normalized) && !IsProtectedDirectory(new DirectoryInfo(normalized));
     }
 
     private static void AddMatchingChildren(string root, string identity, ISet<string> candidates)
@@ -393,7 +483,8 @@ public sealed class InstalledProgramService
     private static bool MatchesApplicationDirectory(string? leaf, string identity)
     {
         var normalized = new string((leaf ?? string.Empty).Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-        return normalized.Length >= 5 && (normalized.Equals(identity, StringComparison.OrdinalIgnoreCase) || normalized.StartsWith(identity, StringComparison.OrdinalIgnoreCase));
+        // Só o nome exato: "discordptb" não é sobra do "Discord".
+        return normalized.Length >= 5 && normalized.Equals(identity, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsProtectedDirectory(DirectoryInfo directory)
@@ -416,7 +507,12 @@ public sealed class InstalledProgramService
         _ => null
     };
 
-    private static bool TrySplitCommand(string command, out string fileName, out string arguments)
+    /// <summary>
+    /// Separa o executável dos argumentos. Sem aspas, o Windows aceita caminhos com espaços
+    /// ("C:\Program Files\App\uninstall.exe /S"): vale o primeiro espaço antes do qual há um
+    /// arquivo, com ou sem ".exe". Sem nenhum, o corte é no primeiro espaço, como em "MsiExec.exe /X{...}".
+    /// </summary>
+    public static bool TrySplitCommand(string command, out string fileName, out string arguments)
     {
         fileName = string.Empty;
         arguments = string.Empty;
@@ -432,8 +528,19 @@ public sealed class InstalledProgramService
             return true;
         }
 
-        var separator = text.IndexOfAny(new[] { ' ', '\t' });
-        if (separator < 0)
+        var separators = new[] { ' ', '\t' };
+        for (var index = text.IndexOfAny(separators); index > 0; index = text.IndexOfAny(separators, index + 1))
+        {
+            var candidate = text[..index];
+            var existing = File.Exists(candidate) ? candidate : File.Exists(candidate + ".exe") ? candidate + ".exe" : null;
+            if (existing is null) continue;
+            fileName = existing;
+            arguments = text[index..].Trim();
+            return true;
+        }
+
+        var separator = text.IndexOfAny(separators);
+        if (separator < 0 || File.Exists(text))
         {
             fileName = text;
             return true;

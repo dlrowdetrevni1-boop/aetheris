@@ -21,9 +21,18 @@ public static class SystemSafeguard
         @"SYSTEM\CurrentControlSet\Control\Session Manager\Executive"
     ];
 
+    /// <summary>
+    /// Valores que o Aetheris grava dentro de uma chave protegida, um a um. O resto da chave
+    /// continua bloqueado: a exceção vale para o valor, não para a chave inteira.
+    /// </summary>
+    private static readonly ImmutableArray<(string Path, string ValueName)> AllowedProtectedValues =
+    [
+        (@"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation")
+    ];
+
     private static readonly HashSet<string> NeverDisableServices = new(StringComparer.OrdinalIgnoreCase)
     {
-        // User-requested safety policy: these diagnostic/compatibility services must never be disabled by Dlrow.
+        // User-requested safety policy: these diagnostic/compatibility services must never be disabled by Aetheris.
         "PcaSvc", "DPS", "DiagTrack", "SysMain", "Sysmon"
     };
 
@@ -49,12 +58,16 @@ public static class SystemSafeguard
         }
     }
 
-    public static bool IsProtectedRegistryPath(string? path)
+    /// <summary>
+    /// Diz se gravar na chave é proibido. Com <paramref name="valueName"/>, um valor da lista de
+    /// exceções, e só ele, pode ser gravado na própria chave protegida.
+    /// </summary>
+    public static bool IsProtectedRegistryPath(string? path, string? valueName = null)
     {
         if (string.IsNullOrWhiteSpace(path)) return true;
         var normalized = path.Replace('/', '\\').Trim();
         if (ProtectedRegistryFragments.Any(fragment => normalized.StartsWith(fragment, StringComparison.OrdinalIgnoreCase)))
-            return true;
+            return !IsAllowedProtectedValue(normalized, valueName);
 
         const string servicesPrefix = @"SYSTEM\CurrentControlSet\Services\";
         if (normalized.StartsWith(servicesPrefix, StringComparison.OrdinalIgnoreCase))
@@ -66,9 +79,14 @@ public static class SystemSafeguard
         return false;
     }
 
-    public static void EnsureRegistryWriteAllowed(string path)
+    private static bool IsAllowedProtectedValue(string normalizedPath, string? valueName) =>
+        !string.IsNullOrEmpty(valueName) && AllowedProtectedValues.Any(allowed =>
+            normalizedPath.TrimEnd('\\').Equals(allowed.Path, StringComparison.OrdinalIgnoreCase)
+            && valueName.Equals(allowed.ValueName, StringComparison.OrdinalIgnoreCase));
+
+    public static void EnsureRegistryWriteAllowed(string path, string? valueName = null)
     {
-        if (IsProtectedRegistryPath(path))
+        if (IsProtectedRegistryPath(path, valueName))
         {
             throw new InvalidOperationException(
                 $"Alteração bloqueada por segurança: a chave '{path}' é crítica para o Windows.");

@@ -107,6 +107,10 @@ var memoryState = await new MemoryService().ReadStateAsync();
 if (memoryState is null) Fail("MemoryService não retornou estado.");
 var networkState = await new NetworkService().ReadStateAsync();
 if (networkState is null) Fail("NetworkService não retornou estado.");
+var dnsState = networkState!.Dns;
+if (dnsState.Adapter is null && dnsState.Servers.Count > 0) Fail("NetworkService listou servidores DNS sem adaptador.");
+if (dnsState.Profile is not null && !NetworkService.DnsProfiles.Contains(dnsState.Profile)) Fail("NetworkService associou o DNS a um perfil que não oferece.");
+Console.WriteLine($"PASS network state: autotuning-normal={networkState.AutoTuningNormal}, ecn={networkState.EcnEnabled}, dns-adapter={(dnsState.Adapter is null ? "none" : "found")}, dns-servers={dnsState.Servers.Count}, dns-manual={dnsState.Manual?.ToString() ?? "unknown"}, dns-profile={dnsState.Profile?.Name ?? "none"}.");
 var networkAdvancedState = await new NetworkService().ReadAdvancedStateAsync();
 if (networkAdvancedState is null) Fail("NetworkService não retornou estado avançado.");
 var gpuState = await new GpuOptimizationService().ReadStateAsync();
@@ -127,9 +131,9 @@ if (installedPrograms.Any(item => string.IsNullOrWhiteSpace(item.Id) || string.I
 var windowsApps = await new WindowsAppsService().ReadStateAsync();
 if (windowsApps.Count == 0 || windowsApps.Any(item => string.IsNullOrWhiteSpace(item.Id)))
     Fail("WindowsAppsService retornou uma lista vazia ou entradas inválidas.");
-var games = await new GameLibraryService().ScanStrictAsync();
-if (games.Any(item => string.IsNullOrWhiteSpace(item.Id)))
-    Fail("GameLibraryService retornou estados de jogo incompletos.");
+var games = await new GameLibraryService().ScanAsync();
+if (games.Count != GameCatalog.Library.Count || games.Any(item => string.IsNullOrWhiteSpace(item.Game.Id)))
+    Fail("GameLibraryService não devolveu um resultado para cada jogo do catálogo.");
 Console.WriteLine($"PASS startup/services/apps/games scans: startup={startupItems.Count}, services={serviceItems.Count}, programs={installedPrograms.Count}, appx={windowsApps.Count}, games={games.Count}.");
 
 var neverDisableServices = new[] { "PcaSvc", "DPS", "DiagTrack", "SysMain", "Sysmon" };
@@ -143,6 +147,17 @@ foreach (var serviceName in neverDisableServices)
     if (!blocked) Fail($"SystemSafeguard permitiu desativar o serviço protegido {serviceName}.");
 }
 Console.WriteLine("PASS service safety policy: PcaSvc, DPS, DiagTrack, SysMain e Sysmon protegidos contra desativação.");
+
+const string priorityControlPath = @"SYSTEM\CurrentControlSet\Control\PriorityControl";
+if (SystemSafeguard.IsProtectedRegistryPath(priorityControlPath, "Win32PrioritySeparation"))
+    Fail("SystemSafeguard bloqueou Win32PrioritySeparation, o único valor liberado em PriorityControl.");
+if (!SystemSafeguard.IsProtectedRegistryPath(priorityControlPath))
+    Fail("SystemSafeguard liberou a chave PriorityControl sem nome de valor.");
+if (!SystemSafeguard.IsProtectedRegistryPath(priorityControlPath, "IRQ8Priority"))
+    Fail("SystemSafeguard liberou IRQ8Priority em PriorityControl.");
+if (!SystemSafeguard.IsProtectedRegistryPath(priorityControlPath + @"\Sub", "Win32PrioritySeparation"))
+    Fail("SystemSafeguard liberou Win32PrioritySeparation numa subchave de PriorityControl.");
+Console.WriteLine("PASS registry safety policy: em PriorityControl só Win32PrioritySeparation pode ser gravado.");
 
 var protectedSysMainToggle = await new OptimizationController().ApplyOptimization("SysMain", true);
 if (protectedSysMainToggle.Success)

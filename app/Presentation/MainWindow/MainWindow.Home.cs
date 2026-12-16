@@ -1,120 +1,81 @@
 using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace DlrowOptimizer;
 
+/// <summary>
+/// Tela inicial: a frase de estado do topo e os dados deste computador. Os quatro números
+/// grandes são preenchidos pelas medições de <see cref="RefreshMetricsAsync"/>.
+/// </summary>
 public partial class MainWindow
 {
-    private bool _homeRestorePointCreated;
+    /// <summary>As leituras de estado da abertura terminaram, com ou sem resultado.</summary>
+    private bool _homeStateRead;
 
-    private void UpdateHomeScoreCard()
+    private void MarkHomeStateRead()
     {
-        var availableLegacy = _optimizationSnapshot?.Items.Values.Count(state => state.IsAvailable) ?? 0;
-        var optimizedLegacy = _optimizationSnapshot?.Items.Values.Count(state => state.IsAvailable && state.IsOptimized) ?? 0;
-        var availableController = _controllerStatuses.Values.Count(status => status.Available);
-        var enabledController = _controllerStatuses.Values.Count(status => status.Available && status.Enabled);
-        var totalAvailable = availableLegacy + availableController;
-        var totalApplied = optimizedLegacy + enabledController;
-        var dataReady = totalAvailable > 0;
-
-        HomeScoreValue.Text = dataReady ? "OK" : "N/D";
-        HomeScoreLabel.Text = dataReady ? "Estado sincronizado" : "Dados parciais";
-
-        var cpuText = string.IsNullOrWhiteSpace(CpuValue.Text) || CpuValue.Text == "--" ? "CPU n/d" : $"CPU {CpuValue.Text}";
-        var ramText = string.IsNullOrWhiteSpace(RamValue.Text) || RamValue.Text == "--" ? "RAM n/d" : $"RAM {RamValue.Text}";
-        HomeScoreDetail.Text = dataReady
-            ? $"{totalApplied} ajustes confirmados pelo Windows · {cpuText} · {ramText}"
-            : "O estado dos ajustes ainda não está disponível; as métricas de hardware são exibidas separadamente.";
-
-        if (TryFindResource("ThemeAccent") is Brush accentBrush)
-            HomeScoreArc.Stroke = accentBrush;
-
-        HomeScoreArc.Data = dataReady ? BuildRingArcGeometry(59, 59, 54, 359.9) : null;
+        if (_homeStateRead) return;
+        _homeStateRead = true;
+        UpdateHomeHeadline();
     }
 
-    private static Geometry BuildRingArcGeometry(double centerX, double centerY, double radius, double sweepDegrees)
+    /// <summary>
+    /// Os ajustes que a tela Otimizações mostra neste Windows e quantos deles estão ativos:
+    /// as linhas de Essenciais e as de Personalização, Privacidade e Kernel. É a mesma lista
+    /// que o relatório de diagnóstico grava.
+    /// </summary>
+    private (int Shown, int Active) CountOptimizationTweaks()
     {
-        sweepDegrees = Math.Clamp(sweepDegrees, 0.01, 359.99);
-        const double startAngle = -90.0;
-        var endAngle = startAngle + sweepDegrees;
-        var startPoint = PointOnCircle(centerX, centerY, radius, startAngle);
-        var endPoint = PointOnCircle(centerX, centerY, radius, endAngle);
-        var isLargeArc = sweepDegrees > 180.0;
-
-        var figure = new PathFigure { StartPoint = startPoint, IsClosed = false };
-        figure.Segments.Add(new ArcSegment(endPoint, new Size(radius, radius), 0, isLargeArc, SweepDirection.Clockwise, true));
-        var geometry = new PathGeometry();
-        geometry.Figures.Add(figure);
-        return geometry;
+        var essentials = _controllerStatuses.Values
+            .Where(status => status.Available && !_unavailableOptimizationOptions.Contains(status.OptionKey))
+            .ToList();
+        var others = _customizationRows.Keys
+            .Select(key => _customizationStatuses.GetValueOrDefault(key))
+            .OfType<CustomizationStatus>()
+            .Where(status => status.Available)
+            .ToList();
+        return (essentials.Count + others.Count,
+            essentials.Count(status => status.Enabled) + others.Count(status => status.Enabled));
     }
 
-    private static Point PointOnCircle(double centerX, double centerY, double radius, double angleDegrees)
+    /// <summary>
+    /// A frase do topo da tela inicial. Só há número quando as duas leituras de ajustes
+    /// terminaram com resultado: metade da conta não vai para a tela.
+    /// </summary>
+    private void UpdateHomeHeadline()
     {
-        var angleRad = Math.PI * angleDegrees / 180.0;
-        return new Point(centerX + radius * Math.Cos(angleRad), centerY + radius * Math.Sin(angleRad));
+        if (!_homeStateRead)
+        {
+            HomeHeadline.Text = "Lendo o estado do Windows";
+            HomeHeadlineDetail.Text = "As medições abaixo já vêm direto do sistema.";
+            return;
+        }
+
+        var (shown, active) = CountOptimizationTweaks();
+        if (_controllerStatuses.Count == 0 || _customizationStatuses.Count == 0 || shown == 0)
+        {
+            HomeHeadline.Text = "O estado dos ajustes não foi lido";
+            HomeHeadlineDetail.Text = "O Windows não respondeu à leitura dos ajustes. As medições abaixo continuam valendo.";
+            return;
+        }
+
+        HomeHeadline.Text = active switch
+        {
+            0 => "Nenhum ajuste ativo",
+            1 => "1 ajuste ativo",
+            _ => $"{active} ajustes ativos"
+        };
+        HomeHeadlineDetail.Text = active == 0
+            ? $"Nenhum dos {shown} ajustes da tela Otimizações está ligado neste Windows."
+            : $"Estado lido do Windows, entre os {shown} ajustes da tela Otimizações. Cada um se desfaz na própria linha.";
     }
 
-    private async void OptimizeAllFromHome_Click(object sender, RoutedEventArgs e)
-    {
-        await SwitchPageAsync(nameof(OptimizationPage));
-        OptimizedProfile_Click(sender, e);
-        _toastManager.Show("Perfil \"Otimizado\" selecionado. Revise os ajustes e clique em Aplicar para confirmar.");
-    }
-
-    private void UpdateHomeHardwareCards(HardwareTelemetrySnapshot snapshot)
+    private void UpdateHomeHardware(HardwareTelemetrySnapshot snapshot)
     {
         HomeCpuName.Text = snapshot.CpuName;
-        HomeCpuUsage.Text = snapshot.CpuUsage is double cpu ? $"{cpu:0}%" : "n/d";
-        HomeCpuUsageProgress.Value = snapshot.CpuUsage ?? 0;
-        HomeCpuClock.Text = $"Clock: {snapshot.CpuClock}";
-        HomeCpuTemperature.Text = snapshot.CpuTemperature;
-
         HomeGpuName.Text = snapshot.GpuName;
         HomeGpuUsage.Text = snapshot.GpuUsageAvailable ? $"{snapshot.GpuUsage:0}%" : "n/d";
         HomeGpuUsageProgress.Value = snapshot.GpuUsage;
-        HomeGpuClock.Text = $"Clock: {snapshot.GpuClock}";
-        HomeGpuTemperature.Text = snapshot.GpuTemperature;
     }
 
-    private void UpdateHomeAppliedTweaksCard()
-    {
-        var controllerActive = _controllerStatuses.Values.Count(status => status.Available && status.Enabled);
-        var legacyActive = _optimizationSnapshot?.Items.Values.Count(state => state.IsAvailable && state.IsOptimized) ?? 0;
-        var total = controllerActive + legacyActive;
-        AppliedTweaksValue.Text = total.ToString("N0");
-        AppliedTweaksDetail.Text = total == 0
-            ? "Nenhum ajuste adicional confirmado"
-            : "estados confirmados no Windows";
-    }
-
-    private void UpdateHomePowerCard()
-    {
-        HomePowerModeValue.Text = PowerMode.Text;
-        HomePowerModeDetail.Text = "Plano ativo do Windows";
-    }
-
-    private async void OpenOptimizationFromHome_Click(object sender, RoutedEventArgs e)
-    {
-        await SwitchPageAsync(nameof(OptimizationPage));
-        SetActiveOptimizationCategory("Basic", animate: true);
-    }
-
-    private async void OpenCleanupFromHome_Click(object sender, RoutedEventArgs e)
-    {
-        await SwitchPageAsync(nameof(OptimizationPage));
-        SetActiveOptimizationCategory("Cleanup", animate: true);
-        _ = RefreshCleanupSizesAsync();
-    }
-
-    private void MarkHomeRestorePointCreated(bool success, string message)
-    {
-        HomeBackupStatusValue.Text = success ? "Criado" : "Não criado";
-        HomeBackupStatusDetail.Text = success ? "Use-o como ponto de retorno antes de outras alterações." : message;
-        if (success && !_homeRestorePointCreated)
-        {
-            _homeRestorePointCreated = true;
-            UpdateHomeScoreCard();
-        }
-    }
+    private async void OpenOptimizationFromHome_Click(object sender, RoutedEventArgs e) => await OpenOptimizationPageAsync("Basic");
 }

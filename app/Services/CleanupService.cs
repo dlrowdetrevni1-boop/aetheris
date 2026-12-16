@@ -17,8 +17,6 @@ public enum CleanupTarget
 /// <summary>Resultado rico de uma operação de limpeza, pronto para a UI.</summary>
 public sealed record CleanupResult(bool Success, string Message, long BytesFreed)
 {
-    public string FormattedBytes => CleanupService.FormatBytes(BytesFreed);
-
     public static CleanupResult Ok(string message, long bytesFreed) => new(true, message, bytesFreed);
     public static CleanupResult Fail(string message) => new(false, message, 0);
 }
@@ -47,43 +45,43 @@ public sealed class CleanupService
     {
         new CleanupTargetInfo(
             CleanupTarget.ShaderCache,
-            "Cache DirectX / Shader",
-            "Esvazia D3DSCache e NVIDIA DXCache. O Windows e o driver recompilam os shaders no próximo jogo.",
+            "Cache de shaders",
+            "Apaga o cache do DirectX e da NVIDIA. O próximo jogo recompila os shaders ao abrir.",
             new[] { Path.Combine(Local, "D3DSCache"), Path.Combine(Local, "NVIDIA", "DXCache"), Path.Combine(Local, "NVIDIA", "GLCache") },
             RequiresAdministrator: false),
 
         new CleanupTargetInfo(
             CleanupTarget.TemporaryFiles,
-            "Temporários do sistema e do usuário",
-            "Esvazia %TEMP% e %WINDIR%\\Temp. Arquivos abertos por processos ativos são preservados.",
+            "Arquivos temporários",
+            "Esvazia as pastas temporárias do usuário e do Windows. Arquivos em uso são mantidos.",
             new[] { Path.GetTempPath(), Path.Combine(WinDir, "Temp") },
             RequiresAdministrator: true),
 
         new CleanupTargetInfo(
             CleanupTarget.EventLogs,
-            "Logs do Visualizador de Eventos",
-            "Desativado por segurança: o Dlrow preserva os registros de auditoria do Windows.",
+            "Registros de eventos do Windows",
+            "O Aetheris preserva os registros de auditoria do Windows e não os apaga.",
             Array.Empty<string>(),
             RequiresAdministrator: true),
 
         new CleanupTargetInfo(
             CleanupTarget.Prefetch,
             "Prefetch",
-            "Esvazia %WINDIR%\\Prefetch. O Windows reconstrói os arquivos .pf conforme o uso.",
+            "Apaga os arquivos de pré-carregamento. O Windows recria conforme você usa os programas.",
             new[] { Path.Combine(WinDir, "Prefetch") },
             RequiresAdministrator: true),
 
         new CleanupTargetInfo(
             CleanupTarget.RecycleBin,
-            "Lixeira do Windows",
-            "Executa Clear-RecycleBin em todas as unidades. A ação é definitiva.",
+            "Lixeira",
+            "Esvazia a Lixeira de todas as unidades. Não dá para desfazer.",
             Array.Empty<string>(),
             RequiresAdministrator: false),
 
         new CleanupTargetInfo(
             CleanupTarget.WindowsUpdateCache,
             "Cache do Windows Update",
-            "Esvazia %WINDIR%\\SoftwareDistribution\\Download. Requer Administrador; o Windows baixa novamente se precisar.",
+            "Apaga atualizações já baixadas. O Windows baixa de novo se precisar.",
             new[] { Path.Combine(WinDir, "SoftwareDistribution", "Download") },
             RequiresAdministrator: true)
     };
@@ -309,6 +307,6 @@ public sealed class CleanupService
         while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
         return unit == 0
             ? $"{value:0} {units[unit]}"
-            : string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "{0:0.##} {1}", value, units[unit]);
+            : DisplayCulture.Format($"{value:0.##} {units[unit]}");
     }
 }

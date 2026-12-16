@@ -1,777 +1,591 @@
-using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.RegularExpressions;
+using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Threading;
-using Microsoft.Win32;
 
 namespace DlrowOptimizer;
 
 /// <summary>
-/// Biblioteca de jogos: varredura dos títulos suportados e aplicação de perfis em arquivos INI/VCFG.
-/// Parte de <see cref="MainWindow"/> extraída do monólito original de 2.841 linhas.
+/// Tela Jogos. À esquerda, os jogos do <see cref="GameCatalog"/> com o que foi encontrado deles
+/// neste PC; à direita, o jogo escolhido: iniciar, dar prioridade enquanto ele está aberto e
+/// aplicar um perfil ao arquivo de configuração. A mira vale para qualquer jogo.
+///
+/// A procura completa (lojas, menu Iniciar, arquivos) roda quando a tela abre e no botão. Com a
+/// tela aberta, um timer relê só a lista de processos.
 /// </summary>
 public partial class MainWindow
 {
-    private readonly GameLibraryService _gameLibraryService = new();
+    // 96 px cobrem os 36 pontos da amostra até 250% de escala do Windows.
+    private const int CrosshairPreviewPixels = 96;
 
-    private readonly GameOptimizationService _gameOptimizationService = new();
+    private readonly GameLibraryService _gameLibrary = new();
+
+    private readonly GameSettingsService _gameSettings = new();
+
+    private readonly ObservableCollection<GameEntryViewModel> _games =
+        new(GameCatalog.Library.Select(game => new GameEntryViewModel(game)));
 
     private readonly DispatcherTimer _gamesRefreshTimer = new() { Interval = TimeSpan.FromSeconds(2) };
 
-    private readonly List<GameCardViewModel> _gameCards = GameLibraryService.Games.Select(g => new GameCardViewModel(g)).ToList();
+    private GameProfile _gameProfile = GameProfile.Performance;
 
-    private GameCardViewModel? _selectedGameCard;
-    private string _selectedSessionProfile = "Equilibrado";
+    /// <summary>O jogo cujo arquivo está na tela: o de outro jogo some antes de a leitura nova chegar.</summary>
+    private GameEntryViewModel? _gameConfigOwner;
+
+    /// <summary>Numera as leituras do arquivo, para uma leitura antiga não sobrescrever a mais nova.</summary>
+    private int _gameConfigRequest;
+
+    private bool _gamesScanned;
+
+    /// <summary>Verdadeiro depois que a pessoa escolhe um jogo: a procura não troca mais a escolha.</summary>
+    private bool _gameChosenByUser;
+
+    private bool _gamesScanning;
+
+    private bool _gamesPolling;
+
+    private bool _gameConfigBusy;
+
+    private bool _synchronizingGamesUi;
 
     private CrosshairOverlayWindow? _crosshairOverlay;
-    private CrosshairStyleDefinition _selectedCrosshair = CrosshairCatalog.All[0];
-    private IReadOnlyList<GameOptimizationOption> _currentGameOptions = Array.Empty<GameOptimizationOption>();
-    private string _freeFireTab = "Mira";
 
-    private async Task RefreshGamesAsync()
+    private GameEntryViewModel? SelectedGame => GameList.SelectedItem as GameEntryViewModel;
+
+    private CrosshairStyleDefinition SelectedCrosshair =>
+        (CrosshairList.SelectedItem as CrosshairChoice)?.Style ?? CrosshairCatalog.All[0];
+
+    private void InitializeGamesPage()
     {
-        if (!IsLoaded || !GamesPage.IsVisible) return;
+        GameList.ItemsSource = _games;
+        _gamesRefreshTimer.Tick += async (_, _) => await RefreshRunningGamesAsync();
+
+        _synchronizingGamesUi = true;
+        GameProfilePerformanceRadio.IsChecked = true;
+        GameList.SelectedIndex = 0;
+        _synchronizingGamesUi = false;
+    }
+
+    /// <summary>A tela abriu: procura os jogos de novo e passa a acompanhar os processos.</summary>
+    private void OpenGamesPage()
+    {
+        if (CrosshairList.ItemsSource is null)
+        {
+            _synchronizingGamesUi = true;
+            CrosshairList.ItemsSource = CrosshairCatalog.LoadChoices(CrosshairPreviewPixels);
+            CrosshairList.SelectedIndex = 0;
+            _synchronizingGamesUi = false;
+            ShowCrosshairState();
+        }
+
+        if (!_gamesRefreshTimer.IsEnabled) _gamesRefreshTimer.Start();
+        _ = ScanGamesAsync();
+    }
+
+    private async void GamesRefresh_Click(object sender, RoutedEventArgs e) => await ScanGamesAsync();
+
+    private async Task ScanGamesAsync()
+    {
+        if (_gamesScanning) return;
+        _gamesScanning = true;
+        GamesRefreshButton.IsEnabled = false;
         try
         {
-            GamesLoadingSpinner.Visibility = Visibility.Visible;
-            var states = await _gameLibraryService.ScanStrictAsync();
-            foreach (var state in states)
+            var found = await Task.Run(() =>
             {
-                var card = _gameCards.FirstOrDefault(c => c.Id == state.Id);
-                card?.Update(state);
-            }
-            if (_selectedGameCard is not null && GameSettingsPanel.Visibility == Visibility.Visible)
-            {
-                GameSettingsAvailabilityText.Text = _selectedGameCard.CanConfigure
-                    ? "EM EXECUÇÃO: otimizações de processo podem ser aplicadas agora."
-                    : "FECHADO: abra o jogo para aplicar as otimizações de processo em tempo real.";
-                GameSettingsAvailabilityText.Foreground = _selectedGameCard.CanConfigure ? ThemeBrush("SuccessBrush", "#2B9A67") : ThemeBrush("WarningBrush", "#B77A1E");
-                GameSettingsApplyButton.IsEnabled = _selectedGameCard.CanConfigure;
-            }
-            var running = states.Count(s => s.Running);
-            GamesStatusBadge.Text = running == 0 ? "Nenhum aberto" : $"{running} jogo(s) em execução";
-            GamesStatusBadge.Foreground = running == 0 ? ThemeBrush("ThemeTextMuted", "#99999E") : ThemeBrush("SuccessBrush", "#2B9A67");
-            ApplyGamesFilter();
+                var installs = _gameLibrary.Scan();
+                var configFiles = GameCatalog.Library
+                    .Where(_gameSettings.HasFile)
+                    .Select(game => game.Id)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return (Installs: installs, ConfigFiles: configFiles, Running: GameProcesses.ReadLibrary());
+            });
 
-            if (_selectedGameCard is null && _gameCards.Count > 0)
+            foreach (var entry in _games)
             {
-                var defaultGame = _gameCards.FirstOrDefault(c => c.IsInstalled) ?? _gameCards[0];
-                SelectGame(defaultGame);
+                var scanned = found.Installs.FirstOrDefault(item => item.Game.Id == entry.Game.Id);
+                entry.SetScan(scanned?.Install, found.ConfigFiles.Contains(entry.Game.Id), scanned?.StartMenuUnread == true);
+                entry.SetProcesses(found.Running.GetValueOrDefault(entry.Game.Id) ?? []);
             }
+
+            _gamesScanned = true;
+            SortGames();
+            ShowGamesLead();
+
+            // Até a pessoa escolher um jogo, fica aberto o do topo: um jogo aberto ou encontrado.
+            var shown = SelectedGame;
+            if (!_gameChosenByUser)
+            {
+                _synchronizingGamesUi = true;
+                GameList.SelectedIndex = 0;
+                _synchronizingGamesUi = false;
+            }
+
+            // Se a escolha mudou, a própria lista já mostrou o jogo novo.
+            if (SelectedGame == shown) ShowSelectedGame();
         }
         catch (Exception exception)
         {
-            GamesStatusBadge.Text = "Monitor indisponível";
-            GamesStatusBadge.Foreground = ThemeBrush("ThemeTextMuted", "#99999E");
-            SetStatus($"Jogos: {exception.Message}");
+            AppLogger.Error("A procura de jogos falhou", exception);
+            SetLiveText(GamesLead, "A procura não terminou. Use Procurar de novo.");
         }
         finally
         {
-            GamesLoadingSpinner.Visibility = Visibility.Collapsed;
+            _gamesScanning = false;
+            GamesRefreshButton.IsEnabled = true;
         }
     }
 
-    private async void RefreshGames_Click(object sender, RoutedEventArgs e)
+    /// <summary>Relê só os processos: quem abriu, quem fechou e a prioridade do jogo escolhido.</summary>
+    private async Task RefreshRunningGamesAsync()
     {
-        await RefreshGamesAsync();
-        SetStatus("Biblioteca de jogos atualizada.");
-    }
-
-    private void GamesFilterBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyGamesFilter();
-
-    private void ApplyGamesFilter()
-    {
-        var query = GamesFilterBox?.Text?.Trim() ?? "";
-        var filtered = _gameCards.Where(game => string.IsNullOrWhiteSpace(query)
-            || game.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || game.Genre.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        if (GameCardsItemsControl != null) GameCardsItemsControl.ItemsSource = filtered;
-        if (InstalledGamesItemsControl != null) InstalledGamesItemsControl.ItemsSource = filtered.Where(g => g.IsInstalled).ToList();
-        if (PopularGamesItemsControl != null) PopularGamesItemsControl.ItemsSource = filtered;
-
-        var visible = filtered.Count;
-        if (GamesLibrarySummary != null)
+        if (_gamesPolling || _gamesScanning || !_gamesScanned) return;
+        _gamesPolling = true;
+        try
         {
-            GamesLibrarySummary.Text = string.IsNullOrWhiteSpace(query)
-                ? $"{_gameCards.Count} jogos suportados"
-                : $"{visible} resultado(s)";
-        }
-    }
-
-    private void GameCard_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button button && button.DataContext is GameCardViewModel card) SelectGame(card);
-    }
-
-    private void SelectGame(GameCardViewModel card)
-    {
-        EnsureCrosshairCatalog();
-        foreach (var item in _gameCards) item.IsSelected = ReferenceEquals(item, card);
-        _selectedGameCard = card;
-        LoadGameOptions(card);
-
-        if (GameSettingsTitle != null) GameSettingsTitle.Text = card.Name;
-        if (GameDetailSynopsisText != null) GameDetailSynopsisText.Text = card.Synopsis;
-        if (GameDetailReleaseDateText != null) GameDetailReleaseDateText.Text = card.ReleaseDate;
-        if (GameDetailDeveloperText != null) GameDetailDeveloperText.Text = card.Developer;
-        if (GameDetailGenreBadge != null) GameDetailGenreBadge.Text = card.Genre;
-        if (GameDetailPosterImage != null && !string.IsNullOrEmpty(card.PosterUrl))
-        {
-            try
+            var running = await Task.Run(GameProcesses.ReadLibrary);
+            var selected = SelectedGame;
+            var anyChanged = false;
+            var selectedChanged = false;
+            foreach (var entry in _games)
             {
-                GameDetailPosterImage.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(card.PosterUrl));
+                if (!entry.SetProcesses(running.GetValueOrDefault(entry.Game.Id) ?? [])) continue;
+                anyChanged = true;
+                selectedChanged |= entry == selected;
             }
-            catch { }
-        }
 
-        if (GameDetailLauncherButton != null)
+            if (anyChanged) ShowGamesLead();
+            if (selected is null) return;
+
+            if (selectedChanged)
+            {
+                ShowGameHeader(selected);
+                // Um jogo que acabou de fechar regravou a própria configuração.
+                _ = LoadGameConfigAsync(selected);
+            }
+
+            ShowGamePriority(selected, GameProcesses.ReadPriority(selected.ProcessIds));
+        }
+        catch (Exception exception)
         {
-            GameDetailLauncherButton.Content = $"Iniciar ({card.SelectedLauncherName})";
+            AppLogger.Error("A leitura dos jogos abertos falhou", exception);
         }
-
-        if (GameSettingsAvailabilityText != null)
+        finally
         {
-            GameSettingsAvailabilityText.Text = card.CanConfigure
-                ? "EM EXECUÇÃO · perfil e prioridade podem ser aplicados agora."
-                : (card.IsInstalled ? "INSTALADO NO PC · pronto para iniciar ou configurar hardware." : "DISPONÍVEL · abra ou instale para sincronizar.");
-            GameSettingsAvailabilityText.Foreground = card.CanConfigure 
-                ? ThemeBrush("SuccessBrush", "#2B9A67") 
-                : (card.IsInstalled ? ThemeBrush("ThemeAccent", "#3B82F6") : ThemeBrush("WarningBrush", "#B77A1E"));
+            _gamesPolling = false;
         }
-
-        if (GameOptimizationStatusText != null) GameOptimizationStatusText.Text = card.StatusText;
-        if (GameSettingsApplyButton != null) GameSettingsApplyButton.IsEnabled = card.CanConfigure;
-        if (GameRevertAllButton != null) GameRevertAllButton.IsEnabled = true;
-
-        if (GameSettingsPanel != null) GameSettingsPanel.Visibility = Visibility.Visible;
-
-        GameOptimizationTabPanel.Visibility = Visibility.Visible;
-        GameToolsPanel.Visibility = Visibility.Collapsed;
-        GameOverlayPanel.Visibility = Visibility.Collapsed;
-        FreeFirePanel.Visibility = card.Id == "FreeFire" ? Visibility.Visible : Visibility.Collapsed;
-        var standardTabVisibility = card.Id == "FreeFire" ? Visibility.Collapsed : Visibility.Visible;
-        GameToolsTabButton.Visibility = standardTabVisibility;
-        GameOptimizationTabButton.Visibility = standardTabVisibility;
-        GameOverlayTabButton.Visibility = standardTabVisibility;
-        if (card.Id == "FreeFire")
-        {
-            GameOptimizationTabPanel.Visibility = Visibility.Collapsed;
-            GameToolsPanel.Visibility = Visibility.Collapsed;
-            GameOverlayPanel.Visibility = Visibility.Collapsed;
-        }
-        SetGameTabStyle("Optimization");
-        if (card.Id == "FreeFire") BuildFreeFirePanel();
     }
 
-    private void LaunchGameButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>Abertos primeiro, depois os encontrados, depois os que faltam; dentro de cada grupo, a ordem do catálogo.</summary>
+    private void SortGames()
     {
-        var card = (sender as FrameworkElement)?.DataContext as GameCardViewModel ?? _selectedGameCard;
-        if (card is null) return;
+        var ordered = GameCatalog.Library
+            .Select(game => _games.First(entry => entry.Game == game))
+            .OrderBy(entry => entry.IsRunning ? 0 : entry.IsFound ? 1 : 2)
+            .ToList();
 
-        bool success = GameLibraryService.LaunchGame(card.Id, card.SelectedLauncherId);
-        if (success)
+        for (var index = 0; index < ordered.Count; index++)
         {
-            _toastManager.Show($"Iniciando {card.Name} através de {card.SelectedLauncherName}...", false);
-            SetStatus($"Jogo iniciado: {card.Name} via {card.SelectedLauncherName}.");
-            _ = RefreshGamesAsync();
+            var current = _games.IndexOf(ordered[index]);
+            if (current != index) _games.Move(current, index);
+        }
+    }
+
+    private void ShowGamesLead()
+    {
+        var found = _games.Count(entry => entry.IsFound);
+        var running = _games.Count(entry => entry.IsRunning);
+        var text = found switch
+        {
+            0 => "Nenhum jogo desta lista foi encontrado neste PC.",
+            1 => "1 jogo encontrado",
+            _ => $"{found} jogos encontrados"
+        };
+        if (found > 0)
+        {
+            // A frase cabe em uma linha da coluna da lista: abrir um jogo não empurra a lista.
+            text += running switch
+            {
+                0 => ".",
+                1 => found == 1 ? ", aberto agora." : ", 1 aberto agora.",
+                _ => $", {running} abertos agora."
+            };
+        }
+
+        // Sem o menu Iniciar, a falta dos jogos que só ele mostra não está provada.
+        if (_games.Any(entry => entry.IsScanned && !entry.IsFound && entry.StartMenuUnread)) text += " O menu Iniciar não pôde ser lido.";
+
+        SetLiveText(GamesLead, text);
+    }
+
+    private void GameList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_synchronizingGamesUi) _gameChosenByUser = true;
+        GamesScroll.ScrollToTop();
+        ShowSelectedGame();
+    }
+
+    private void ShowSelectedGame()
+    {
+        if (SelectedGame is not { } entry) return;
+
+        GameDetailTitle.Text = entry.Name;
+        ShowGameHeader(entry);
+        ShowGamePriority(entry, GameProcesses.ReadPriority(entry.ProcessIds));
+        _ = LoadGameConfigAsync(entry);
+    }
+
+    private void ShowGameHeader(GameEntryViewModel entry)
+    {
+        SetLiveText(GameDetailState, DescribeGame(entry));
+
+        var launch = entry.IsRunning ? null : entry.Install?.Launch;
+        GameLaunchButton.Visibility = launch is null ? Visibility.Collapsed : Visibility.Visible;
+        if (launch is not null) GameLaunchButton.Content = launch.ButtonLabel;
+    }
+
+    /// <summary>O que o Aetheris sabe do jogo agora: se está aberto e a prova de que está instalado.</summary>
+    private static string DescribeGame(GameEntryViewModel entry)
+    {
+        var game = entry.Game;
+        var sentences = new List<string>();
+
+        if (entry.IsRunning)
+        {
+            sentences.Add(game.RunsInEmulator
+                ? "Um emulador Android está aberto agora. O Aetheris vê o emulador, não o que roda dentro dele."
+                : "Aberto agora.");
+        }
+
+        if (!entry.IsScanned)
+        {
+            if (!entry.IsRunning) sentences.Add("Procurando neste PC");
+        }
+        else if (entry.Install is { } install)
+        {
+            sentences.Add(install.Location is null ? $"{install.Evidence}." : $"{install.Evidence} em {install.Location}.");
+            if (game.RunsInEmulator && !entry.IsRunning) sentences.Add($"O {game.Name} roda dentro do emulador.");
+            if (install.Launch is null) sentences.Add("O programa que o inicia não foi encontrado, então o Aetheris não tem por onde abri-lo.");
+        }
+        else if (!entry.IsRunning)
+        {
+            sentences.Add(
+                entry.HasConfigFile ? "A instalação não foi encontrada, mas o arquivo de configuração do jogo está neste PC." :
+                entry.StartMenuUnread ? (game.RunsInEmulator
+                    ? "O menu Iniciar não pôde ser lido, então o Aetheris não sabe se há um emulador Android neste PC. Use Procurar de novo."
+                    : $"O menu Iniciar não pôde ser lido, então o Aetheris não sabe se o {game.Name} está neste PC. Use Procurar de novo.") :
+                game.RunsInEmulator ? "Nenhum emulador Android foi encontrado no menu Iniciar. O Aetheris procura BlueStacks, MSI App Player, LDPlayer, MEmu, GameLoop e Nox." :
+                $"Não encontrado neste PC. O Aetheris procura {DescribeProbes(game)}.");
+        }
+
+        return string.Join(" ", sentences);
+    }
+
+    private static string DescribeProbes(GameDefinition game)
+    {
+        var places = game.Probes
+            .Select(probe => probe switch
+            {
+                SteamProbe => "na biblioteca da Steam",
+                EpicProbe => "no Epic Games Launcher",
+                RiotProbe => "no Riot Client",
+                StartMenuProbe => "no menu Iniciar",
+                _ => "na pasta padrão do jogo"
+            })
+            .Distinct()
+            .ToList();
+        return places.Count == 1 ? places[0] : string.Join(", ", places.Take(places.Count - 1)) + " e " + places[^1];
+    }
+
+    private async void GameLaunch_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedGame is not { Install.Launch: { } launch } entry) return;
+
+        GameLaunchButton.IsEnabled = false;
+        try
+        {
+            var outcome = await Task.Run(() => GameLibraryService.Launch(launch));
+            var subject = entry.Game.RunsInEmulator ? "o emulador" : $"o {entry.Name}";
+            if (!outcome.Started)
+            {
+                var byHand = entry.Game.RunsInEmulator ? "pelo menu Iniciar" : "pelo menu Iniciar ou pelo aplicativo da loja";
+                Notify($"O Aetheris não abriu {subject}. {outcome.Failure} Você pode abri-lo por conta própria, {byHand}.", failed: true);
+                return;
+            }
+
+            Notify($"O Windows recebeu o pedido para abrir {subject}.");
+
+            // O jogo leva alguns segundos para aparecer na lista de processos; até lá o botão não repete o pedido.
+            await Task.Delay(TimeSpan.FromSeconds(4));
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Error("O pedido para abrir o jogo falhou", exception, new { jogo = entry.Game.Id });
+            Notify("O pedido para abrir o jogo falhou. O registro do Aetheris tem os detalhes.", true);
+        }
+        finally
+        {
+            GameLaunchButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowGamePriority(GameEntryViewModel entry, GamePriorityState state)
+    {
+        _synchronizingGamesUi = true;
+        GamePriorityToggle.IsChecked = state == GamePriorityState.Raised;
+        _synchronizingGamesUi = false;
+        GamePriorityToggle.IsEnabled = state is GamePriorityState.Normal or GamePriorityState.Raised;
+
+        if (GamePriorityToggle.IsEnabled)
+        {
+            SetRowState(GamePriorityText, state == GamePriorityState.Raised);
+            return;
+        }
+
+        GamePriorityText.Text = state == GamePriorityState.Blocked ? "Bloqueado pelo jogo" :
+            entry.Game.RunsInEmulator ? "Emulador fechado" : "Jogo fechado";
+        GamePriorityText.Foreground = ThemeBrush("ThemeTextMuted", "#7D808D");
+        AutomationProperties.SetName(GamePriorityText, GamePriorityText.Text);
+    }
+
+    private void GamePriority_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_synchronizingGamesUi || SelectedGame is not { } entry) return;
+
+        var raise = GamePriorityToggle.IsChecked == true;
+        var change = GameProcesses.SetPriority(entry.ProcessIds, raise);
+        ShowGamePriority(entry, change.State);
+
+        if (change.Refused)
+        {
+            var message = $"O Windows negou a mudança de prioridade do {entry.Name}. Jogos com proteção contra trapaça costumam bloquear isso.";
+            Notify(message, true);
+        }
+        else if (change.State == GamePriorityState.NotRunning)
+        {
+            SetStatus($"O {entry.Name} fechou antes de a prioridade mudar.");
         }
         else
         {
-            _toastManager.Show($"Não foi possível iniciar {card.Name} por {card.SelectedLauncherName}. Verifique se o launcher está instalado.", true);
+            Notify(raise
+                ? $"{entry.Name} em prioridade acima do normal até fechar."
+                : $"{entry.Name} de volta à prioridade normal.");
         }
     }
 
-    private void OpenLauncherSelector_Click(object sender, RoutedEventArgs e)
+    private void GameProfile_Checked(object sender, RoutedEventArgs e)
     {
-        var button = sender as Button;
-        var card = button?.DataContext as GameCardViewModel ?? _selectedGameCard;
-        if (card is null || card.Launchers.Count == 0) return;
-
-        var contextMenu = new ContextMenu();
-        foreach (var launcher in card.Launchers)
+        if (_synchronizingGamesUi ||
+            sender is not RadioButton { Tag: string tag } ||
+            !Enum.TryParse<GameProfile>(tag, out var profile))
         {
-            var item = new MenuItem
-            {
-                Header = launcher.IsPrimary ? $"{launcher.Name} (Recomendado)" : launcher.Name,
-                IsChecked = launcher.Id == card.SelectedLauncherId,
-                Tag = launcher.Id
-            };
-            item.Click += (s, args) =>
-            {
-                card.SelectedLauncherId = launcher.Id;
-                if (GameDetailLauncherButton != null)
-                {
-                    GameDetailLauncherButton.Content = $"Iniciar ({card.SelectedLauncherName})";
-                }
-                _toastManager.Show($"Launcher definido para {card.Name}: {launcher.Name}", false);
-            };
-            contextMenu.Items.Add(item);
+            return;
         }
 
-        contextMenu.PlacementTarget = button;
-        contextMenu.IsOpen = true;
+        _gameProfile = profile;
+        if (SelectedGame is { } entry) _ = LoadGameConfigAsync(entry);
     }
 
-    private void OpenHardwareCustomization_Click(object sender, RoutedEventArgs e)
+    /// <summary>Lê o arquivo de configuração do jogo diante do perfil escolhido e mostra o resultado.</summary>
+    private async Task LoadGameConfigAsync(GameEntryViewModel entry)
     {
-        var card = (sender as FrameworkElement)?.DataContext as GameCardViewModel ?? _selectedGameCard;
-        if (card is null) return;
+        var request = ++_gameConfigRequest;
+        if (entry.Game.Config is null)
+        {
+            _gameConfigOwner = entry;
+            ShowGameConfig(entry, GameConfigState.Unavailable(GameConfigAvailability.NotSupported), _gameProfile);
+            return;
+        }
 
-        // O dialog informa que as opcoes de afinidade estao indisponiveis.
-        // Fechar o dialogo nao pode ser interpretado como uma otimizacao aplicada.
-        GameHardwareDialog.ShowDialog(card);
-    }
-    private async void BoostGame_Click(object sender, RoutedEventArgs e)
-    {
-        var card = (sender as FrameworkElement)?.DataContext as GameCardViewModel ?? _selectedGameCard;
-        if (card is null) return;
+        if (_gameConfigOwner != entry)
+        {
+            _gameConfigOwner = entry;
+            GameConfigBody.Visibility = Visibility.Collapsed;
+            GameConfigPath.Visibility = Visibility.Collapsed;
+            GameConfigLead.Text = "Lendo o arquivo de configuração";
+        }
 
+        var profile = _gameProfile;
+        GameConfigState state;
         try
         {
-            int boosted = await _gameLibraryService.BoostAsync(card.Id);
-            if (boosted <= 0)
-            {
-                card.ModifiedProcessCount = 0;
-                card.PendingActionsCount = 1;
-                _toastManager.Show($"Nenhum processo de {card.Name} foi alterado. Abra o jogo e tente novamente; a prioridade pode não estar disponível para todos os processos.", true);
-                SetStatus($"Impulso não aplicado: nenhum processo alterado para {card.Name}.");
-                await RefreshGamesAsync();
-                return;
-            }
-
-            card.ModifiedProcessCount = boosted;
-            card.PendingActionsCount = 0;
-            _toastManager.Show($"Prioridade de processo ajustada para {boosted} processo(s) de {card.Name}. Nenhuma limpeza de cache foi executada; verifique o resultado no jogo.", false);
-            SetStatus($"Prioridade de processo confirmada para {card.Name} ({boosted} processo(s)).");
-            await RefreshGamesAsync();
+            state = await Task.Run(() => _gameSettings.Read(entry.Game, profile));
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            _toastManager.Show($"Falha ao impulsionar jogo: {ex.Message}", true);
-        }
-    }
-
-    private void ToggleFavorite_Click(object sender, RoutedEventArgs e)
-    {
-        var card = (sender as FrameworkElement)?.DataContext as GameCardViewModel ?? _selectedGameCard;
-        if (card is null) return;
-
-        card.IsFavorite = !card.IsFavorite;
-        _toastManager.Show(card.IsFavorite ? $"{card.Name} adicionado aos favoritos!" : $"{card.Name} removido dos favoritos.", false);
-    }
-
-    private void GlobalPreset_Changed(object sender, RoutedEventArgs e)
-    {
-        if (sender is not RadioButton radio || radio.IsChecked != true) return;
-        var tag = radio.Tag?.ToString();
-        _selectedSessionProfile = tag == "Advanced" ? "Desempenho" : "Equilibrado";
-        UpdateSessionProfileButtons();
-        if (_selectedGameCard is not null && GameSettingsPanel.Visibility == Visibility.Visible)
-            ApplySessionProfileToCurrentGame();
-
-        _toastManager.Show(
-            $"Perfil {_selectedSessionProfile} selecionado. Revise as opções e clique em Aplicar perfil ao jogo para executar.",
-            false);
-    }
-
-    private void GameModeProfile_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button) return;
-        var profile = button.Tag?.ToString();
-        if (profile is not ("Equilibrado" or "Desempenho" or "Personalizado")) return;
-
-        _selectedSessionProfile = profile;
-        UpdateSessionProfileButtons();
-        if (_selectedGameCard is not null && GameSettingsPanel.Visibility == Visibility.Visible)
-            ApplySessionProfileToCurrentGame();
-
-        var message = GameSettingsPanel.Visibility == Visibility.Visible && _selectedGameCard is not null
-            ? $"Perfil {_selectedSessionProfile} preparado para {_selectedGameCard.Name}. Nenhum arquivo foi alterado ainda."
-            : $"Perfil {_selectedSessionProfile} selecionado para o próximo jogo. Nenhuma alteração foi aplicada.";
-        _toastManager.Show(message, false);
-    }
-
-    private void UpdateSessionProfileButtons()
-    {
-        var primary = (Style)FindResource("PrimaryButton");
-        var secondary = (Style)FindResource("SecondaryButton");
-        if (GameProfileBalancedButton is null || GameProfilePerformanceButton is null || GameProfileCustomButton is null) return;
-
-        GameProfileBalancedButton.Style = _selectedSessionProfile == "Equilibrado" ? primary : secondary;
-        GameProfilePerformanceButton.Style = _selectedSessionProfile == "Desempenho" ? primary : secondary;
-        GameProfileCustomButton.Style = _selectedSessionProfile == "Personalizado" ? primary : secondary;
-    }
-
-    private void ApplySessionProfileToCurrentGame()
-    {
-        if (GameOptimizationOptionsItemsControl is null || GameFpsPresetDetailText is null) return;
-
-        switch (_selectedSessionProfile)
-        {
-            case "Equilibrado":
-                GamePresetBalancedRadio.IsChecked = true;
-                ApplyGameFpsPreset();
-                break;
-            case "Desempenho":
-                GamePresetCompetitiveRadio.IsChecked = true;
-                ApplyGameFpsPreset();
-                break;
-            default:
-                GamePresetBalancedRadio.IsChecked = false;
-                GamePresetCompetitiveRadio.IsChecked = false;
-                GamePresetQualityRadio.IsChecked = false;
-                foreach (var option in _currentGameOptions) option.IsSelected = false;
-                GameOptimizationOptionsItemsControl.Items.Refresh();
-                GameFpsPresetDetailText.Text = "Modo personalizado: selecione manualmente cada ajuste para o jogo.";
-                break;
-        }
-    }
-
-    private void ApplySessionProfile_Click(object sender, RoutedEventArgs e)
-    {
-        if (_selectedGameCard is null || GameSettingsPanel.Visibility != Visibility.Visible)
-        {
-            _toastManager.Show("Selecione um jogo e abra seus detalhes antes de aplicar o perfil.", true);
-            return;
+            AppLogger.Error("A leitura do arquivo de configuração falhou", exception, new { jogo = entry.Game.Id });
+            state = GameConfigState.Unavailable(GameConfigAvailability.Unreadable);
         }
 
-        ApplySessionProfileToCurrentGame();
-        ApplyGameSettings_Click(sender, e);
+        if (request == _gameConfigRequest) ShowGameConfig(entry, state, profile);
     }
 
-    private void ScrollInstalledLeft_Click(object sender, RoutedEventArgs e)
+    private void ShowGameConfig(GameEntryViewModel entry, GameConfigState state, GameProfile profile)
     {
-        InstalledGamesScrollViewer?.LineLeft();
-        InstalledGamesScrollViewer?.LineLeft();
-    }
+        var hasRows = state.Availability == GameConfigAvailability.Ready && state.Rows.Count > 0;
+        GameConfigBody.Visibility = hasRows ? Visibility.Visible : Visibility.Collapsed;
+        GameConfigPath.Text = state.FilePath ?? string.Empty;
+        GameConfigPath.Visibility = state.FilePath is null ? Visibility.Collapsed : Visibility.Visible;
 
-    private void ScrollInstalledRight_Click(object sender, RoutedEventArgs e)
-    {
-        InstalledGamesScrollViewer?.LineRight();
-        InstalledGamesScrollViewer?.LineRight();
-    }
-
-    private void ScrollPopularLeft_Click(object sender, RoutedEventArgs e)
-    {
-        PopularGamesScrollViewer?.LineLeft();
-        PopularGamesScrollViewer?.LineLeft();
-    }
-
-    private void ScrollPopularRight_Click(object sender, RoutedEventArgs e)
-    {
-        PopularGamesScrollViewer?.LineRight();
-        PopularGamesScrollViewer?.LineRight();
-    }
-
-    private void GameTab_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button || button.Tag is not string tab) return;
-        if (_selectedGameCard?.Id == "FreeFire")
+        SetLiveText(GameConfigLead, state.Availability switch
         {
-            BuildFreeFirePanel();
-            return;
-        }
-
-        EnsureCrosshairCatalog();
-        GameToolsPanel.Visibility = tab == "Tools" ? Visibility.Visible : Visibility.Collapsed;
-        GameOptimizationTabPanel.Visibility = tab == "Optimization" ? Visibility.Visible : Visibility.Collapsed;
-        GameOverlayPanel.Visibility = tab == "Overlay" ? Visibility.Visible : Visibility.Collapsed;
-        SetGameTabStyle(tab);
-    }
-
-    private void BuildFreeFirePanel()
-    {
-        GameToolsPanel.Visibility = Visibility.Collapsed;
-        GameOptimizationTabPanel.Visibility = Visibility.Collapsed;
-        GameOverlayPanel.Visibility = Visibility.Collapsed;
-        FreeFirePanel.Visibility = Visibility.Visible;
-
-        if (FreeFirePanel.Children.Count > 0)
-        {
-            UpdateFreeFireTabButtons();
-            RenderFreeFireTab();
-            return;
-        }
-
-        var root = new Grid();
-        Panel.SetZIndex(root, 10);
-        root.Background = ThemeBrush("ThemeSurface", "#FFFFFFFF");
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(142) });
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var navigation = new StackPanel();
-        var content = new Border
-        {
-            Background = ThemeBrush("ThemeSurface", "#FFFFFFFF"),
-            BorderBrush = ThemeBrush("ThemeBorderSubtle", "#C9D0DC"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(18),
-            Margin = new Thickness(10, 0, 0, 0)
-        };
-        var contentPanel = new StackPanel();
-        content.Child = contentPanel;
-        root.Children.Add(navigation);
-        Grid.SetColumn(content, 1);
-        root.Children.Add(content);
-
-        foreach (var tab in new[] { "Mira", "Gráfico", "Sensi", "Emulador", "Desentoppa" })
-        {
-            var button = new Button
-            {
-                Content = tab,
-                Tag = tab,
-                Style = (Style)FindResource(tab == _freeFireTab ? "PrimaryButton" : "SecondaryButton"),
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(14, 9, 14, 9),
-                Margin = new Thickness(0, 0, 0, 7)
-            };
-            button.Click += FreeFireTab_Click;
-            navigation.Children.Add(button);
-        }
-
-        FreeFirePanel.Children.Add(root);
-        FreeFirePanel.Tag = contentPanel;
-        FreeFirePanel.IsHitTestVisible = true;
-        UpdateFreeFireTabButtons();
-        RenderFreeFireTab();
-    }
-
-    private void UpdateFreeFireTabButtons()
-    {
-        if (FreeFirePanel.Children.Count == 0 ||
-            FreeFirePanel.Children[0] is not Grid root ||
-            root.Children.Count == 0 ||
-            root.Children[0] is not StackPanel navigation)
-        {
-            return;
-        }
-
-        foreach (var button in navigation.Children.OfType<Button>())
-        {
-            var isActive = button.Tag is string tab &&
-                           tab.Equals(_freeFireTab, StringComparison.OrdinalIgnoreCase);
-            button.Style = (Style)FindResource(isActive ? "PrimaryButton" : "SecondaryButton");
-            button.Foreground = isActive ? Brushes.White : ThemeBrush("ThemeTextStrong", "#252529");
-        }
-    }
-
-    private void FreeFireTab_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tab })
-        {
-            _freeFireTab = tab;
-            BuildFreeFirePanel();
-        }
-    }
-
-    private void RenderFreeFireTab()
-    {
-        if (FreeFirePanel.Children.Count == 0 || FreeFirePanel.Tag is not StackPanel content) return;
-        content.Children.Clear();
-        content.Children.Add(new TextBlock
-        {
-            Text = $"FREE FIRE · {_freeFireTab.ToUpperInvariant()}",
-            Style = (Style)FindResource("SmallLabel"),
-            FontWeight = FontWeights.SemiBold,
-            Foreground = ThemeBrush("ThemeTextMuted", "#777777")
+            GameConfigAvailability.NotSupported => entry.Game.RunsInEmulator
+                ? $"O {entry.Name} guarda os ajustes dentro do emulador, fora do alcance do Aetheris."
+                : $"O Aetheris não altera o arquivo de configuração do {entry.Name}.",
+            GameConfigAvailability.FileNotFound => $"O arquivo ainda não está neste PC. O {entry.Name} o cria na primeira vez que abre.",
+            GameConfigAvailability.Unreadable => "O Windows não deixou ler o arquivo de configuração.",
+            _ when !hasRows => "O arquivo existe, mas não tem nenhuma das linhas que o Aetheris sabe alterar.",
+            _ => "O Aetheris troca só o valor das linhas abaixo e guarda uma cópia do arquivo antes."
         });
+        if (!hasRows) return;
 
-        switch (_freeFireTab)
+        GameConfigRows.ItemsSource = state.Rows;
+
+        var profileName = GameSettingsService.ProfileName(profile);
+        SetLiveText(GameConfigSummary,
+            entry.IsRunning ? $"Feche o {entry.Name} para aplicar. Um jogo aberto regrava o arquivo ao sair." :
+            state.IsReadOnly ? "O arquivo está marcado como somente leitura. Desmarque essa opção nas propriedades dele para o Aetheris poder alterá-lo." :
+            state.PendingChanges switch
+            {
+                0 => $"O arquivo já está igual ao perfil {profileName}.",
+                1 => $"1 linha muda com o perfil {profileName}.",
+                var pending => $"{pending} linhas mudam com o perfil {profileName}."
+            });
+
+        var writable = !_gameConfigBusy && !entry.IsRunning && !state.IsReadOnly;
+        GameConfigApplyButton.IsEnabled = writable && state.PendingChanges > 0;
+        GameConfigRestoreButton.IsEnabled = writable && state.CanRestore;
+        GameConfigRestoreButton.Visibility = state.BackupTakenAt is null ? Visibility.Collapsed : Visibility.Visible;
+
+        GameConfigBackupText.Visibility = state.BackupTakenAt is null ? Visibility.Collapsed : Visibility.Visible;
+        if (state.BackupTakenAt is { } taken)
         {
-            case "Mira":
-                AddFreeFireDescription(content, "Precisão e mouse fix aplicados no perfil do usuário, sem abrir programas externos.");
-                AddFreeFireButton(content, "Aplicar Precision", ApplyFreeFirePrecision);
-                AddFreeFireButton(content, "Aplicar Mouse Fix", ApplyFreeFireMouseFix);
-                break;
-            case "Gráfico":
-                AddFreeFireDescription(content, "Perfil gráfico local baseado no arquivo NIP fornecido. Valores são registrados pelo aplicativo para aplicação controlada.");
-                AddFreeFireButton(content, "Aplicar perfil NVIDIA", ApplyFreeFireNvidiaProfile);
-                break;
-            case "Sensi":
-                AddFreeFireDescription(content, "Ajuste de sensibilidade salvo localmente para o perfil do Free Fire.");
-                var sensi = new Slider { Minimum = 0, Maximum = 200, Value = 100, TickFrequency = 10, IsSnapToTickEnabled = true };
-                content.Children.Add(sensi);
-                AddFreeFireButton(content, "Salvar sensibilidade", () =>
-                {
-                    using var key = Registry.CurrentUser.CreateSubKey(@"Software\DlrowOptimizer\FreeFire");
-                    key?.SetValue("Sensitivity", (int)sensi.Value, RegistryValueKind.DWord);
-                    SetStatus($"Sensibilidade do Free Fire salva em {(int)sensi.Value}.");
-                });
-                break;
-            case "Emulador":
-                AddFreeFireDescription(content, "Perfis internos para emuladores compatíveis, sem iniciar ou abrir o emulador.");
-                AddFreeFireButton(content, "Aplicar perfil desempenho", () => SaveFreeFireEmulatorProfile("Performance"));
-                AddFreeFireButton(content, "Aplicar perfil equilibrado", () => SaveFreeFireEmulatorProfile("Balanced"));
-                break;
-            case "Desentoppa":
-                AddFreeFireDescription(content, "Ative apenas os serviços necessários. A alteração exige privilégios de administrador.");
-                foreach (var service in FreeFireServices)
-                {
-                    var check = new CheckBox { Content = service, IsChecked = true, Foreground = ThemeBrush("ThemeTextMid", "#444444"), Margin = new Thickness(0, 3, 0, 3) };
-                    content.Children.Add(check);
-                }
-                AddFreeFireButton(content, "Ativar serviços selecionados", async () => await EnableFreeFireServicesAsync(content));
-                break;
+            var saved = DisplayCulture.Format($"Cópia de antes da última aplicação guardada em {taken:dd/MM/yyyy} às {taken:HH:mm}.");
+            GameConfigBackupText.Text = state.CanRestore ? saved : saved + " O arquivo está igual a ela.";
         }
     }
 
-    private static readonly string[] FreeFireServices = { "PcaSvc", "PlugPlay", "DPS", "DiagTrack", "SysMain", "Sysmon", "EventLog", "TPM" };
-
-    private void AddFreeFireDescription(Panel panel, string text) =>
-        panel.Children.Add(new TextBlock { Text = text, Style = (Style)FindResource("SmallLabel"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 14) });
-
-    private void AddFreeFireButton(Panel panel, string label, Action action)
+    private async void GameConfigApply_Click(object sender, RoutedEventArgs e)
     {
-        var button = new Button { Content = label, Style = (Style)FindResource("PrimaryButton"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(13, 8, 13, 8), Margin = new Thickness(0, 0, 0, 8) };
-        button.Click += (_, _) => action();
-        panel.Children.Add(button);
+        if (SelectedGame is not { } entry) return;
+        var profile = _gameProfile;
+        await ChangeGameConfigAsync(entry, running => _gameSettings.Apply(entry.Game, profile, running));
     }
 
-    private async void ApplyFreeFirePrecision()
+    private async void GameConfigRestore_Click(object sender, RoutedEventArgs e)
     {
-        if (await ApplyFreeFirePrecisionAsync())
-            SetStatus("Precision aplicada. Para desfazer, use os ajustes de mouse na página de Hardware.");
+        if (SelectedGame is not { } entry) return;
+        await ChangeGameConfigAsync(entry, running => _gameSettings.Restore(entry.Game, running));
     }
 
     /// <summary>
-    /// Aplica a precisão pelo serviço de hardware, que guarda os valores originais
-    /// do mouse e permite restaurá-los, em vez de gravar direto no Registro.
+    /// Grava no arquivo de configuração e relê a tela. <paramref name="change"/> recebe se o jogo
+    /// está aberto neste instante, porque um jogo aberto regravaria o arquivo ao sair.
     /// </summary>
-    private async Task<bool> ApplyFreeFirePrecisionAsync()
+    private async Task ChangeGameConfigAsync(GameEntryViewModel entry, Func<bool, GameConfigResult> change)
     {
+        if (_gameConfigBusy) return;
+        _gameConfigBusy = true;
+        GameConfigApplyButton.IsEnabled = false;
+        GameConfigRestoreButton.IsEnabled = false;
+
+        GameConfigResult result;
         try
         {
-            foreach (var item in new[] { HardwareOptimizationItem.MouseAcceleration, HardwareOptimizationItem.MousePointerSpeed })
-            {
-                var result = await _hardwareService.ApplyAsync(item, true);
-                if (result.Success) continue;
-                SetStatus(result.Message);
-                return false;
-            }
-            return true;
+            // A lista de processos é relida aqui: a da tela pode ter até dois segundos.
+            result = await Task.Run(() => change(GameProcesses.ReadLibrary().ContainsKey(entry.Game.Id)));
         }
         catch (Exception exception)
         {
-            SetStatus("Falha ao aplicar a precisão do mouse: " + exception.Message);
-            return false;
+            AppLogger.Error("A alteração do arquivo de configuração falhou", exception, new { jogo = entry.Game.Id });
+            result = new GameConfigResult(false, "O arquivo de configuração não foi alterado por causa de um erro. O registro do Aetheris tem os detalhes.");
         }
+
+        _gameConfigBusy = false;
+        Notify(result.Message, !result.Success);
+
+        // Relê o arquivo do jogo que está na tela agora, que pode já ser outro.
+        if (SelectedGame is { } current) await LoadGameConfigAsync(current);
     }
 
-    private async void ApplyFreeFireMouseFix()
+    private void CrosshairList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!await ApplyFreeFirePrecisionAsync()) return;
-        using var key = Registry.CurrentUser.CreateSubKey(@"Software\DlrowOptimizer\FreeFire");
-        key?.SetValue("MouseFix", 1, RegistryValueKind.DWord);
-        SetStatus("Mouse Fix aplicado. Para desfazer, use os ajustes de mouse na página de Hardware.");
-    }
-
-    private void ApplyFreeFireNvidiaProfile()
-    {
-        using var key = Registry.CurrentUser.CreateSubKey(@"Software\DlrowOptimizer\FreeFire\NvidiaProfile");
-        key?.SetValue("TextureFilteringNegativeLodBias", 1, RegistryValueKind.DWord);
-        key?.SetValue("TextureFilteringQualitySubstitution", 1, RegistryValueKind.DWord);
-        key?.SetValue("TransparencySupersampling", 8, RegistryValueKind.DWord);
-        key?.SetValue("NipProfile", "Massinhastorefps.nip", RegistryValueKind.String);
-        SetStatus("Perfil NVIDIA registrado no perfil interno do Free Fire.");
-    }
-
-    private void SaveFreeFireEmulatorProfile(string profile)
-    {
-        using var key = Registry.CurrentUser.CreateSubKey(@"Software\DlrowOptimizer\FreeFire");
-        key?.SetValue("EmulatorProfile", profile, RegistryValueKind.String);
-        SetStatus($"Perfil de emulador '{profile}' salvo.");
-    }
-
-    private async Task EnableFreeFireServicesAsync(Panel panel)
-    {
-        var selected = panel.Children.OfType<CheckBox>().Where(check => check.IsChecked == true).Select(check => check.Content?.ToString()).Where(name => !string.IsNullOrWhiteSpace(name)).ToArray();
-        foreach (var service in selected)
+        if (_synchronizingGamesUi) return;
+        if (_crosshairOverlay is { } overlay)
         {
-            var result = await ProcessRunner.RunCommandAsync("sc.exe", $"config \"{service}\" start= auto", elevated: true, timeoutMs: 15000);
-            if (result.Success) await ProcessRunner.RunCommandAsync("sc.exe", $"start \"{service}\"", elevated: true, timeoutMs: 15000);
+            overlay.ApplyStyle(SelectedCrosshair);
+            Notify(CrosshairOnScreenText);
         }
-        SetStatus($"Serviços selecionados processados: {selected.Length}.");
+        ShowCrosshairState();
     }
 
-    private void SetGameTabStyle(string activeTab)
-    {
-        GameToolsTabButton.Style = (Style)FindResource(activeTab == "Tools" ? "PrimaryButton" : "SecondaryButton");
-        GameOptimizationTabButton.Style = (Style)FindResource(activeTab == "Optimization" ? "PrimaryButton" : "SecondaryButton");
-        GameOverlayTabButton.Style = (Style)FindResource(activeTab == "Overlay" ? "PrimaryButton" : "SecondaryButton");
-    }
+    private string CrosshairOnScreenText => $"Mira {SelectedCrosshair.Name} no centro do monitor principal.";
 
-    private void LoadGameOptions(GameCardViewModel card)
+    private void Crosshair_Changed(object sender, RoutedEventArgs e)
     {
-        _currentGameOptions = GameOptimizationCatalog.For(card.Id);
-        GameOptimizationScopeText.Text = _currentGameOptions.Count == 0
-            ? $"Não há ações cadastradas para {card.Name}."
-            : $"{_currentGameOptions.Count} opções exclusivas para {card.Name}; o preset seleciona os ajustes de maior impacto com pouca perda visual.";
-        GameOptimizationOptionsItemsControl.ItemsSource = _currentGameOptions;
-        ApplySessionProfileToCurrentGame();
-    }
+        if (_synchronizingGamesUi) return;
 
-    private void GameFpsPreset_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded || sender is not RadioButton radio || radio.IsChecked != true) return;
-        GameFpsPresetDetailText.Text = radio.Tag?.ToString() switch
+        if (CrosshairToggle.IsChecked == true)
         {
-            "Competitive" => "Seleciona todos os ajustes de arquivo e usa valores mais agressivos para reduzir latência e variação de frametime.",
-            "Quality" => "Seleciona somente limite, VSync e FPS; preserva resolução, sombras e efeitos visuais.",
-            _ => "Seleciona ajustes de maior impacto com valores equilibrados, preservando resolução, nitidez e qualidade visual."
-        };
-        ApplyGameFpsPreset();
-    }
-
-    private GameFpsPreset GetSelectedGamePreset() =>
-        GamePresetCompetitiveRadio.IsChecked == true ? GameFpsPreset.Competitive :
-        GamePresetQualityRadio.IsChecked == true ? GameFpsPreset.Quality : GameFpsPreset.BalancedFps;
-
-    private static bool ShouldSelectForPreset(GameOptimizationOption option, GameFpsPreset preset)
-    {
-        if (option.Kind != GameOptionKind.FileSetting) return false;
-        if (preset != GameFpsPreset.Quality) return true;
-        var id = option.Id;
-        return id.Contains("vsync", StringComparison.OrdinalIgnoreCase)
-            || id.Contains("frame-limit", StringComparison.OrdinalIgnoreCase)
-            || id.Contains("fps-unlimited", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private void ApplyGameFpsPreset()
-    {
-        if (GameOptimizationOptionsItemsControl is null) return;
-        var preset = GetSelectedGamePreset();
-        foreach (var option in _currentGameOptions) option.IsSelected = ShouldSelectForPreset(option, preset);
-        GameOptimizationOptionsItemsControl.Items.Refresh();
-    }
-
-    private void OpenGameSettings_Click(object sender, RoutedEventArgs e) => OpenUri("ms-settings:gaming-gamebar");
-
-    private void EnsureCrosshairCatalog()
-    {
-        if (CrosshairItemsControl is null) return;
-        if (CrosshairItemsControl.ItemsSource is null) CrosshairItemsControl.ItemsSource = CrosshairCatalog.All;
-        CrosshairSelectedText.Text = $"Selecionada: {_selectedCrosshair.Name} · {_selectedCrosshair.Description}";
-    }
-
-    private void CrosshairSelect_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button || button.Tag is not string id) return;
-        var selected = CrosshairCatalog.All.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-        if (selected is null) return;
-        _selectedCrosshair = selected;
-        CrosshairSelectedText.Text = $"Selecionada: {selected.Name} · {selected.Description}";
-        if (_crosshairOverlay is { IsVisible: true }) _crosshairOverlay.ApplyStyle(selected);
-        CrosshairStatusText.Text = _crosshairOverlay is { IsVisible: true }
-            ? $"Mira ativa: {selected.Name}."
-            : $"Pronta para ativar: {selected.Name}.";
-    }
-
-    private void CrosshairToggle_Click(object sender, RoutedEventArgs e)
-    {
-        EnsureCrosshairCatalog();
-        if (_crosshairOverlay is { IsVisible: true })
-        {
-            _crosshairOverlay.Close();
-            _crosshairOverlay = null;
-            CrosshairToggleButton.Content = "Ativar mira selecionada";
-            CrosshairStatusText.Text = "Mira desligada.";
+            ShowCrosshairOverlay();
             return;
         }
 
+        CloseCrosshairOverlay();
+        Notify("Mira fechada.");
+    }
+
+    private void ShowCrosshairOverlay()
+    {
+        if (_crosshairOverlay is not null) return;
+
         try
         {
-            _crosshairOverlay = new CrosshairOverlayWindow(_selectedCrosshair);
-            _crosshairOverlay.Closed += (_, _) =>
+            var overlay = new CrosshairOverlayWindow(SelectedCrosshair);
+            overlay.Closed += (_, _) =>
             {
-                _crosshairOverlay = null;
-                CrosshairToggleButton.Content = "Ativar mira selecionada";
-                CrosshairStatusText.Text = "Mira desligada.";
+                if (_crosshairOverlay == overlay) _crosshairOverlay = null;
+                ShowCrosshairState();
             };
-            _crosshairOverlay.Show();
-            _crosshairOverlay.Topmost = true;
-            CrosshairToggleButton.Content = "Desativar mira";
-            CrosshairStatusText.Text = $"Mira ativa: {_selectedCrosshair.Name}. Exibida no centro da tela.";
+            overlay.Show();
+            _crosshairOverlay = overlay;
+            Notify(CrosshairOnScreenText);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            _crosshairOverlay?.Close();
-            _crosshairOverlay = null;
-            CrosshairStatusText.Text = "Não foi possível carregar a mira.";
-            _toastManager.Show($"Não foi possível ativar a mira: {exception.Message}", true);
+            AppLogger.Error("A janela da mira não abriu", exception);
+            Notify("O Windows não abriu a janela da mira.", true);
         }
+
+        ShowCrosshairState();
     }
 
-    private async void RevertGameSettings_Click(object sender, RoutedEventArgs e)
+    private void CloseCrosshairOverlay()
     {
-        if (_selectedGameCard is null) return;
-        GameRevertAllButton.IsEnabled = false;
-        try
-        {
-            var result = await _gameOptimizationService.RestoreAsync(_selectedGameCard.Id);
-            GameOptimizationStatusText.Text = result.Message;
-            _toastManager.Show(result.Message, !result.Success);
-            await RefreshGamesAsync();
-        }
-        catch (Exception exception)
-        {
-            GameOptimizationStatusText.Text = $"Falha ao restaurar: {exception.Message}";
-            _toastManager.Show($"Falha ao restaurar o backup: {exception.Message}", true);
-        }
-        finally { GameRevertAllButton.IsEnabled = true; }
+        var overlay = _crosshairOverlay;
+        _crosshairOverlay = null;
+        overlay?.Close();
+        ShowCrosshairState();
     }
 
-    private async void ApplyGameSettings_Click(object sender, RoutedEventArgs e)
+    /// <summary>O interruptor e a palavra de estado seguem a janela da mira, que é a verdade.</summary>
+    private void ShowCrosshairState()
     {
-        if (_selectedGameCard is null) return;
-        var selected = _currentGameOptions.Where(option => option.IsSelected).ToArray();
-        if (selected.Length == 0 && GamePriorityCheckBox.IsChecked != true)
-        {
-            _toastManager.Show("Selecione pelo menos uma opção específica antes de aplicar.", true);
-            return;
-        }
-        GameSettingsApplyButton.IsEnabled = false;
-        try
-        {
-            var running = await _gameLibraryService.IsRunningAsync(_selectedGameCard.Id);
-            if (!running)
-            {
-                GameSettingsAvailabilityText.Text = "Abra o jogo para confirmar a aplicação das opções específicas.";
-                GameSettingsAvailabilityText.Foreground = ThemeBrush("WarningBrush", "#B77A1E");
-                _toastManager.Show("Abra o jogo para confirmar as otimizações com o processo aberto.", true);
-                return;
-            }
-            var fileOptionIds = selected.Where(option => option.Kind == GameOptionKind.FileSetting).Select(option => option.Id).ToArray();
-            var preset = GetSelectedGamePreset();
-            var fileResult = await _gameOptimizationService.ApplyAsync(_selectedGameCard.Id, fileOptionIds, preset);
-            var boosted = GamePriorityCheckBox.IsChecked == true ? await _gameLibraryService.BoostAsync(_selectedGameCard.Id) : 0;
-            var selectedNames = selected.Length == 0 ? "prioridade de processo" : string.Join(", ", selected.Select(option => option.Title));
-            var message = fileResult.Success
-                ? $"Opções aplicadas em {_selectedGameCard.Name}: {selectedNames}. {boosted} processo(s) receberam prioridade segura AboveNormal. {fileResult.Message}"
-                : $"Nenhuma alteração de arquivo aplicada em {_selectedGameCard.Name}: {fileResult.Message}. Prioridade: {boosted} processo(s).";
-            GameOptimizationStatusText.Text = message;
-            _toastManager.Show(message, !fileResult.Success && boosted == 0);
-            GameRevertAllButton.IsEnabled = true;
-            await RefreshGamesAsync();
-        }
-        catch (Exception exception)
-        {
-            GameOptimizationStatusText.Text = $"Não foi possível aplicar as opções: {exception.Message}";
-            _toastManager.Show($"Não foi possível aplicar as opções de { _selectedGameCard.Name}: {exception.Message}", true);
-        }
-        finally
-        {
-            if (_selectedGameCard is not null) GameSettingsApplyButton.IsEnabled = _selectedGameCard.CanConfigure;
-        }
+        var active = _crosshairOverlay is not null;
+        _synchronizingGamesUi = true;
+        CrosshairToggle.IsChecked = active;
+        _synchronizingGamesUi = false;
+        SetRowState(CrosshairState, active);
+        CrosshairNameText.Text = SelectedCrosshair.Name;
+    }
+
+    /// <summary>Troca um texto anunciado por leitores de tela, só quando ele muda de fato.</summary>
+    private static void SetLiveText(TextBlock block, string text)
+    {
+        if (block.Text == text) return;
+        block.Text = text;
+        UIElementAutomationPeer.FromElement(block)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 }

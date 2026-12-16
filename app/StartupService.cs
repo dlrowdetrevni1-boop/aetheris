@@ -15,6 +15,11 @@ public sealed class StartupService
     private const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string DisabledRoot = @"Software\DlrowOptimizer\DisabledStartup";
 
+    /// <summary>Nome usado nos identificadores e no backup para o valor Run da visão de 32 bits do HKLM.</summary>
+    private const string Machine32Hive = "HKLM32";
+
+    private static bool HasSeparate32BitView => Environment.Is64BitOperatingSystem && Environment.Is64BitProcess;
+
     public Task<IReadOnlyList<StartupItem>> ReadAsync(CancellationToken cancellationToken = default) =>
         Task.Run(() => Read(cancellationToken), cancellationToken);
 
@@ -26,6 +31,13 @@ public sealed class StartupService
         var items = new List<StartupItem>();
         ReadRunKey(Registry.CurrentUser, "HKCU", requiresAdministrator: false, items, cancellationToken);
         ReadRunKey(Registry.LocalMachine, "HKLM", requiresAdministrator: true, items, cancellationToken);
+        // Instaladores de 32 bits gravam o início na visão de 32 bits do HKLM, que um processo de
+        // 64 bits não vê pelo Registry.LocalMachine. O Windows inicia as duas.
+        if (HasSeparate32BitView)
+        {
+            using var machine32 = OpenRunHive(Machine32Hive);
+            ReadRunKey(machine32, Machine32Hive, requiresAdministrator: true, items, cancellationToken);
+        }
         ReadStartupFolder(items, cancellationToken);
         ReadDisabledRunKeys(items, cancellationToken);
         ReadDisabledStartupFiles(items, cancellationToken);
@@ -53,7 +65,7 @@ public sealed class StartupService
                     Id = $"run:{hiveName}:{name}",
                     Name = name,
                     Command = command,
-                    Location = $"{hiveName}\\...\\Run",
+                    Location = DescribeScope(hiveName),
                     Detail = command,
                     Status = "Ativo",
                     Enabled = true,
@@ -70,7 +82,7 @@ public sealed class StartupService
         {
             using var root = Registry.CurrentUser.OpenSubKey(DisabledRoot);
             if (root is null) return;
-            foreach (var hiveName in new[] { "HKCU", "HKLM" })
+            foreach (var hiveName in new[] { "HKCU", "HKLM", Machine32Hive })
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 using var key = root.OpenSubKey(hiveName);
@@ -84,11 +96,11 @@ public sealed class StartupService
                         Id = $"disabled:{hiveName}:{name}",
                         Name = name,
                         Command = command,
-                        Location = $"Backup dlrow · {hiveName}",
+                        Location = DescribeScope(hiveName),
                         Detail = command,
                         Status = "Desativado",
                         Enabled = false,
-                        RequiresAdministrator = hiveName == "HKLM"
+                        RequiresAdministrator = hiveName != "HKCU"
                     });
                 }
             }
@@ -113,11 +125,11 @@ public sealed class StartupService
                     Id = $"folder-disabled:{backup}",
                     Name = Path.GetFileName(original),
                     Command = original,
-                    Location = "Backup dlrow · pasta Startup",
+                    Location = DescribeFolder(IsCommonStartupPath(original)),
                     Detail = original,
                     Status = "Desativado",
                     Enabled = false,
-                    RequiresAdministrator = original.Contains("Common Start Menu", StringComparison.OrdinalIgnoreCase)
+                    RequiresAdministrator = IsCommonStartupPath(original)
                 });
             }
         }
@@ -142,21 +154,47 @@ public sealed class StartupService
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var info = new FileInfo(file);
+                    // desktop.ini só guarda o nome traduzido da pasta; não é um programa que inicia.
+                    if (info.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                     items.Add(new StartupItem
                     {
                         Id = $"folder:{file}",
                         Name = info.Name,
                         Command = file,
-                        Location = folder.Contains("Common", StringComparison.OrdinalIgnoreCase) ? "Startup comum" : "Startup do usuário",
+                        Location = DescribeFolder(IsCommonStartupPath(file)),
                         Detail = file,
                         Status = "Ativo",
                         Enabled = true,
-                        RequiresAdministrator = folder.Contains("Common", StringComparison.OrdinalIgnoreCase)
+                        RequiresAdministrator = IsCommonStartupPath(file)
                     });
                 }
             }
             catch (Exception exception) { Trace.WriteLine($"[dlrow] StartupService: pasta {folder} indisponível: {exception.Message}"); }
         }
+    }
+
+    /// <summary>De onde o Windows lê a entrada do Registro, dito para quem usa o computador.</summary>
+    private static string DescribeScope(string hiveName) => hiveName == "HKCU" ? "Seu usuário" : "Todos os usuários";
+
+    /// <summary>A raiz do Registro de onde veio a entrada, na mesma visão em que ela foi lida.</summary>
+    private static RegistryKey OpenRunHive(string hiveName) => hiveName switch
+    {
+        "HKLM" => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Default),
+        Machine32Hive => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32),
+        _ => RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Default)
+    };
+
+    private static string DescribeFolder(bool common) => common ? "Pasta Inicializar de todos" : "Pasta Inicializar";
+
+    /// <summary>
+    /// Verdadeiro para um caminho dentro da pasta Inicializar de todos os usuários. O nome da pasta
+    /// não traz "Common" (fica em ProgramData), então a comparação é com o caminho que o Windows informa.
+    /// </summary>
+    private static bool IsCommonStartupPath(string path)
+    {
+        var common = Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup);
+        return common.Length > 0
+            && path.Trim().StartsWith(common.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     private static StartupActionResult SetEnabled(StartupItem item, bool enabled, CancellationToken cancellationToken)
@@ -175,13 +213,13 @@ public sealed class StartupService
 
     private static StartupActionResult SetRunValue(StartupItem item, bool enabled, CancellationToken cancellationToken)
     {
-        if (enabled) return new(true, $"{item.Name} já está habilitado.");
+        if (enabled) return new(true, $"{item.Name} já abre com o Windows.");
         var parts = item.Id.Split(':', 3);
         if (parts.Length != 3) return new(false, "Identificador de inicialização inválido.");
         var hiveName = parts[1];
         var valueName = parts[2];
-        var root = hiveName == "HKLM" ? Registry.LocalMachine : Registry.CurrentUser;
-        if (hiveName == "HKLM")
+        using var root = OpenRunHive(hiveName);
+        if (hiveName != "HKCU")
         {
             try { ProcessRunner.EnsureAdministrator(); }
             catch (Exception exception) { return new(false, "Desativar esta inicialização exige Administrador.", exception.Message); }
@@ -200,7 +238,7 @@ public sealed class StartupService
             using var writable = root.OpenSubKey(RunPath, writable: true);
             if (writable is null) return new(false, $"{item.Name}: chave Run sem permissão de escrita.");
             writable.DeleteValue(valueName, throwOnMissingValue: false);
-            return new(true, $"{item.Name} desativado e guardado no backup do dlrow.");
+            return new(true, $"{item.Name} não abre mais com o Windows.", "O comando ficou guardado no Aetheris.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível desativar.", exception.Message); }
     }
@@ -211,8 +249,8 @@ public sealed class StartupService
         if (parts.Length != 3) return new(false, "Identificador de backup inválido.");
         var hiveName = parts[1];
         var valueName = parts[2];
-        var root = hiveName == "HKLM" ? Registry.LocalMachine : Registry.CurrentUser;
-        if (hiveName == "HKLM")
+        using var root = OpenRunHive(hiveName);
+        if (hiveName != "HKCU")
         {
             try { ProcessRunner.EnsureAdministrator(); }
             catch (Exception exception) { return new(false, "Habilitar esta inicialização exige Administrador.", exception.Message); }
@@ -231,7 +269,7 @@ public sealed class StartupService
             writable.SetValue(valueName, value, kind);
             using var cleanup = Registry.CurrentUser.OpenSubKey($"{DisabledRoot}\\{hiveName}", writable: true);
             cleanup?.DeleteValue(valueName, throwOnMissingValue: false);
-            return new(true, $"{item.Name} habilitado e restaurado.");
+            return new(true, $"{item.Name} voltou a abrir com o Windows.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível habilitar.", exception.Message); }
     }
@@ -250,14 +288,14 @@ public sealed class StartupService
             Directory.CreateDirectory(Path.GetDirectoryName(original)!);
             File.Move(backup, original);
             File.Delete(metadata);
-            return new(true, $"{item.Name} habilitado e restaurado na pasta Startup.");
+            return new(true, $"{item.Name} voltou a abrir com o Windows.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível restaurar.", exception.Message); }
     }
 
     private static StartupActionResult SetFolderEntry(StartupItem item, bool enabled)
     {
-        if (enabled) return new(true, $"{item.Name} já está habilitado.");
+        if (enabled) return new(true, $"{item.Name} já abre com o Windows.");
         if (item.RequiresAdministrator)
         {
             try { ProcessRunner.EnsureAdministrator(); }
@@ -273,7 +311,7 @@ public sealed class StartupService
             if (File.Exists(destination)) destination = Path.Combine(backupFolder, Guid.NewGuid().ToString("N") + "-" + Path.GetFileName(original));
             File.Move(original, destination);
             File.WriteAllText(destination + ".source", original);
-            return new(true, $"{item.Name} desativado e movido para o backup do dlrow.");
+            return new(true, $"{item.Name} não abre mais com o Windows.", "O comando ficou guardado no Aetheris.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível desativar o arquivo.", exception.Message); }
     }

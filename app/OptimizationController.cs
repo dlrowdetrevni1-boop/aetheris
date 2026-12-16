@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -9,13 +11,14 @@ public sealed record OptimizationToggleStatus(string OptionKey, bool Enabled, bo
     public string State => !Available ? "Oculto" : Enabled ? "Ativado" : "Desativado";
 }
 
-public sealed record OptimizationToggleResult(bool Success, OptimizationToggleStatus Status, string Message, string Json)
+/// <param name="Note">O que ainda falta para o ajuste valer, quando o Windows gravou e não aplicou na hora.</param>
+public sealed record OptimizationToggleResult(bool Success, OptimizationToggleStatus Status, string Message, string Json, string? Note = null)
 {
     /// <summary>Cria o resultado e a representação JSON do estado informado.</summary>
-    public static OptimizationToggleResult From(string optionKey, bool success, bool enabled, bool available, string detail, string message)
+    public static OptimizationToggleResult From(string optionKey, bool success, bool enabled, bool available, string detail, string message, string? note = null)
     {
         var status = new OptimizationToggleStatus(optionKey, enabled, available, detail);
-        return new OptimizationToggleResult(success, status, message, JsonSerializer.Serialize(status));
+        return new OptimizationToggleResult(success, status, message, JsonSerializer.Serialize(status), note);
     }
 }
 
@@ -34,6 +37,9 @@ public sealed class OptimizationController
     };
 
     private const string MousePath = @"Control Panel\Mouse";
+    private const uint SpiGetMouse = 0x0003;
+    private const uint SpiSetMouse = 0x0004;
+    private const uint SpifSendChange = 0x0002;
     private const string BackgroundAppsPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
     private const string GameConfigStorePath = @"System\GameConfigStore";
     private const string GameDvrPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR";
@@ -53,9 +59,14 @@ public sealed class OptimizationController
         "Aetheris",
         "optimization-service-backup.json");
 
-    /// <summary>Obtém o estado de todas as otimizações disponíveis.</summary>
+    private readonly WriteCounter _writes = new();
+
+    /// <summary>
+    /// Obtém o estado de todas as otimizações disponíveis. A leitura que cruza uma gravação deste
+    /// controlador é refeita, então o que volta nunca é de antes de uma gravação já terminada.
+    /// </summary>
     public Task<IReadOnlyList<OptimizationToggleStatus>> GetAllOptimizationStatusAsync(CancellationToken cancellationToken = default) =>
-        Task.Run<IReadOnlyList<OptimizationToggleStatus>>(() =>
+        _writes.ReadAsync(() => Task.Run<IReadOnlyList<OptimizationToggleStatus>>(() =>
         {
             var statuses = new List<OptimizationToggleStatus>(OptionKeys.Count);
             foreach (var optionKey in OptionKeys)
@@ -64,7 +75,7 @@ public sealed class OptimizationController
                 statuses.Add(GetStatusCore(optionKey, cancellationToken));
             }
             return statuses;
-        }, cancellationToken);
+        }, cancellationToken));
 
     /// <summary>Obtém o estado atual de uma otimização.</summary>
     public Task<OptimizationToggleStatus> GetOptimizationStatus(string optionKey, CancellationToken cancellationToken = default) =>
@@ -79,7 +90,7 @@ public sealed class OptimizationController
         Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return ApplyCore(optionKey, state, cancellationToken);
+            return _writes.Track(() => ApplyCore(optionKey, state, cancellationToken));
         }, cancellationToken);
 
     /// <summary>Obtém em JSON o estado de todas as otimizações.</summary>
@@ -134,14 +145,14 @@ public sealed class OptimizationController
         cancellationToken.ThrowIfCancellationRequested();
         if (state && optionKey is "SysMain" or "DiagnosticServices")
             return OptimizationToggleResult.From(optionKey, false, false, true,
-                "Serviço protegido pela política de segurança do Dlrow.",
-                "Operação bloqueada: o Dlrow não desativa SysMain nem DiagTrack. Nenhuma alteração foi feita.");
+                "Serviço protegido pelo Aetheris.",
+                "O Aetheris não desativa o SysMain nem o DiagTrack. Nada foi alterado.");
         try
         {
             var before = GetStatusCore(optionKey, cancellationToken);
-            if (!before.Available && RequiresExistingState(optionKey)) return OptimizationToggleResult.From(optionKey, false, before.Enabled, false, before.Detail, "A opção não está disponível neste Windows/hardware; nenhuma alteração foi feita.");
+            if (!before.Available && RequiresExistingState(optionKey)) return OptimizationToggleResult.From(optionKey, false, before.Enabled, false, before.Detail, "Este ajuste não existe neste Windows ou neste hardware. Nada foi alterado.");
             if (before.Available && before.Enabled == state)
-                return OptimizationToggleResult.From(optionKey, true, before.Enabled, true, before.Detail, "O Windows já está neste estado; nenhuma alteração redundante foi aplicada.");
+                return OptimizationToggleResult.From(optionKey, true, before.Enabled, true, before.Detail, "O Windows já estava neste estado.");
             if (NeedsAdministrator(optionKey)) ProcessRunner.EnsureAdministrator();
 
             var operation = optionKey switch
@@ -168,9 +179,10 @@ public sealed class OptimizationController
             var afterJson = JsonSerializer.Serialize(after);
             if (operation.Success && (!after.Available || after.Enabled != state))
             {
+                // O que foi lido de volta segue em Status.Detail, para o registro; a frase é a da tela.
                 var verificationMessage = !after.Available
-                    ? $"A operação foi executada, mas não foi possível verificar o estado final de {optionKey}. Consulte os detalhes antes de tentar novamente."
-                    : $"A operação foi executada, mas o estado final de {optionKey} diverge do solicitado. Solicitado={state}; lido={after.Enabled}. {after.Detail}";
+                    ? "A gravação terminou, mas o estado não pôde ser lido de volta."
+                    : "A gravação terminou, mas o Windows continua mostrando o estado anterior.";
                 return operation with { Success = false, Status = after, Message = verificationMessage, Json = afterJson };
             }
             return operation with { Status = after, Json = afterJson };
@@ -188,16 +200,42 @@ public sealed class OptimizationController
         }
     }
 
+    /// <summary>
+    /// Grava os três valores no perfil do usuário e os aplica na sessão aberta. O Windows guarda
+    /// limite 1, limite 2 e aceleração; 6, 10 e 1 são o padrão dele, com a precisão aprimorada ligada.
+    /// Sem a sessão, o Registro só vale a partir da próxima entrada no Windows, e a mensagem diz isso.
+    /// </summary>
     private static OptimizationToggleResult ApplyMouseAcceleration(bool state, CancellationToken cancellationToken)
     {
+        var values = state ? new[] { 0, 0, 0 } : new[] { 6, 10, 1 };
         cancellationToken.ThrowIfCancellationRequested();
-        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseSpeed", state ? "0" : "1");
+        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseSpeed", values[2].ToString(CultureInfo.InvariantCulture));
         cancellationToken.ThrowIfCancellationRequested();
-        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold1", state ? "0" : "6");
+        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold1", values[0].ToString(CultureInfo.InvariantCulture));
         cancellationToken.ThrowIfCancellationRequested();
-        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold2", state ? "0" : "10");
-        return OptimizationToggleResult.From("MouseAcceleration", true, state, true, "MouseSpeed/Thresholds atualizados.", state ? "Aceleração do mouse desativada." : "Aceleração do mouse restaurada.");
+        RegistryService.SetStringOrThrow(Registry.CurrentUser, MousePath, "MouseThreshold2", values[1].ToString(CultureInfo.InvariantCulture));
+        var done = state ? "Aceleração do mouse desativada" : "Aceleração do mouse restaurada";
+        var session = ApplyMouseToSession(values);
+        if (session is null)
+            return OptimizationToggleResult.From("MouseAcceleration", true, state, true, "Registro gravado e valores aplicados na sessão aberta.", done + ".");
+        System.Diagnostics.Trace.WriteLine($"[dlrow] Aceleração do mouse gravada só no Registro: {session}");
+        return OptimizationToggleResult.From("MouseAcceleration", true, state, true, "Registro gravado; " + session, done + ".",
+            "A aceleração do mouse muda depois que você sair e entrar de novo no Windows.");
     }
+
+    /// <summary>Aplica os valores na sessão e confere a resposta do Windows. Devolve null quando valeu, ou o motivo.</summary>
+    private static string? ApplyMouseToSession(int[] values)
+    {
+        if (!SystemParametersInfo(SpiSetMouse, 0, (int[])values.Clone(), SpifSendChange))
+            return $"SPI_SETMOUSE recusado ({Marshal.GetLastWin32Error()}).";
+        var current = new int[3];
+        if (!SystemParametersInfo(SpiGetMouse, 0, current, 0))
+            return $"SPI_GETMOUSE recusado ({Marshal.GetLastWin32Error()}).";
+        return current.SequenceEqual(values) ? null : $"a sessão ficou com {string.Join(",", current)}.";
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint action, uint param, int[] value, uint flags);
 
     private static OptimizationToggleResult ApplyFso(bool state, CancellationToken cancellationToken)
     {
@@ -300,8 +338,8 @@ public sealed class OptimizationController
                 "Operação bloqueada: esse serviço é essencial para a estabilidade do Windows.");
         if (state && SystemSafeguard.IsNeverDisableService(serviceName))
             return OptimizationToggleResult.From(serviceName, false, false, true,
-                $"Serviço {serviceName} protegido pela política de segurança do Dlrow.",
-                "Operação bloqueada: o Dlrow não desativa este serviço. Nenhuma alteração foi feita.");
+                $"Serviço {serviceName} protegido pelo Aetheris.",
+                "Operação bloqueada: o Aetheris não desativa este serviço. Nenhuma alteração foi feita.");
 
         var servicePath = ServicesPath + serviceName;
         var startType = RegistryService.ReadDword(Registry.LocalMachine, servicePath, "Start");
@@ -466,10 +504,11 @@ public sealed class OptimizationController
         cancellationToken.ThrowIfCancellationRequested();
         var start = RegistryService.ReadDword(Registry.LocalMachine, ServicesPath + serviceName, "Start");
         if (!start.HasValue) return new OptimizationToggleStatus(optionKey, false, false, $"Serviço {serviceName} não encontrado.");
-        // Correção: a execução de consulta também respeita o timeout efetivo do ProcessRunner.
-        var query = ToServiceCommandResult(ProcessRunner.RunCommand("sc.exe", $"query \"{serviceName}\"", elevated: false, timeoutMs: 5000));
-        var running = query.Message.Contains("RUNNING", StringComparison.OrdinalIgnoreCase);
-        return new OptimizationToggleStatus(optionKey, start == 4 && !running, true, $"{detail}: Start={start}, Running={running}.");
+        // A saída do sc.exe é lida pela mesma consulta que a gravação usa. Um serviço cuja execução
+        // não foi lida (consulta falhou ou estado intermediário) não conta como desativado.
+        var running = QueryServiceRunning(serviceName);
+        var execution = running switch { true => "em execução", false => "parado", null => "execução não lida" };
+        return new OptimizationToggleStatus(optionKey, start == 4 && running == false, true, $"{detail}: tipo de inicialização {start}, {execution}.");
     }
 
     private static OptimizationToggleStatus DiagnosticStatus(string optionKey, CancellationToken cancellationToken)

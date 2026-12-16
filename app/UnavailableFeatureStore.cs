@@ -20,7 +20,12 @@ internal static class UnavailableFeatureStore
             var values = JsonSerializer.Deserialize<string[]>(json) ?? Array.Empty<string>();
             return values.ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
-        catch { return new(StringComparer.OrdinalIgnoreCase); }
+        catch (Exception exception)
+        {
+            // Sem a lista, todos os ajustes voltam a aparecer: é o lado seguro do erro.
+            AppLogger.Warning("A lista de ajustes recusados pelo Windows não foi lida.", exception.Message);
+            return new(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     public static async Task SaveAsync(IEnumerable<string> values)
@@ -33,6 +38,9 @@ internal static class UnavailableFeatureStore
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(values.Distinct(StringComparer.OrdinalIgnoreCase).Order())).ConfigureAwait(false);
             File.Move(temporary, Path, overwrite: true);
         }
-        catch { }
+        catch (Exception exception)
+        {
+            AppLogger.Warning("A lista de ajustes recusados pelo Windows não foi gravada.", exception.Message);
+        }
     }
 }

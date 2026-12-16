@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -12,26 +10,66 @@ public sealed class PowerPlanService
 {
     public Task<string> ReadActivePlanAsync() => Task.Run(ReadActivePlan);
     public Task<IReadOnlyList<PowerPlanEntry>> ReadPlansAsync() => Task.Run(ReadPlans);
-    public Task<PowerPlanActionResult> SetActiveAsync(string guid)
+    /// <summary>Ativa um plano e só diz que ativou quando o Windows informa esse plano como o ativo.</summary>
+    public async Task<PowerPlanActionResult> SetActiveAsync(string guid)
     {
-        if (Guid.TryParse(guid, out var schemeGuid))
-        {
-            if (NativeWin32.SetActivePowerSchemeNative(schemeGuid))
-            {
-                return Task.FromResult(new PowerPlanActionResult(true, "Esquema de energia ativado instantaneamente via Win32 Powrprof."));
-            }
-        }
-        return RunPowerCfgAsync(new[] { "/setactive", guid }, "Esquema de energia ativado.");
+        if (!Guid.TryParse(guid, out var schemeGuid)) return new PowerPlanActionResult(false, "Plano de energia desconhecido.");
+        var result = NativeWin32.SetActivePowerSchemeNative(schemeGuid)
+            ? new PowerPlanActionResult(true, "Plano de energia ativado.")
+            : await RunPowerCfgAsync(new[] { "/setactive", guid }, "Plano de energia ativado.").ConfigureAwait(false);
+        return await ConfirmActiveAsync(result, schemeGuid).ConfigureAwait(false);
     }
-    public Task<PowerPlanActionResult> DeleteAsync(string guid) => RunPowerCfgAsync(new[] { "/delete", guid }, "Esquema de energia excluído.");
+    public Task<PowerPlanActionResult> DeleteAsync(string guid) => RunPowerCfgAsync(new[] { "/delete", guid }, "Plano de energia excluído.");
     public Task<PowerPlanActionResult> SetHibernateAsync(bool enabled) => RunPowerCfgAsync(enabled ? new[] { "/h", "on" } : new[] { "/h", "off" }, enabled ? "Hibernação ativada." : "Hibernação desativada.");
-    public Task<PowerPlanActionResult> ApplyPresetAsync(string preset) => preset switch
+    /// <summary>
+    /// Ativa um dos três planos padrão do Windows. Quando o plano não existe mais (foi apagado,
+    /// ou o fabricante só deixou o Equilibrado), uma cópia do original é criada e ativada.
+    /// A cópia tem um GUID fixo, então aplicar de novo reativa a mesma cópia em vez de criar outra.
+    /// </summary>
+    public async Task<PowerPlanActionResult> ApplyPresetAsync(string preset)
     {
-        "Balanced" => RunPowerCfgAsync(new[] { "/setactive", "SCHEME_BALANCED" }, "Esquema Equilibrado ativado."),
-        "HighPerformance" => RunPowerCfgAsync(new[] { "/setactive", "SCHEME_MIN" }, "Esquema Alto desempenho ativado."),
-        "PowerSaver" => RunPowerCfgAsync(new[] { "/setactive", "SCHEME_MAX" }, "Esquema Economia de energia ativado."),
-        _ => Task.FromResult(new PowerPlanActionResult(false, "Preset de energia desconhecido."))
-    };
+        var (alias, original, copy, success) = preset switch
+        {
+            "Balanced" => ("SCHEME_BALANCED", "381b4222-f694-41f0-9685-ff5bb260df2e", "da5d70e5-8b39-4da5-a274-4e59cb27ec3f", "Plano Equilibrado ativado."),
+            "HighPerformance" => ("SCHEME_MIN", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "7735a7cc-fb1f-4ce3-a67e-e4435a42d0fa", "Plano Alto desempenho ativado."),
+            "PowerSaver" => ("SCHEME_MAX", "a1841308-3541-4fab-bc81-f71556f20b4a", "c05e091f-5400-4e57-8985-011200af8297", "Plano Economia de energia ativado."),
+            _ => (string.Empty, string.Empty, string.Empty, string.Empty)
+        };
+        if (alias.Length == 0) return new PowerPlanActionResult(false, "Plano de energia desconhecido.");
+
+        // O apelido do Windows aponta para o plano original; a cópia tem o GUID dela.
+        var direct = await RunPowerCfgAsync(new[] { "/setactive", alias }, success).ConfigureAwait(false);
+        if (direct.Success) return await ConfirmActiveAsync(direct, Guid.Parse(original)).ConfigureAwait(false);
+
+        var existing = await RunPowerCfgAsync(new[] { "/setactive", copy }, success).ConfigureAwait(false);
+        if (existing.Success) return await ConfirmActiveAsync(existing, Guid.Parse(copy)).ConfigureAwait(false);
+
+        var duplicated = await RunPowerCfgAsync(new[] { "/duplicatescheme", original, copy }, string.Empty).ConfigureAwait(false);
+        if (!duplicated.Success) return direct;
+        var activated = await RunPowerCfgAsync(new[] { "/setactive", copy }, success).ConfigureAwait(false);
+        return await ConfirmActiveAsync(activated, Guid.Parse(copy)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Um comando que terminou bem ainda não é um plano ativo: a frase de sucesso só fica quando o
+    /// Windows, relido, informa o plano pedido como o ativo.
+    /// </summary>
+    private static async Task<PowerPlanActionResult> ConfirmActiveAsync(PowerPlanActionResult result, Guid expected)
+    {
+        if (!result.Success) return result;
+        var active = await Task.Run(ReadActiveSchemeGuid).ConfigureAwait(false);
+        if (active is null) return new PowerPlanActionResult(false, "O plano ativo não pôde ser lido, então a troca não foi confirmada.");
+        return active == expected ? result : new PowerPlanActionResult(false, "O Windows não mudou o plano de energia ativo.");
+    }
+
+    /// <summary>GUID do plano ativo como o Windows informa, ou nulo quando não foi lido.</summary>
+    private static Guid? ReadActiveSchemeGuid()
+    {
+        var native = NativeWin32.GetActivePowerSchemeNative();
+        if (native != Guid.Empty) return native;
+        var match = Regex.Match(RunCapture(new[] { "/getactivescheme" }), @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
+        return match.Success && Guid.TryParse(match.Value, out var guid) ? guid : null;
+    }
     public Task<bool?> ReadHibernateEnabledAsync() => Task.Run(ReadHibernateEnabled);
 
     private static bool? ReadHibernateEnabled()

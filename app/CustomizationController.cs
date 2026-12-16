@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -6,7 +7,11 @@ using Microsoft.Win32;
 namespace DlrowOptimizer;
 
 public sealed record CustomizationOption(string Key, string Title, string Detail, bool IsSecurity, bool IsSupported);
-public sealed record CustomizationStatus(string Key, bool Enabled, bool Available, string Detail);
+/// <summary>
+/// O estado de um ajuste lido do Windows. <paramref name="Value"/> só existe nos ajustes que são um
+/// número e não um liga e desliga: hoje, o atraso dos menus em milissegundos.
+/// </summary>
+public sealed record CustomizationStatus(string Key, bool Enabled, bool Available, string Detail, int? Value = null);
 public sealed record CustomizationResult(bool Success, CustomizationStatus Status, string Message);
 
 /// <summary>Controla as opções de personalização expostas pela interface.</summary>
@@ -30,46 +35,57 @@ public sealed class CustomizationController
     private const string TcpAckFrequencyValue = "TcpAckFrequency";
     private const string TcpNoDelayValue = "TCPNoDelay";
     private const string PriorityControlPath = @"SYSTEM\CurrentControlSet\Control\PriorityControl";
+    private const string DesktopPath = @"Control Panel\Desktop";
+    private const string MenuDelayValue = "MenuShowDelay";
 
+    /// <summary>O atraso que o Windows usa quando o valor não está no Registro.</summary>
+    public const int DefaultMenuDelay = 400;
+
+    // O título diz o que acontece ao ligar o interruptor; o detalhe, o que muda para quem usa o PC.
+    // A chave de Registro ou o serviço lido aparece no estado devolvido por ReadCore.
     public static IReadOnlyList<CustomizationOption> PrivacyOptions { get; } = new CustomizationOption[]
     {
-        new("WindowsTelemetry", "Desativar Telemetria do Windows", "DiagTrack e dmwappushservice; ambos precisam existir para a ação ser aplicada.", true, true),
-        new("LocationTracking", "Desativar rastreamento de localização", "ConsentStore\\location\\Value em HKCU; somente o valor existente é alterado.", false, true),
-        new("AdvertisingId", "Desativar identificador de anúncios", "AdvertisingInfo\\Enabled em HKCU.", false, true),
-        new("DiagnosticFeedback", "Desativar diagnóstico e feedback", "NumberOfSIUFInPeriod em HKCU; valor padrão é usado quando a regra não existe.", false, true)
+        new("WindowsTelemetry", "Desativar telemetria do Windows", "O Aetheris não para os serviços de telemetria. Se outro programa parou, desligue aqui para restaurar.", true, true),
+        new("LocationTracking", "Negar acesso à localização", "Aplicativos e sites deixam de receber a posição deste PC.", false, true),
+        new("AdvertisingId", "Desativar identificador de anúncios", "Aplicativos deixam de usar um identificador único para personalizar anúncios.", false, true),
+        new("DiagnosticFeedback", "Desativar pedidos de feedback", "O Windows para de pedir avaliações e opiniões.", false, true)
     };
 
     public static IReadOnlyList<CustomizationOption> TweaksOptions { get; } = new CustomizationOption[]
     {
-        new("MmcssGaming", "Agendador Multimídia MMCSS para Jogos", "NetworkThrottlingIndex=0xFFFFFFFF e SystemResponsiveness=0 em HKLM Multimedia SystemProfile.", false, true),
-        new("KernelMemoryPaging", "Retenção de Kernel na RAM (DisablePagingExecutive)", "DisablePagingExecutive=1 em Session Manager Memory Management; elimina stutter de paginação.", false, true),
-        new("Win32PrioritySeparation", "Prioridade de processamento para jogos", "Win32PrioritySeparation em HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl.", false, true),
-        new("DynamicTick", "Desativar Dynamic Tick", "Configuração BCD do carregador atual; exige reinicialização para produzir efeito completo.", false, true)
+        new("MmcssGaming", "Priorizar jogos no agendador multimídia", "O Windows deixa de reservar CPU para tarefas de fundo enquanto há áudio ou vídeo tocando.", false, true),
+        new("Win32PrioritySeparation", "Priorizar o programa em primeiro plano", "O jogo ou aplicativo em foco recebe mais tempo de CPU que os de fundo.", false, true),
+        new("DynamicTick", "Desativar dynamic tick", "O relógio do sistema passa a bater em intervalo fixo. Só vale depois de reiniciar.", false, true)
     };
 
     public static IReadOnlyList<CustomizationOption> PersonalizationOptions { get; } = new CustomizationOption[]
     {
-        new("VisualEffects", "Reduzir efeitos visuais", "VisualFXSetting em HKCU; restauração usa o valor padrão existente.", false, true),
-        new("Transparency", "Transparência do Windows", "EnableTransparency em HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize.", false, true),
-        new("WebSearch", "Resultados da internet na Pesquisa", "BingSearchEnabled quando a política já existe no Windows.", false, true),
-        new("CustomerExperience", "Experiência do Cliente", "NumberOfSIUFInPeriod em HKCU; o estado é compartilhado com diagnóstico/feedback.", false, true),
-        new("RecommendedApps", "Aplicativos recomendados no menu Iniciar", "ContentDeliveryManager: sugestões e instalações silenciosas já existentes.", false, true),
-        new("NewsInterests", "Notícias e Interesses", "Feeds\\ShellFeedsTaskbarViewMode, quando exposto pela versão do Windows.", false, true),
-        new("TaskbarIcons", "Mostrar todos os ícones na barra de tarefas", "EnableAutoTray em Explorer\\Advanced.", false, true),
-        new("FastStartup", "Inicialização rápida do Windows", "HiberbootEnabled em HKLM; a alteração pode afetar desligamento híbrido.", false, true),
-        new("RecentItems", "Exibir itens recentes e frequentemente usados", "Start_TrackDocs em Explorer\\Advanced.", false, true),
-        new("ContextMenuDelay", "Atraso do menu de contexto", "MenuShowDelay em milissegundos; use o seletor de valor.", false, true),
-        new("TaskView", "Mostrar Visão de Tarefas", "ShowTaskViewButton em Explorer\\Advanced.", false, true),
-        new("Spotlight", "Spotlight", "ContentDeliveryManager: conteúdo rotativo quando os valores existem.", false, true),
+        new("VisualEffects", "Reduzir efeitos visuais", "Troca animações e sombras do Windows pelo modo de melhor desempenho.", false, true),
+        new("Transparency", "Desativar transparência", "Barra de tarefas, menu Iniciar e janelas ficam com fundo sólido.", false, true),
+        new("WebSearch", "Tirar resultados da web da pesquisa", "A pesquisa do menu Iniciar mostra só o que está neste PC.", false, true),
+        new("RecommendedApps", "Tirar aplicativos sugeridos do menu Iniciar", "O Windows para de sugerir e de instalar aplicativos por conta própria.", false, true),
+        new("NewsInterests", "Ocultar Notícias e interesses", "Remove o painel de notícias da barra de tarefas.", false, true),
+        new("TaskbarIcons", "Mostrar todos os ícones da bandeja", "Nenhum ícone fica escondido atrás da seta da barra de tarefas.", false, true),
+        new("FastStartup", "Inicialização rápida do Windows", "O Windows guarda parte da sessão ao desligar para ligar mais depressa. É o padrão do sistema.", false, true),
+        new("RecentItems", "Mostrar itens recentes", "Arquivos e pastas usados há pouco aparecem no menu Iniciar e no Explorador.", false, true),
+        new("ContextMenuDelay", "Atraso dos menus", "Tempo que um submenu leva para abrir depois que o ponteiro para sobre ele.", false, true),
+        new("TaskView", "Mostrar o botão Visão de Tarefas", "Mantém o botão de áreas de trabalho na barra de tarefas.", false, true),
+        new("Spotlight", "Desativar Windows Spotlight", "A tela de bloqueio para de trocar imagens e de mostrar dicas.", false, true),
     };
 
-    /// <summary>Lê os estados das opções informadas sem bloquear a interface.</summary>
+    private readonly WriteCounter _writes = new();
+
+    /// <summary>
+    /// Lê os estados das opções informadas sem bloquear a interface. A leitura que cruza uma
+    /// gravação deste controlador é refeita, então o que volta nunca é de antes de uma gravação já
+    /// terminada.
+    /// </summary>
     public Task<IReadOnlyList<CustomizationStatus>> ReadAsync(IEnumerable<CustomizationOption> options, CancellationToken cancellationToken = default) =>
-        Task.Run<IReadOnlyList<CustomizationStatus>>(() => options.Select(ReadCore).ToList(), cancellationToken);
+        _writes.ReadAsync(() => Task.Run<IReadOnlyList<CustomizationStatus>>(() => options.Select(ReadCore).ToList(), cancellationToken));
 
     /// <summary>Aplica ou restaura uma opção de personalização.</summary>
     public Task<CustomizationResult> ApplyAsync(string key, bool enabled, int? contextMenuDelay = null, CancellationToken cancellationToken = default) =>
-        Task.Run(() => ApplyCore(key, enabled, contextMenuDelay), cancellationToken);
+        Task.Run(() => _writes.Track(() => ApplyCore(key, enabled, contextMenuDelay)), cancellationToken);
 
     private static CustomizationStatus ReadCore(CustomizationOption option)
     {
@@ -89,15 +105,13 @@ public sealed class CustomizationController
                 "TaskView" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, ExplorerAdvancedPath, "ShowTaskViewButton", 1) == 1, true, "ShowTaskViewButton lido de Explorer\\Advanced; ausência usa o padrão ativo."),
                 "Spotlight" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, ContentDeliveryManagerPath, "RotatingLockScreenEnabled", 1) == 0 && RegistryService.ReadDwordOrDefault(Registry.CurrentUser, ContentDeliveryManagerPath, "SubscribedContent-338387Enabled", 1) == 0, true, "ContentDeliveryManager lido de HKCU; ausência usa o padrão ativo."),
                 "MmcssGaming" => Status(option, RegistryService.ReadDword(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness") == 0, true, "MMCSS SystemResponsiveness lido de HKLM."),
-                "KernelMemoryPaging" => Status(option, RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "DisablePagingExecutive") == 1, true, "DisablePagingExecutive lido de HKLM."),
                 "Win32PrioritySeparation" => Status(option, RegistryService.ReadDword(Registry.LocalMachine, PriorityControlPath, "Win32PrioritySeparation") == 38, RegistryService.ValueExists(Registry.LocalMachine, PriorityControlPath, "Win32PrioritySeparation"), "Win32PrioritySeparation lido de HKLM."),
                 "DynamicTick" => ReadDynamicTick(option),
                 "VisualEffects" => Status(option, RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects", "VisualFXSetting") == 2, true, "VisualFXSetting lido de HKCU."),
                 "Transparency" => Status(option, RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency") == 0, true, "EnableTransparency lido de HKCU."),
                 "WebSearch" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 1) == 0, true, "BingSearchEnabled lido de HKCU; valor ausente usa o padrão do Windows."),
-                "CustomerExperience" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, SiufRulesPath, "NumberOfSIUFInPeriod", 1) == 0, true, "Regra SIUF lida de HKCU; valor ausente usa o padrão do Windows."),
                 "RecentItems" => Status(option, RegistryService.ReadString(Registry.CurrentUser, ExplorerAdvancedPath, "Start_TrackDocs") != "0", true, "Start_TrackDocs lido de Explorer\\Advanced."),
-                "ContextMenuDelay" => Status(option, RegistryService.ReadString(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay") == "0", true, "MenuShowDelay lido de HKCU."),
+                "ContextMenuDelay" => ReadMenuDelay(option),
                 _ => new CustomizationStatus(option.Key, false, option.IsSupported, option.Detail + (option.IsSupported ? " Estado não exposto nesta edição." : " Não suportado com segurança."))
             };
         }
@@ -112,16 +126,16 @@ public sealed class CustomizationController
     {
         var option = PersonalizationOptions.Concat(PrivacyOptions).Concat(TweaksOptions).FirstOrDefault(item => item.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (option is null) return Result(key, false, false, false, "Opção desconhecida.");
-        if (!option.IsSupported) return Result(key, false, false, false, option.Detail + " Nenhuma alteração foi feita.");
+        if (!option.IsSupported) return Result(key, false, false, false, "Este ajuste não está disponível neste Windows. Nada foi alterado.");
         if (key.Equals("WindowsTelemetry", StringComparison.OrdinalIgnoreCase) && enabled)
-            return Result(key, false, false, true, "Operação bloqueada: DiagTrack é preservado pela política de segurança do Dlrow. Nenhum serviço foi alterado.");
+            return Result(key, false, false, true, "O Aetheris não para os serviços de telemetria do Windows. Nada foi alterado.");
         try
         {
             var before = ReadCore(option);
             if (before.Available && before.Enabled == enabled && key != "ContextMenuDelay")
-                return new CustomizationResult(true, before, $"{option.Title}: o Windows já está neste estado; nenhuma alteração redundante foi aplicada.");
+                return new CustomizationResult(true, before, Confirmed(option, before.Enabled));
 
-            if (key is ("WindowsTelemetry" or "MmcssGaming" or "KernelMemoryPaging" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("Esta opção requer privilégios de Administrador.");
+            if (key is ("WindowsTelemetry" or "MmcssGaming" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("O Aetheris não está aberto como administrador.");
             switch (key)
             {
                 case "SecurityNotifications":
@@ -165,11 +179,8 @@ public sealed class CustomizationController
                     ApplySpotlight(enabled);
                     break;
                 case "MmcssGaming":
-                    RegistryService.SetDwordOrThrow(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex", enabled ? unchecked((int)0xFFFFFFFF) : 10);
+                    // O limite de rede durante áudio e vídeo (NetworkThrottlingIndex) é da tela Rede.
                     RegistryService.SetDwordOrThrow(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness", enabled ? 0 : 20);
-                    break;
-                case "KernelMemoryPaging":
-                    RegistryService.SetDwordOrThrow(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "DisablePagingExecutive", enabled ? 1 : 0);
                     break;
                 case "Win32PrioritySeparation":
                     RegistryService.SetDwordOrThrow(Registry.LocalMachine, PriorityControlPath, "Win32PrioritySeparation", enabled ? 38 : 2);
@@ -186,46 +197,44 @@ public sealed class CustomizationController
                 case "WebSearch":
                     RegistryService.SetDwordOrThrow(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", enabled ? 0 : 1);
                     break;
-                case "CustomerExperience":
-                    RegistryService.SetDwordOrThrow(Registry.CurrentUser, SiufRulesPath, "NumberOfSIUFInPeriod", enabled ? 0 : 1);
-                    break;
                 case "RecentItems":
                 case "RecentDocsTracking":
                     RegistryService.SetDwordOrThrow(Registry.CurrentUser, ExplorerAdvancedPath, "Start_TrackDocs", enabled ? 1 : 0);
                     break;
                 case "ContextMenuDelay":
-                    RegistryService.SetStringOrThrow(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay", Math.Max(0, contextMenuDelay ?? (enabled ? 0 : 400)).ToString());
+                    RegistryService.SetStringOrThrow(Registry.CurrentUser, DesktopPath, MenuDelayValue, Math.Max(0, contextMenuDelay ?? (enabled ? 0 : DefaultMenuDelay)).ToString(CultureInfo.InvariantCulture));
                     break;
                 default:
                     return Result(key, false, false, false, "Nenhuma alteração foi feita.");
             }
+            // Uma falha devolve só o motivo: quem mostra a frase já sabe de que linha ela fala.
             var status = ReadCore(option);
             if (!status.Available)
-                return new CustomizationResult(false, status, $"{option.Title}: a chamada terminou, mas o estado final não pôde ser confirmado.");
+                return new CustomizationResult(false, status, "A gravação terminou, mas o estado não pôde ser lido de volta.");
 
             if (key.Equals("ContextMenuDelay", StringComparison.OrdinalIgnoreCase))
             {
-                var expectedDelay = Math.Max(0, contextMenuDelay ?? (enabled ? 0 : 400)).ToString();
-                var actualDelay = RegistryService.ReadString(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay");
-                if (!string.Equals(actualDelay, expectedDelay, StringComparison.Ordinal))
-                    return new CustomizationResult(false, status, $"{option.Title}: valor solicitado ({expectedDelay}) não foi confirmado; valor lido: {actualDelay ?? "ausente"}.");
-            }
-            else if (status.Enabled != enabled)
-            {
-                return new CustomizationResult(false, status, $"{option.Title}: estado final divergente. Solicitado={enabled}; lido={status.Enabled}. {status.Detail}");
+                var expectedDelay = Math.Max(0, contextMenuDelay ?? (enabled ? 0 : DefaultMenuDelay)).ToString(CultureInfo.InvariantCulture);
+                var actualDelay = RegistryService.ReadString(Registry.CurrentUser, DesktopPath, MenuDelayValue);
+                return string.Equals(actualDelay, expectedDelay, StringComparison.Ordinal)
+                    ? new CustomizationResult(true, status, $"{option.Title}: {expectedDelay} ms, confirmado pelo Windows.")
+                    : new CustomizationResult(false, status, $"O valor pedido, {expectedDelay} ms, não ficou gravado. O Windows mostra {(actualDelay is null ? "nenhum valor" : actualDelay + " ms")}.");
             }
 
-            return new CustomizationResult(true, status, $"{option.Title}: alteração verificada no estado atual do Windows.");
+            return status.Enabled == enabled
+                ? new CustomizationResult(true, status, Confirmed(option, status.Enabled))
+                : new CustomizationResult(false, status, "A gravação terminou, mas o Windows continua mostrando o estado anterior.");
         }
         catch (UnauthorizedAccessException exception)
         {
             Trace.WriteLine($"[dlrow] UAC recusou personalização {key}: {exception}");
-            return Result(key, false, false, true, "Permissão insuficiente: " + exception.Message);
+            // O estado que acompanha a falha é o lido do Windows, não um palpite: é ele que a tela mostra.
+            return new CustomizationResult(false, ReadCore(option), "O Windows negou a permissão. " + exception.Message);
         }
         catch (Exception exception)
         {
             Trace.WriteLine($"[dlrow] Falha ao aplicar personalização {key}: {exception}");
-            return Result(key, false, false, true, exception.Message);
+            return new CustomizationResult(false, ReadCore(option), exception.Message);
         }
     }
 
@@ -378,6 +387,23 @@ public sealed class CustomizationController
         if (result.Success) return;
         throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error) ? result.Output.Trim() : result.Error.Trim());
     }
+
+    /// <summary>
+    /// O atraso dos menus em vigor. Sem o valor no Registro vale o padrão do Windows; um valor que
+    /// não é um número fica sem leitura, para a tela não afirmar um tempo que ninguém leu.
+    /// </summary>
+    private static CustomizationStatus ReadMenuDelay(CustomizationOption option)
+    {
+        var text = RegistryService.ReadString(Registry.CurrentUser, DesktopPath, MenuDelayValue);
+        int? delay = text is null
+            ? DefaultMenuDelay
+            : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+        return Status(option, delay == 0, true, "MenuShowDelay lido de HKCU.") with { Value = delay };
+    }
+
+    /// <summary>A frase de um ajuste que ficou como pedido, com a palavra de estado que a linha mostra na tela.</summary>
+    private static string Confirmed(CustomizationOption option, bool enabled) =>
+        $"{option.Title}: {(enabled ? "ativado" : "desativado")} e confirmado pelo Windows.";
 
     private static CustomizationResult Result(string key, bool success, bool enabled, bool available, string message) => new(success, new CustomizationStatus(key, enabled, available, message), message);
 

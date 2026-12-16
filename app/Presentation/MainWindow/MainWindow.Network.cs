@@ -1,288 +1,311 @@
-﻿using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Windows;
+﻿using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
 using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace DlrowOptimizer;
 
 /// <summary>
-/// Rede: DNS, flush, testes de ping/perda de pacotes e algoritmos Nagle/Auto-Tuning.
-/// Parte de <see cref="MainWindow"/> extraída do monólito original de 2.841 linhas.
+/// Rede: o DNS do adaptador ativo, os ajustes de TCP/IP (que esperam o botão de aplicar),
+/// o teste de conexão e as ferramentas do Windows que derrubam a conexão por um instante.
 /// </summary>
 public partial class MainWindow
 {
+    private static readonly TimeSpan NetworkReadTimeout = TimeSpan.FromSeconds(6);
+
     private NetworkState? _networkState;
 
-    private bool _synchronizingNetworkUi;
+    private string? _networkReadError;
 
+    private int _networkReadVersion;
+
+    private int _networkReadsInFlight;
+
+    /// <summary>Uma ação de DNS ou de ferramenta em curso; só uma mexe na rede por vez.</summary>
+    private bool _networkActionRunning;
+
+    private bool _networkPingRunning;
+
+    private PendingPage? _networkTcpSwitches;
+
+    private PendingSwitches? _networkSwitches;
+
+    private PendingPage NetworkTcpSwitches => _networkTcpSwitches ??= new("TCP/IP", new[]
+    {
+        NetworkRow(TcpNagleToggle, TcpNagleState, () => _networkState?.NagleDisabled == true, _networkService.ApplyNagleAsync, _networkService.RestoreNagleAsync),
+        NetworkRow(TcpAutoTuneToggle, TcpAutoTuneState, () => _networkState?.AutoTuningNormal == true, _networkService.SetTcpAutoTuningAsync, _networkService.RestoreTcpAutoTuningAsync),
+        NetworkRow(TcpThrottleToggle, TcpThrottleState, () => _networkState?.BandwidthThrottlingDisabled == true, _networkService.ApplyBandwidthThrottlingAsync, _networkService.RestoreBandwidthThrottlingAsync),
+        NetworkRow(TcpEcnToggle, TcpEcnState, () => _networkState?.EcnEnabled == true, _networkService.EnableEcnAsync, _networkService.EnableEcnDefaultAsync)
+    }, NetworkSummaryText, NetworkSummaryDetail, ApplyNetworkTcpButton);
+
+    private PendingSwitches NetworkSwitches => _networkSwitches ??= new(
+        this, ReadNetworkStateAsync, () => _networkState is not null, () => _networkReadError, NetworkTcpSwitches);
+
+    private static PendingRow NetworkRow(
+        ToggleButton toggle,
+        TextBlock state,
+        Func<bool> isApplied,
+        Func<Task<NetworkActionResult>> turnOn,
+        Func<Task<NetworkActionResult>> turnOff) =>
+        new(toggle, state, isApplied, async enable =>
+        {
+            var result = await (enable ? turnOn() : turnOff());
+            return (result.Success, DescribeNetworkResult(result));
+        });
+
+    // ------------------------------------------------------------------ leitura
+
+    /// <summary>Relê TCP/IP e DNS e alinha a tela; o que ainda não foi aplicado continua como o usuário deixou.</summary>
     private async Task RefreshNetworkStateAsync()
     {
         if (!IsLoaded) return;
+        _networkReadsInFlight++;
+        UpdateNetworkControls();
         try
         {
-            NetworkLoadingSpinner.Visibility = Visibility.Visible;
-            _synchronizingNetworkUi = true;
-            _networkState = await _networkService.ReadStateAsync().WaitAsync(TimeSpan.FromSeconds(6));
-            TcpNagleToggle.IsChecked = _networkState.NagleDisabled;
-            TcpAutoTuneToggle.IsChecked = _networkState.AutoTuningNormal;
-            TcpThrottleToggle.IsChecked = _networkState.BandwidthThrottlingDisabled;
-            TcpEcnToggle.IsChecked = _networkState.EcnEnabled;
-            SetNetworkTcpControlsEnabled(true);
-            NetworkStateText.Text = $"Auto-Tuning: {(_networkState.AutoTuningNormal ? "normal" : "fora do padrão")} · ECN: {(_networkState.EcnEnabled ? "ativado" : "desativado/padrão")}";
-            DnsStatusText.Text = $"DNS atual: {_networkState.DnsSummary}";
-            NetworkTcpStatus.Text = _networkState.NagleDisabled ? "Nagle/TCP ACK desativado na interface ativa." : "Nagle/TCP ACK está no estado padrão.";
-        }
-        catch (TimeoutException)
-        {
-            _networkState = null;
-            _synchronizingNetworkUi = true;
-            TcpNagleToggle.IsChecked = null;
-            TcpAutoTuneToggle.IsChecked = null;
-            TcpThrottleToggle.IsChecked = null;
-            TcpEcnToggle.IsChecked = null;
-            SetNetworkTcpControlsEnabled(false);
-            _synchronizingNetworkUi = false;
-            NetworkStateText.Text = "Estado desconhecido · consulta excedeu o limite";
-            DnsStatusText.Text = "Atualize o diagnóstico antes de aplicar ajustes TCP/IP.";
-            NetworkTcpStatus.Text = "Nenhuma alteração TCP/IP pode ser aplicada enquanto o estado atual for desconhecido.";
-        }
-        catch (Exception exception)
-        {
-            _networkState = null;
-            _synchronizingNetworkUi = true;
-            TcpNagleToggle.IsChecked = null;
-            TcpAutoTuneToggle.IsChecked = null;
-            TcpThrottleToggle.IsChecked = null;
-            TcpEcnToggle.IsChecked = null;
-            SetNetworkTcpControlsEnabled(false);
-            _synchronizingNetworkUi = false;
-            NetworkStateText.Text = "Estado da rede indisponível";
-            DnsStatusText.Text = exception.Message;
-            NetworkTcpStatus.Text = "Atualize o diagnóstico antes de aplicar ajustes TCP/IP.";
+            await NetworkSwitches.RefreshAsync();
         }
         finally
         {
-            _synchronizingNetworkUi = false;
-            NetworkLoadingSpinner.Visibility = Visibility.Collapsed;
-            NetworkPage.IsEnabled = true;
+            _networkReadsInFlight--;
+            ShowDnsState();
         }
     }
 
-    private void SetNetworkTcpControlsEnabled(bool enabled)
+    /// <summary>
+    /// Lê TCP/IP e DNS sem lançar. Quando duas leituras se cruzam, vale a que começou por
+    /// último; o resultado da anterior é descartado.
+    /// </summary>
+    private async Task ReadNetworkStateAsync()
     {
-        TcpNagleToggle.IsEnabled = enabled;
-        TcpAutoTuneToggle.IsEnabled = enabled;
-        TcpThrottleToggle.IsEnabled = enabled;
-        TcpEcnToggle.IsEnabled = enabled;
-        ApplyNetworkTcpButton.IsEnabled = enabled;
+        var version = ++_networkReadVersion;
+        try
+        {
+            var state = await _networkService.ReadStateAsync().WaitAsync(NetworkReadTimeout);
+            if (version != _networkReadVersion) return;
+            _networkState = state;
+            _networkReadError = null;
+        }
+        catch (TimeoutException)
+        {
+            if (version == _networkReadVersion)
+                _networkReadError = $"O Windows não respondeu em {NetworkReadTimeout.TotalSeconds:0} segundos. Atualize para tentar de novo.";
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Warning("Falha ao ler o estado da rede", exception.Message);
+            if (version == _networkReadVersion) _networkReadError = exception.Message;
+        }
     }
-    private void NetworkToggle_Changed(object sender, RoutedEventArgs e)
+
+    private void ShowDnsState()
     {
-        if (_synchronizingNetworkUi || !IsLoaded) return;
-        NetworkTcpStatus.Text = "Seleção alterada; confirme em Aplicar rede para executar.";
-        SetStatus("Seleção de rede alterada");
+        DnsStateText.Text = DescribeDns();
+        UpdateNetworkControls();
+    }
+
+    private string DescribeDns()
+    {
+        if (_networkState is null)
+            return _networkReadError is null ? "Lendo o adaptador ativo" : "O servidor em uso não foi lido.";
+
+        var dns = _networkState.Dns;
+        if (dns.Adapter is null) return "Nenhum adaptador de rede ativo.";
+        if (dns.Servers.Count == 0) return $"{dns.Adapter} não tem servidor DNS IPv4.";
+
+        var servers = JoinWithAnd(dns.Servers);
+        var named = dns.Profile is null ? servers : $"{dns.Profile.Name} ({servers})";
+        var origin = dns.Manual switch
+        {
+            true => ", definido manualmente",
+            false => ", recebido automaticamente",
+            null => string.Empty
+        };
+        return $"Em uso em {dns.Adapter}: {named}{origin}.";
+    }
+
+    /// <summary>O indicador de trabalho e quais botões fazem sentido agora.</summary>
+    private void UpdateNetworkControls()
+    {
+        var busy = _networkActionRunning || NetworkSwitches.Applying;
+        NetworkLoadingSpinner.Visibility = _networkReadsInFlight > 0 || _networkActionRunning
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        var dns = _networkState?.Dns;
+        var selected = DnsProfileCombo.SelectedItem as DnsProfile;
+        // Regravar o perfil que já está no adaptador não muda nada.
+        var alreadyInUse = dns is { Manual: true, Profile: not null } && dns.Profile == selected;
+        ApplyDnsButton.IsEnabled = !busy && selected is not null && !alreadyInUse;
+        RestoreDnsButton.IsEnabled = !busy && dns?.Manual != false;
+        FlushDnsButton.IsEnabled = !busy;
+        RestartAdaptersButton.IsEnabled = !busy;
+        ResetTcpStackButton.IsEnabled = !busy;
+    }
+
+    private void DnsProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded) UpdateNetworkControls();
     }
 
     private async void RefreshNetwork_Click(object sender, RoutedEventArgs e)
     {
         await RefreshNetworkStateAsync();
-        SetStatus("Estado da rede consultado novamente");
+        SetStatus(_networkReadError is null ? "Estado da rede lido de novo" : "O estado da rede não foi lido");
     }
 
-    private async Task<NetworkActionResult> ConfirmNetworkActionAsync(string message, Func<Task<NetworkActionResult>> action)
-    {
-        _toastManager.Show(message, true);
-        SetBusy(true, "Executando ação de rede...");
-        var result = await action();
-        await RefreshNetworkStateAsync();
-                SetBusy(false, result.Message);
-        SetStatus(result.Message);
-        _toastManager.Show(result.Message, !result.Success);
-        return result;
-    }
+    // ------------------------------------------------------------------- TCP/IP
 
-    private async void ApplyDns_Click(object sender, RoutedEventArgs e)
-    {
-        var profile = (DnsProfileCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Cloudflare";
-        var result = await ConfirmNetworkActionAsync($"Aplicando o perfil DNS {profile} no adaptador IPv4 ativo. A conexão pode ser interrompida por alguns segundos.", () => _networkService.ApplyDnsAsync(profile));
-        if (!result.Success) _toastManager.Show(result.Message, true);
-    }
-
-    private async void RestoreDns_Click(object sender, RoutedEventArgs e)
-    {
-        var result = await ConfirmNetworkActionAsync("Restaurando servidores DNS para DHCP.", _networkService.RestoreDhcpAsync);
-        if (!result.Success) _toastManager.Show(result.Message, true);
-    }
-
-    private async void FlushDns_Click(object sender, RoutedEventArgs e)
-    {
-        var result = await ConfirmNetworkActionAsync("Limpar o cache DNS agora?", _networkService.FlushDnsAsync);
-        if (result.Success)
-        {
-            LastActionText.Text = "Cache DNS atualizado";
-            LastActionDetail.Text = result.Message;
-        }
-    }
+    private void NetworkToggle_Changed(object sender, RoutedEventArgs e) => NetworkSwitches.ToggleChanged(sender);
 
     private async void ApplyNetworkTcp_Click(object sender, RoutedEventArgs e)
     {
-                if (_networkState is null)
-        {
-            NetworkTcpStatus.Text = "Estado da rede desconhecido. Atualize o diagnóstico antes de aplicar ajustes.";
-            _toastManager.Show("Estado da rede desconhecido; nenhuma alteração TCP/IP foi aplicada.", true);
-            return;
-        }
-// Cada ação carrega um rótulo legível: quando o Windows recusa, o usuário
-        // vê qual ajuste falhou e a mensagem exata do sistema — nunca um toggle
-        // voltando sozinho e sem explicação.
-        var actions = new List<(string Label, Func<Task<NetworkActionResult>> Run)>();
-
-        if (TcpNagleToggle.IsChecked == true && !(_networkState?.NagleDisabled ?? false))
-            actions.Add(("Nagle/TCP ACK", _networkService.ApplyNagleAsync));
-        if (TcpNagleToggle.IsChecked != true && (_networkState?.NagleDisabled ?? false))
-            actions.Add(("Nagle/TCP ACK (padrão)", _networkService.RestoreNagleAsync));
-
-        if (TcpAutoTuneToggle.IsChecked == true && !(_networkState?.AutoTuningNormal ?? false))
-            actions.Add(("Auto-Tuning = normal", _networkService.SetTcpAutoTuningAsync));
-        // Faltava o caminho de volta: desmarcar o toggle não executava nada e o
-        // estado voltava a normal na releitura, parecendo que a opção não colava.
-        if (TcpAutoTuneToggle.IsChecked != true && (_networkState?.AutoTuningNormal ?? false))
-            actions.Add(("Auto-Tuning = disabled", _networkService.RestoreTcpAutoTuningAsync));
-
-        if (TcpThrottleToggle.IsChecked == true && !(_networkState?.BandwidthThrottlingDisabled ?? false))
-            actions.Add(("Bandwidth Throttling", _networkService.ApplyBandwidthThrottlingAsync));
-        if (TcpThrottleToggle.IsChecked != true && (_networkState?.BandwidthThrottlingDisabled ?? false))
-            actions.Add(("Bandwidth Throttling (padrão)", _networkService.RestoreBandwidthThrottlingAsync));
-
-        if (TcpEcnToggle.IsChecked == true && !(_networkState?.EcnEnabled ?? false))
-            actions.Add(("ECN habilitado", _networkService.EnableEcnAsync));
-        if (TcpEcnToggle.IsChecked != true && (_networkState?.EcnEnabled ?? false))
-            actions.Add(("ECN desabilitado", _networkService.EnableEcnDefaultAsync));
-
-        if (actions.Count == 0)
-        {
-            SetStatus("Nenhuma alteração TCP/IP pendente");
-            NetworkTcpStatus.Text = "Nenhuma alteração TCP/IP pendente: os toggles já refletem o estado do Windows.";
-            _toastManager.Show("Nenhuma alteração TCP/IP pendente.");
-            return;
-        }
-
-        if (!ProcessRunner.IsAdministrator())
-        {
-            const string aviso = "Ajustes TCP/IP gravam em HKLM e no netsh: feche e reabra o Aetheris como Administrador.";
-            NetworkTcpStatus.Text = aviso;
-            SetStatus("Elevação necessária para TCP/IP");
-            _toastManager.Show(aviso, true);
-            return;
-        }
-
-        _toastManager.Show($"Aplicando {actions.Count} ajuste(s) TCP/IP. A conexão pode oscilar brevemente.", true);
-
-        ApplyNetworkTcpButton.IsEnabled = false;
-        NetworkTcpSpinner.Visibility = Visibility.Visible;
-        SetBusy(true, "Aplicando TCP/IP...");
-
-        var aplicados = new List<string>();
-        var falhas = new List<string>();
-        try
-        {
-            // Sem break: uma recusa em um ajuste não deve cancelar os demais.
-            foreach (var (label, run) in actions)
-            {
-                try
-                {
-                    var result = await run();
-                    if (result.Success)
-                    {
-                        aplicados.Add(label);
-                    }
-                    else
-                    {
-                        falhas.Add(string.IsNullOrWhiteSpace(result.Detail)
-                            ? $"{label}: {result.Message}"
-                            : $"{label}: {result.Message} ({result.Detail})");
-                    }
-                }
-                catch (Exception exception)
-                {
-                    falhas.Add($"{label}: {exception.Message}");
-                }
-            }
-
-            await RefreshNetworkStateAsync();
-
-            if (falhas.Count == 0)
-            {
-                var mensagem = $"TCP/IP aplicado: {string.Join(", ", aplicados)}.";
-                NetworkTcpStatus.Text = mensagem;
-                SetStatus(mensagem);
-                _toastManager.Show("Ajustes TCP/IP selecionados aplicados; o estado foi consultado novamente.");
-            }
-            else
-            {
-                var detalhe = string.Join("  ·  ", falhas);
-                NetworkTcpStatus.Text = aplicados.Count > 0
-                    ? $"Aplicados: {string.Join(", ", aplicados)}. Recusados pelo Windows → {detalhe}"
-                    : $"O Windows recusou as alterações → {detalhe}";
-                SetStatus($"{falhas.Count} ajuste(s) TCP/IP falharam");
-                _toastManager.Show(falhas[0], true);
-            }
-        }
-        catch (Exception exception)
-        {
-            var message = $"Falha ao aplicar TCP/IP: {exception.Message}";
-            NetworkTcpStatus.Text = message;
-            SetStatus(message);
-            _toastManager.Show(message, true);
-        }
-        finally
-        {
-            SetBusy(false, "TCP/IP atualizado");
-            NetworkTcpSpinner.Visibility = Visibility.Collapsed;
-            ApplyNetworkTcpButton.IsEnabled = true;
-        }
+        if (_networkActionRunning) return;
+        var applying = NetworkSwitches.ApplyAsync(NetworkTcpSwitches);
+        UpdateNetworkControls();
+        await applying;
+        ShowDnsState();
     }
 
-    private async void PingNetwork_Click(object sender, RoutedEventArgs e)
+    // ------------------------------------------------------------ DNS e ferramentas
+
+    private async void ApplyDns_Click(object sender, RoutedEventArgs e)
     {
-        SetBusy(true, "Testando ping...");
-        var result = await _networkService.PingAsync(NetworkPingHostBox.Text);
-        NetworkPingResult.Text = result.Received == 0
-            ? $"{result.Host}: 100% de perda em {result.Sent} tentativas"
-            : $"{result.Host}: média {result.AverageMs:0} ms · perda {result.LossPercent:0}% ({result.Received}/{result.Sent})";
-        SetBusy(false, "Teste de ping concluído");
-        _toastManager.Show(NetworkPingResult.Text, result.Received == 0);
+        if (DnsProfileCombo.SelectedItem is not DnsProfile profile) return;
+        await RunNetworkActionAsync($"Gravando o DNS {profile.Name}", () => _networkService.ApplyDnsAsync(profile),
+            state => state.Dns.Profile == profile, $"A leitura da rede não mostra o DNS {profile.Name} em uso.");
     }
 
-    private void OpenNetworkConnections_Click(object sender, RoutedEventArgs e) => OpenUri("ncpa.cpl");
+    private async void RestoreDns_Click(object sender, RoutedEventArgs e) =>
+        await RunNetworkActionAsync("Voltando ao DNS automático", _networkService.RestoreDhcpAsync,
+            state => state.Dns.Manual == false, "A leitura da rede ainda mostra um DNS definido manualmente.");
 
-    private async void ResetTcpStack_Click(object sender, RoutedEventArgs e)
-    {
-        var result = await ConfirmNetworkActionAsync("Resetando a pilha TCP/IP. A conexão pode ser interrompida e exigir reinicialização.", _networkService.ResetTcpStackAsync);
-        if (!result.Success) _toastManager.Show(result.Message, true);
-    }
+    private async void FlushDns_Click(object sender, RoutedEventArgs e) =>
+        await RunNetworkActionAsync("Limpando o cache de nomes", _networkService.FlushDnsAsync);
 
     private async void RestartNetworkAdapters_Click(object sender, RoutedEventArgs e)
     {
-        var result = await ConfirmNetworkActionAsync("Reiniciando todos os adaptadores físicos ativos. A conexão será interrompida temporariamente.", _networkService.RestartAdaptersAsync);
-        if (!result.Success) _toastManager.Show(result.Message, true);
+        var confirmed = CleanConfirmationDialog.Confirm(
+            this,
+            "Reiniciar os adaptadores de rede?",
+            "Os adaptadores físicos ligados são desligados e religados. A conexão cai por alguns segundos, e downloads e partidas em andamento são interrompidos.",
+            "Reiniciar");
+        if (confirmed) await RunNetworkActionAsync("Reiniciando os adaptadores de rede", _networkService.RestartAdaptersAsync);
     }
 
-    private void OpenNetworkSettings_Click(object sender, RoutedEventArgs e) => OpenUri("ms-settings:network-status");
+    private async void ResetTcpStack_Click(object sender, RoutedEventArgs e)
+    {
+        var confirmed = CleanConfirmationDialog.Confirm(
+            this,
+            "Redefinir Winsock e TCP/IP?",
+            "O Windows reescreve as configurações de TCP/IP e de DHCP, como se o protocolo fosse reinstalado. Endereço IP fixo e DNS manual podem voltar ao automático, e é preciso reiniciar o computador para concluir.",
+            "Redefinir");
+        if (confirmed) await RunNetworkActionAsync("Redefinindo Winsock e TCP/IP", _networkService.ResetTcpStackAsync);
+    }
 
-    private void OpenNetworkTools_Click(object sender, RoutedEventArgs e) => OpenUri("ms-settings:network-status");
+    /// <summary>
+    /// Executa uma ação que mexe na rede, relê o estado e conta o resultado. Com
+    /// <paramref name="confirms"/>, um sucesso só é anunciado se a releitura da tela concordar.
+    /// </summary>
+    private async Task RunNetworkActionAsync(
+        string activity,
+        Func<Task<NetworkActionResult>> action,
+        Func<NetworkState, bool>? confirms = null,
+        string notConfirmed = "")
+    {
+        if (_networkActionRunning || NetworkSwitches.Applying) return;
+        _networkActionRunning = true;
+        UpdateNetworkControls();
+        SetStatus(activity);
 
-    private void OpenWindowsAppsSettings_Click(object sender, RoutedEventArgs e) => OpenUri("ms-settings:appsfeatures");
+        NetworkActionResult result;
+        try
+        {
+            result = await action();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Error($"Falha em uma ação de rede ({activity}).", exception);
+            result = NetworkActionResult.Fail("A ação não foi concluída.", exception.Message);
+        }
+        finally
+        {
+            _networkActionRunning = false;
+        }
+
+        await RefreshNetworkStateAsync();
+        if (result.Success && confirms is not null && _networkReadError is null && _networkState is { } state && !confirms(state))
+            result = NetworkActionResult.Fail(notConfirmed);
+        var message = DescribeNetworkResult(result);
+        Notify(message, !result.Success);
+    }
+
+    /// <summary>A recusa do Windows vem com o motivo; um sucesso dispensa o detalhe técnico.</summary>
+    private static string DescribeNetworkResult(NetworkActionResult result) =>
+        result.Success ? result.Message : JoinSentences(result.Message, result.Detail);
+
+    // ---------------------------------------------------------- teste de conexão
+
+    private async void PingNetwork_Click(object sender, RoutedEventArgs e) => await RunPingAsync();
+
+    private async void NetworkPingHostBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await RunPingAsync();
+    }
+
+    private async Task RunPingAsync()
+    {
+        if (_networkPingRunning) return;
+        _networkPingRunning = true;
+        NetworkPingButton.IsEnabled = false;
+        var host = NetworkPingHostBox.Text.Trim();
+        NetworkPingResult.Text = host.Length == 0 ? "Testando 1.1.1.1" : $"Testando {host}";
+        NetworkPingResult.Visibility = Visibility.Visible;
+        try
+        {
+            var result = await _networkService.PingAsync(host);
+            NetworkPingResult.Text = DescribePing(result);
+            SetStatus(result.Received == 0 ? $"{result.Host} não respondeu ao teste" : $"Teste de conexão com {result.Host} concluído");
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Warning("Falha no teste de conexão", exception.Message);
+            NetworkPingResult.Text = $"O teste não foi concluído: {exception.Message}";
+        }
+        finally
+        {
+            _networkPingRunning = false;
+            NetworkPingButton.IsEnabled = true;
+        }
+
+        // O resultado aparece longe do botão que o pediu: quem usa leitor de tela é avisado da mudança.
+        UIElementAutomationPeer.FromElement(NetworkPingResult)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private static string DescribePing(PingSummary result)
+    {
+        if (result.Received == 0)
+            return $"{result.Host} não respondeu a nenhum dos {result.Sent} envios.";
+
+        var time = result.MinMs == result.MaxMs
+            ? DisplayCulture.Format($"{result.Host} respondeu em {result.AverageMs:0} ms")
+            : DisplayCulture.Format($"{result.Host} respondeu em {result.AverageMs:0} ms em média, entre {result.MinMs} e {result.MaxMs} ms");
+        var loss = result.Lost switch
+        {
+            0 => $"Nenhuma perda em {result.Sent} envios.",
+            1 => $"1 de {result.Sent} envios ficou sem resposta.",
+            _ => $"{result.Lost} de {result.Sent} envios ficaram sem resposta."
+        };
+        return $"{time}. {loss}";
+    }
+
+    private static string JoinWithAnd(IReadOnlyList<string> items) => items.Count switch
+    {
+        0 => string.Empty,
+        1 => items[0],
+        _ => $"{string.Join(", ", items.Take(items.Count - 1))} e {items[^1]}"
+    };
 }
-

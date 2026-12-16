@@ -1,20 +1,22 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace DlrowOptimizer;
 
-/// <summary>Estado real dos ajustes de memória lidos do Windows.</summary>
+/// <summary>
+/// Estado real dos ajustes de memória lidos do Windows. A compressão e o cache do NTFS vêm
+/// de comandos que podem falhar; nesse caso o valor é nulo, nunca um palpite.
+/// </summary>
 public sealed record MemoryState(
     double TotalMb,
     double AvailableMb,
     double UsagePercent,
-    bool MemoryCompressionEnabled,
+    bool? MemoryCompressionEnabled,
     bool PagingExecutiveDisabled,
     bool LargeSystemCacheOff,
     bool SysMainDisabled,
     bool ClearPageFileAtShutdown,
-    int FileSystemMemoryUsage,
+    int? FileSystemMemoryUsage,
     string CompressionDetail);
 
 /// <summary>Resultado de uma ação de memória. <see cref="Detail"/> traz a saída bruta do sistema.</summary>
@@ -29,9 +31,9 @@ public sealed record MemoryActionResult(bool Success, string Message, string Det
 /// Gestão de cache, paging e serviços de memória do Windows 10 e 11.
 ///
 /// Nenhum valor é presumido: cada leitura vem do Registro, do MMAgent ou do
-/// Gerenciador de Controle de Serviços, e cada falha devolve a mensagem exata do
-/// sistema em <c>Detail</c> — a UI mostra o motivo em vez de desligar o toggle
-/// silenciosamente.
+/// Gerenciador de Controle de Serviços. Nos ajustes da tela Memória, cada falha
+/// devolve uma frase em português que a UI mostra, em vez de desligar o toggle
+/// silenciosamente, e a saída exata do sistema vai para o log.
 /// </summary>
 public sealed class MemoryService
 {
@@ -90,20 +92,23 @@ public sealed class MemoryService
         return (total, disponivel, status.dwMemoryLoad);
     }
 
-    private static (bool Enabled, string Detail) LerCompressao()
+    private static (bool? Enabled, string Detail) LerCompressao()
     {
         // Get-MMAgent é a única fonte pública do estado de compressão de memória.
         var resultado = ProcessRunner.RunPowerShell(
             "(Get-MMAgent).MemoryCompression",
             timeoutMs: 12000);
 
-        if (!resultado.Started || resultado.ExitCode != 0)
+        var saida = resultado.Output.Trim();
+        if (!resultado.Started || resultado.TimedOut || resultado.ExitCode != 0
+            || !(saida.StartsWith("True", StringComparison.OrdinalIgnoreCase) || saida.StartsWith("False", StringComparison.OrdinalIgnoreCase)))
         {
-            var motivo = string.IsNullOrWhiteSpace(resultado.Error) ? resultado.Failure : resultado.Error.Trim();
-            return (true, string.IsNullOrWhiteSpace(motivo) ? "Estado não confirmado pelo MMAgent." : motivo);
+            AppLogger.Warning("Get-MMAgent não informou a compressão de memória", resultado.FriendlyMessage);
+            return (null, resultado.TimedOut
+                ? "O Windows não respondeu a tempo sobre a compressão de memória."
+                : "O Windows não informou o estado da compressão de memória.");
         }
 
-        var saida = resultado.Output.Trim();
         var ativa = saida.StartsWith("True", StringComparison.OrdinalIgnoreCase);
         return (ativa, ativa ? "Compressão de memória ativa (padrão do Windows)." : "Compressão de memória desativada.");
     }
@@ -116,13 +121,17 @@ public sealed class MemoryService
         return inicio == 4;
     }
 
-    private static int LerFileSystemMemoryUsage()
+    private static int? LerFileSystemMemoryUsage()
     {
         var resultado = ProcessRunner.RunCommand("fsutil.exe", "behavior query memoryusage", timeoutMs: 8000);
-        if (!resultado.Started || resultado.ExitCode != 0) return 0;
+        if (!resultado.Started || resultado.TimedOut || resultado.ExitCode != 0)
+        {
+            AppLogger.Warning("fsutil não informou o cache do NTFS", resultado.FriendlyMessage);
+            return null;
+        }
 
         var digitos = new string(resultado.Combined.Where(char.IsDigit).ToArray());
-        return digitos.Length > 0 && int.TryParse(digitos[^1].ToString(), out var valor) ? valor : 0;
+        return digitos.Length > 0 && int.TryParse(digitos[^1].ToString(), out var valor) ? valor : null;
     }
 
     // --------------------------------------------------------- liberar memória
@@ -143,6 +152,7 @@ public sealed class MemoryService
     public Task<MemoryActionResult> SetPagingExecutiveAsync(bool disabled, CancellationToken cancellationToken = default) =>
         Task.Run(() => DoRegistro(
             "DisablePagingExecutive",
+            "Núcleo do Windows na RAM",
             disabled ? 1 : 0,
             disabled
                 ? "Kernel e drivers mantidos na RAM. Reinicie para valer."
@@ -152,6 +162,7 @@ public sealed class MemoryService
     public Task<MemoryActionResult> SetLargeSystemCacheAsync(bool workstationDefault, CancellationToken cancellationToken = default) =>
         Task.Run(() => DoRegistro(
             "LargeSystemCache",
+            "Cache do sistema",
             workstationDefault ? 0 : 1,
             workstationDefault
                 ? "Cache do sistema no perfil de estação de trabalho (recomendado para jogos)."
@@ -161,9 +172,10 @@ public sealed class MemoryService
     public Task<MemoryActionResult> SetClearPageFileAtShutdownAsync(bool enabled, CancellationToken cancellationToken = default) =>
         Task.Run(() => DoRegistro(
             "ClearPageFileAtShutdown",
+            "Limpeza do arquivo de paginação",
             enabled ? 1 : 0,
             enabled
-                ? "O arquivo de paginação será zerado no desligamento — o shutdown fica bem mais lento."
+                ? "O arquivo de paginação será zerado no desligamento, e desligar o computador fica bem mais lento."
                 : "Limpeza do arquivo de paginação desativada (padrão recomendado)."), cancellationToken);
 
     /// <summary>Desativa ou restaura o SysMain (Superfetch) quando o usuário solicita explicitamente.</summary>
@@ -232,43 +244,39 @@ public sealed class MemoryService
 
         return DoProcesso(resultado,
             aggressive
-                ? "Cache do NTFS ampliado (memoryusage = 2). Reinicie para valer."
-                : "Cache do NTFS de volta ao padrão (memoryusage = 1). Reinicie para valer.",
+                ? "Cache do NTFS ampliado. Reinicie para valer."
+                : "Cache do NTFS de volta ao padrão. Reinicie para valer.",
             "Cache do sistema de arquivos");
     }
 
     // ------------------------------------------------------------- auxiliares
 
-    private static MemoryActionResult DoRegistro(string valueName, int value, string sucesso)
+    // O nome do valor e a saída bruta vão para o log; a frase mostrada fala do ajuste.
+    private static MemoryActionResult DoRegistro(string valueName, string rotulo, int value, string sucesso)
     {
         if (!ProcessRunner.IsAdministrator())
         {
-            return MemoryActionResult.Fail(
-                $"{valueName}: é necessário executar o Aetheris como Administrador para gravar em HKLM.",
-                "Elevação (UAC) ausente.");
+            return MemoryActionResult.Fail($"{rotulo}: é preciso abrir o Aetheris como administrador.");
         }
 
         var resultado = RegistryService.SetDword(Registry.LocalMachine, MemoryManagementPath, valueName, value);
-        return resultado.Success
-            ? MemoryActionResult.Ok(sucesso, $@"HKLM\{MemoryManagementPath}\{valueName} = {value}")
-            : MemoryActionResult.Fail($"{valueName}: {resultado.Message}", resultado.Message);
+        if (resultado.Success)
+            return MemoryActionResult.Ok(sucesso, $@"HKLM\{MemoryManagementPath}\{valueName} = {value}");
+
+        AppLogger.Warning($"Falha ao gravar {valueName}", resultado.Message);
+        return MemoryActionResult.Fail($"{rotulo}: o Windows não aceitou a gravação.");
     }
 
     private static MemoryActionResult DoProcesso(ProcessRunResult resultado, string sucesso, string rotulo)
     {
+        if (resultado.Success)
+            return MemoryActionResult.Ok(sucesso, resultado.Output.Trim());
+
+        AppLogger.Warning($"{rotulo}: o comando falhou", resultado.FriendlyMessage);
         if (!resultado.Started)
-        {
-            return MemoryActionResult.Fail($"{rotulo}: não foi possível iniciar o comando. {resultado.Failure}", resultado.Failure ?? "Falha desconhecida ao iniciar o processo.");
-        }
+            return MemoryActionResult.Fail($"{rotulo}: o Windows não iniciou o comando.");
         if (resultado.TimedOut)
-        {
-            return MemoryActionResult.Fail($"{rotulo}: o comando excedeu o tempo limite.", resultado.Combined.Trim());
-        }
-        if (resultado.ExitCode != 0)
-        {
-            var detalhe = string.IsNullOrWhiteSpace(resultado.Error) ? resultado.Output : resultado.Error;
-            return MemoryActionResult.Fail($"{rotulo}: {detalhe.Trim()}", detalhe.Trim());
-        }
-        return MemoryActionResult.Ok(sucesso, resultado.Output.Trim());
+            return MemoryActionResult.Fail($"{rotulo}: o Windows não respondeu a tempo.");
+        return MemoryActionResult.Fail($"{rotulo}: o Windows recusou a alteração.");
     }
 }

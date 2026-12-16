@@ -52,6 +52,19 @@ internal static class Program
         Console.WriteLine($"APP_START: PASS | title='{window.Title}' | pid={app.ProcessId} | bounds={window.BoundingRectangle}");
         Pass("Application startup");
 
+        // On a Windows profile that never opened Aetheris, the first-run notice takes the place
+        // of the home page and the sidebar only exists after it is accepted.
+        var firstRunAccept = window.FindFirstDescendant(cf => cf.ByAutomationId("FirstRunAcceptButton"));
+        if (firstRunAccept is not null)
+        {
+            firstRunAccept.AsButton().Invoke();
+            Thread.Sleep(600);
+            if (FindButton(window, "Início") is null)
+                Fail("The sidebar did not come back after the first-run notice was accepted.");
+            else
+                Pass("First-run notice accepted");
+        }
+
         // Wait for the home dashboard's real status refresh before evaluating its appearance.
         if (WaitForStartupSettled(window, TimeSpan.FromSeconds(15)))
             Pass("Home dashboard status finished loading");
@@ -196,9 +209,11 @@ internal static class Program
                 .FirstOrDefault(candidate =>
                     candidate.Properties.ProcessId.Value == app.ProcessId &&
                     candidate.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                        // The batch confirmation asks "Aplicar N alterações?" and, when Windows refuses
+                        // the restore point, "Aplicar sem ponto de restauração?".
                         .Any(textElement =>
-                            (textElement.Name ?? "").Contains("Segurança do Sistema - Safe Fallback", StringComparison.OrdinalIgnoreCase) ||
-                            (textElement.Name ?? "").Contains("Ponto de restauração não criado", StringComparison.OrdinalIgnoreCase)));
+                            (textElement.Name ?? "").StartsWith("Aplicar ", StringComparison.Ordinal) &&
+                            (textElement.Name ?? "").EndsWith('?')));
             if (unexpectedDialog is not null)
             {
                 var cancel = FindButton(unexpectedDialog, "Cancelar");
@@ -272,11 +287,11 @@ internal static class Program
 
                 if (page.Button == "Entrada")
                 {
-                    AssertVisible(window, "Aceleração do mouse", "Mouse acceleration control label");
+                    AssertVisible(window, "Repetição de teclas mais rápida", "Key repeat control label");
                     AssertVisible(window, "Velocidade do ponteiro", "Pointer speed control label");
-                    var applyMouse = FindButton(window, "Aplicar mouse");
-                    if (applyMouse is null) Fail("Mouse apply button was not found.");
-                    else Pass("Mouse apply button is present");
+                    var applyInput = FindButton(window, "Aplicar alterações");
+                    if (applyInput is null) Fail("Input apply button was not found.");
+                    else Pass("Input apply button is present");
 
                     var toggleElements = window.FindAllDescendants()
                         .Where(element => element.Patterns.Toggle.IsSupported)
@@ -299,24 +314,29 @@ internal static class Program
             }
         }
 
-        // Functional game-profile test runs after visual captures so its toast does not
-        // obscure the screenshots. It only changes selected options; no game files are written.
+        // Games page: the list carries every game of the catalog and the detail pane exposes its
+        // two switches. Nothing here writes to a game file or changes a process.
         NavigateTo(window, "Jogos");
-        var performanceProfile = window.FindFirstDescendant(cf => cf.ByAutomationId("GameProfilePerformanceButton"));
-        if (performanceProfile is null)
+        var gameList = window.FindFirstDescendant(cf => cf.ByAutomationId("GameList"));
+        if (gameList is null)
         {
-            Fail("Games performance profile button is not accessible.");
+            Fail("Games list is not accessible.");
         }
         else
         {
-            performanceProfile.AsButton().Invoke();
-            Thread.Sleep(300);
-            var competitivePreset = window.FindFirstDescendant(cf => cf.ByAutomationId("GamePresetCompetitiveRadio"));
-            if (competitivePreset is not null && competitivePreset.AsRadioButton().IsChecked)
-                Pass("Selecting the performance profile updates game options without applying system changes");
+            var listed = gameList.FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem)).Length;
+            if (listed >= 10)
+                Pass($"Games list shows the {listed} games of the catalog");
             else
-                Fail("Selecting the performance profile did not update the game preset selection.");
+                Fail($"Games list shows {listed} games; expected the 10 of the catalog.");
         }
+
+        var priorityToggle = window.FindFirstDescendant(cf => cf.ByAutomationId("GamePriorityToggle"));
+        var crosshairToggle = window.FindFirstDescendant(cf => cf.ByAutomationId("CrosshairToggle"));
+        if (priorityToggle is not null && crosshairToggle is not null)
+            Pass("Games detail exposes the priority and crosshair switches");
+        else
+            Fail("Games detail switches are not accessible.");
 
         Console.WriteLine($"SUMMARY: {_passed} passed; {Failures.Count} failed.");
         foreach (var failure in Failures) Console.WriteLine($"FAIL: {failure}");
@@ -377,9 +397,9 @@ internal static class Program
                 var names = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
                     .Select(element => element.Name?.Trim() ?? string.Empty)
                     .ToArray();
-                var scorePending = names.Any(name => name.Equals("Calculando...", StringComparison.OrdinalIgnoreCase));
-                var tweaksPending = names.Any(name => name.Equals("Lendo estado do Windows...", StringComparison.OrdinalIgnoreCase));
-                if (!scorePending && !tweaksPending) return true;
+                // A tela inicial mostra este texto até a primeira leitura do Windows terminar.
+                var readPending = names.Any(name => name.Equals("Lendo o estado do Windows", StringComparison.OrdinalIgnoreCase));
+                if (!readPending) return true;
             }
             catch { }
             Thread.Sleep(250);

@@ -8,14 +8,10 @@ namespace DlrowOptimizer;
 /// <summary>Itens de otimização de hardware disponíveis.</summary>
 public enum HardwareOptimizationItem
 {
-    /// <summary>Desativa a aceleração do mouse.</summary>
-    MouseAcceleration,
     /// <summary>Ajusta a velocidade do ponteiro.</summary>
     MousePointerSpeed,
     /// <summary>Indica a curva linear do mouse.</summary>
     MouseLinearCurve,
-    /// <summary>Ajusta as prioridades IRQ do mouse.</summary>
-    MouseIrqPriority,
     /// <summary>Configura a suspensão seletiva USB.</summary>
     UsbSelectiveSuspend,
     /// <summary>Ajusta o buffer do teclado.</summary>
@@ -40,20 +36,18 @@ public enum HardwareOptimizationItem
 
 /// <summary>Estado atual das otimizações de hardware.</summary>
 public sealed record HardwareOptimizationState(
-    bool MouseAccelerationOff,
     bool MousePointerSpeedNeutral,
     bool MouseLinearCurveApplied,
     bool KeyboardResponseOptimized,
     bool AccessibilityFiltersOff,
     bool CoreParkingDisabled,
-    bool MouseIrqAvailable,
     bool IntelCStatesAvailable);
 
 /// <summary>Resultado de uma ação de hardware.</summary>
 public sealed record HardwareActionResult(bool Success, string Message);
 
 /// <summary>Estado das otimizações de kernel consultadas.</summary>
-public sealed record KernelHardwareState(bool IrqPriority, bool UsbSelectiveSuspendDisabled, bool KeyboardBufferOptimized, bool CStatesUnlocked);
+public sealed record KernelHardwareState(bool UsbSelectiveSuspendDisabled, bool KeyboardBufferOptimized, bool CStatesUnlocked);
 
 /// <summary>Aplica e consulta otimizações de hardware suportadas.</summary>
 public sealed class HardwareOptimizationService
@@ -86,20 +80,16 @@ public sealed class HardwareOptimizationService
 
     private KernelHardwareState ReadKernelState()
     {
-        var irq = Convert.ToInt32(RegistryService.ReadValue(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\PriorityControl", "IRQ8Priority") ?? 0) == 1;
         var buffer = Convert.ToInt32(RegistryService.ReadValue(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Services\kbdclass\Parameters", "KeyboardDataQueueSize") ?? 0) >= 256;
         var attributes = Convert.ToInt32(RegistryService.ReadValue(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533751-8270-4e26-872d-73d6d573851c\5d76a2ca-e8c0-402f-a133-2158492d58ad", "Attributes") ?? 1) == 0;
         var usb = ProcessRunner.RunCommand("powercfg.exe", "/query SCHEME_CURRENT 2a373480-e831-40ef-a607-5d10d5c06700 48e6644b-0060-4050-9908-cc0f86755c86", timeoutMs: 2500)
             .Combined.Contains("0x00000000", StringComparison.OrdinalIgnoreCase);
-        return new KernelHardwareState(irq, usb, buffer, attributes);
+        return new KernelHardwareState(usb, buffer, attributes);
     }
 
     private HardwareOptimizationState Read()
     {
-        BackupCurrentUser(MousePath, "MouseSpeed");
         BackupCurrentUser(MousePath, "MouseSensitivity");
-        BackupCurrentUser(MousePath, "MouseThreshold1");
-        BackupCurrentUser(MousePath, "MouseThreshold2");
         BackupCurrentUser(KeyboardPath, "KeyboardDelay");
         BackupCurrentUser(KeyboardPath, "KeyboardSpeed");
         BackupCurrentUser(KeyboardPath, "AutoRepeatDelay");
@@ -107,9 +97,6 @@ public sealed class HardwareOptimizationService
         foreach (var subKey in new[] { "StickyKeys", "Keyboard Response", "ToggleKeys" })
             BackupCurrentUser($@"{AccessibilityPath}\{subKey}", "Flags");
 
-        var accelerationOff = RegistryService.ReadString(Registry.CurrentUser, MousePath, "MouseSpeed") == "0"
-            && RegistryService.ReadString(Registry.CurrentUser, MousePath, "MouseThreshold1") == "0"
-            && RegistryService.ReadString(Registry.CurrentUser, MousePath, "MouseThreshold2") == "0";
         var pointerSpeed = ReadMouseSpeed() == 10;
         var curve = RegistryService.ReadValue(Registry.CurrentUser, MousePath, "SmoothMouseXCurve") is byte[] x
             && x.Length > 0
@@ -124,7 +111,7 @@ public sealed class HardwareOptimizationService
             .Combined.Contains("0x00000064", StringComparison.OrdinalIgnoreCase);
 
         return new HardwareOptimizationState(
-            accelerationOff, pointerSpeed, curve, response, filtersOff, coreParking, false, false);
+            pointerSpeed, curve, response, filtersOff, coreParking, false);
     }
 
     private HardwareActionResult Apply(HardwareOptimizationItem item, bool enabled)
@@ -133,25 +120,6 @@ public sealed class HardwareOptimizationService
         {
             switch (item)
             {
-                case HardwareOptimizationItem.MouseAcceleration:
-                    BackupCurrentUser(MousePath, "MouseSpeed");
-                    BackupCurrentUser(MousePath, "MouseThreshold1");
-                    BackupCurrentUser(MousePath, "MouseThreshold2");
-                    if (enabled)
-                    {
-                        EnsureCurrentUserWrite(RegistryService.SetString(Registry.CurrentUser, MousePath, "MouseSpeed", "0"));
-                        EnsureCurrentUserWrite(RegistryService.SetString(Registry.CurrentUser, MousePath, "MouseThreshold1", "0"));
-                        EnsureCurrentUserWrite(RegistryService.SetString(Registry.CurrentUser, MousePath, "MouseThreshold2", "0"));
-                    }
-                    else
-                    {
-                        RestoreCurrentUser(MousePath, "MouseSpeed", "1");
-                        RestoreCurrentUser(MousePath, "MouseThreshold1", "6");
-                        RestoreCurrentUser(MousePath, "MouseThreshold2", "10");
-                    }
-                    SystemParametersInfo(4, 0, enabled ? new[] { 0, 0, 0 } : new[] { 1, 6, 10 }, 2);
-                    return new HardwareActionResult(true, enabled ? "Aceleração do mouse desativada." : "Aceleração do mouse restaurada.");
-
                 case HardwareOptimizationItem.MousePointerSpeed:
                     BackupCurrentUser(MousePath, "MouseSensitivity");
                     var originalSpeed = Convert.ToInt32(
@@ -168,15 +136,6 @@ public sealed class HardwareOptimizationService
 
                 case HardwareOptimizationItem.MouseLinearCurve:
                     return new HardwareActionResult(false, "A curva MarkC depende do DPI e da sensibilidade; não foi aplicada uma curva genérica que poderia alterar a precisão.");
-
-                case HardwareOptimizationItem.MouseIrqPriority:
-                    var irq8 = SetSystemDword(
-                        @"SYSTEM\CurrentControlSet\Control\PriorityControl", "IRQ8Priority", enabled ? 1 : 0,
-                        enabled ? "IRQ8Priority configurado para baixa latência." : "IRQ8Priority restaurado.");
-                    if (!irq8.Success) return irq8;
-                    return SetSystemDword(
-                        @"SYSTEM\CurrentControlSet\Control\PriorityControl", "IRQ12Priority", enabled ? 1 : 0,
-                        enabled ? "IRQ8Priority/IRQ12Priority configurados para baixa latência." : "Prioridades IRQ restauradas.");
 
                 case HardwareOptimizationItem.UsbSelectiveSuspend:
                     return ApplyPowerSetting(
