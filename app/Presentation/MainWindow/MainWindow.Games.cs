@@ -200,15 +200,16 @@ public partial class MainWindow
         var text = found switch
         {
             0 => "Nenhum jogo desta lista foi encontrado neste PC.",
-            1 => "1 jogo encontrado neste PC",
-            _ => $"{found} jogos encontrados neste PC"
+            1 => "1 jogo encontrado",
+            _ => $"{found} jogos encontrados"
         };
         if (found > 0)
         {
+            // A frase cabe em uma linha da coluna da lista: abrir um jogo não empurra a lista.
             text += running switch
             {
                 0 => ".",
-                1 => ", 1 aberto agora.",
+                1 => found == 1 ? ", aberto agora." : ", 1 aberto agora.",
                 _ => $", {running} abertos agora."
             };
         }
@@ -303,12 +304,11 @@ public partial class MainWindow
             var subject = entry.Game.RunsInEmulator ? "o emulador" : $"o {entry.Name}";
             if (!outcome.Started)
             {
-                SetStatus($"O Windows não abriu {subject}.");
-                _toastManager.Show($"O Windows não abriu {subject}: {outcome.Failure}", true);
+                Notify($"O Windows não abriu {subject}: {outcome.Failure}", failed: true);
                 return;
             }
 
-            SetStatus(outcome.Unelevated
+            Notify(outcome.Unelevated
                 ? $"O Windows recebeu o pedido para abrir {subject}."
                 : $"O Windows recebeu o pedido para abrir {subject}. Ele abre com os privilégios de administrador do Aetheris, porque o Explorador de Arquivos não estava disponível para iniciá-lo.");
 
@@ -318,7 +318,7 @@ public partial class MainWindow
         catch (Exception exception)
         {
             AppLogger.Error("O pedido para abrir o jogo falhou", exception, new { jogo = entry.Game.Id });
-            _toastManager.Show("O pedido para abrir o jogo falhou. O registro do Aetheris tem os detalhes.", true);
+            Notify("O pedido para abrir o jogo falhou. O registro do Aetheris tem os detalhes.", true);
         }
         finally
         {
@@ -356,8 +356,7 @@ public partial class MainWindow
         if (change.Refused)
         {
             var message = $"O Windows negou a mudança de prioridade do {entry.Name}. Jogos com proteção contra trapaça costumam bloquear isso.";
-            SetStatus(message);
-            _toastManager.Show(message, true);
+            Notify(message, true);
         }
         else if (change.State == GamePriorityState.NotRunning)
         {
@@ -365,7 +364,7 @@ public partial class MainWindow
         }
         else
         {
-            SetStatus(raise
+            Notify(raise
                 ? $"{entry.Name} em prioridade acima do normal até fechar."
                 : $"{entry.Name} de volta à prioridade normal.");
         }
@@ -500,8 +499,7 @@ public partial class MainWindow
         }
 
         _gameConfigBusy = false;
-        SetStatus(result.Message);
-        if (!result.Success) _toastManager.Show(result.Message, true);
+        Notify(result.Message, !result.Success);
 
         // Relê o arquivo do jogo que está na tela agora, que pode já ser outro.
         if (SelectedGame is { } current) await LoadGameConfigAsync(current);
@@ -510,16 +508,28 @@ public partial class MainWindow
     private void CrosshairList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_synchronizingGamesUi) return;
-        _crosshairOverlay?.ApplyStyle(SelectedCrosshair);
+        if (_crosshairOverlay is { } overlay)
+        {
+            overlay.ApplyStyle(SelectedCrosshair);
+            Notify(CrosshairOnScreenText);
+        }
         ShowCrosshairState();
     }
+
+    private string CrosshairOnScreenText => $"Mira {SelectedCrosshair.Name} no centro do monitor principal.";
 
     private void Crosshair_Changed(object sender, RoutedEventArgs e)
     {
         if (_synchronizingGamesUi) return;
 
-        if (CrosshairToggle.IsChecked == true) ShowCrosshairOverlay();
-        else CloseCrosshairOverlay();
+        if (CrosshairToggle.IsChecked == true)
+        {
+            ShowCrosshairOverlay();
+            return;
+        }
+
+        CloseCrosshairOverlay();
+        Notify("Mira fechada.");
     }
 
     private void ShowCrosshairOverlay()
@@ -536,12 +546,12 @@ public partial class MainWindow
             };
             overlay.Show();
             _crosshairOverlay = overlay;
-            SetStatus($"Mira {SelectedCrosshair.Name} no centro do monitor principal.");
+            Notify(CrosshairOnScreenText);
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             AppLogger.Error("A janela da mira não abriu", exception);
-            _toastManager.Show("O Windows não abriu a janela da mira.", true);
+            Notify("O Windows não abriu a janela da mira.", true);
         }
 
         ShowCrosshairState();

@@ -52,6 +52,19 @@ internal static class Program
         Console.WriteLine($"APP_START: PASS | title='{window.Title}' | pid={app.ProcessId} | bounds={window.BoundingRectangle}");
         Pass("Application startup");
 
+        // On a Windows profile that never opened Aetheris, the first-run notice takes the place
+        // of the home page and the sidebar only exists after it is accepted.
+        var firstRunAccept = window.FindFirstDescendant(cf => cf.ByAutomationId("FirstRunAcceptButton"));
+        if (firstRunAccept is not null)
+        {
+            firstRunAccept.AsButton().Invoke();
+            Thread.Sleep(600);
+            if (FindButton(window, "Início") is null)
+                Fail("The sidebar did not come back after the first-run notice was accepted.");
+            else
+                Pass("First-run notice accepted");
+        }
+
         // Wait for the home dashboard's real status refresh before evaluating its appearance.
         if (WaitForStartupSettled(window, TimeSpan.FromSeconds(15)))
             Pass("Home dashboard status finished loading");
@@ -196,9 +209,11 @@ internal static class Program
                 .FirstOrDefault(candidate =>
                     candidate.Properties.ProcessId.Value == app.ProcessId &&
                     candidate.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                        // The batch confirmation asks "Aplicar N alterações?" and, when Windows refuses
+                        // the restore point, "Aplicar sem ponto de restauração?".
                         .Any(textElement =>
-                            (textElement.Name ?? "").Contains("Segurança do Sistema - Safe Fallback", StringComparison.OrdinalIgnoreCase) ||
-                            (textElement.Name ?? "").Contains("Ponto de restauração não criado", StringComparison.OrdinalIgnoreCase)));
+                            (textElement.Name ?? "").StartsWith("Aplicar ", StringComparison.Ordinal) &&
+                            (textElement.Name ?? "").EndsWith('?')));
             if (unexpectedDialog is not null)
             {
                 var cancel = FindButton(unexpectedDialog, "Cancelar");

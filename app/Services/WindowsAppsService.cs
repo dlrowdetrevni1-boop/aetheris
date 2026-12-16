@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using Microsoft.Win32;
 
 namespace DlrowOptimizer;

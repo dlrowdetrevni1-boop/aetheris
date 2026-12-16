@@ -1,19 +1,7 @@
-using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace DlrowOptimizer;
 
@@ -29,35 +17,14 @@ public partial class MainWindow
 
     private ToggleButton? _optimizationHibernateToggle;
 
+    private TextBlock? _optimizationHibernateState;
+
     private async Task RefreshPowerPlanAsync()
     {
         var plan = await _powerPlanService.ReadActivePlanAsync();
         PowerMode.Text = plan;
         DiagPower.Text = plan;
         ProPowerPlanText.Text = plan;
-        UpdateHomePowerCard();
-    }
-
-    private static string? GetActivePowerScheme()
-    {
-        var output = ProcessRunner.Capture("powercfg.exe", "/getactivescheme", timeoutMs: 3000);
-        var match = Regex.Match(output, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
-        return match.Success ? match.Value : null;
-    }
-
-    private async Task ActivateUltimatePerformanceAsync()
-    {
-        const string script = @"$base='e9a42b02-d5df-448d-aa00-03f14749eb61'; $list=(powercfg /list | Out-String); $guid=[regex]::Match($list,'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\s+\(Ultimate Performance\)').Value; if(-not $guid){$dup=(powercfg /duplicatescheme $base | Out-String); $guid=[regex]::Match($dup,'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}').Value}; if($guid){powercfg /setactive $guid}";
-        await RunPowerShellAsync(script, true);
-    }
-
-    private async void HighPerformance_Click(object sender, RoutedEventArgs e)
-    {
-        _toastManager.Show("Ativando o plano de alto desempenho do Windows; o consumo de energia pode aumentar.", true);
-        await RunCommandAsync("powercfg.exe", "/setactive SCHEME_MIN", false);
-        await RefreshPowerPlanAsync();
-        SetStatus("Plano de alto desempenho solicitado");
-        _toastManager.Show("Plano de energia atualizado: " + PowerMode.Text);
     }
 
     /// <summary>
@@ -97,9 +64,9 @@ public partial class MainWindow
         hibernate.Checked += HibernateToggle_Changed;
         hibernate.Unchecked += HibernateToggle_Changed;
         _optimizationHibernateToggle = hibernate;
-        var hibernateRow = CreateOptionRow("Hibernação", "Guarda a sessão no disco ao desligar. Desligada, a inicialização rápida do Windows também deixa de funcionar.", hibernate, out _, out var hibernateState);
-        hibernateState.Visibility = Visibility.Collapsed;
-        section.Children.Add(hibernateRow);
+        section.Children.Add(CreateOptionRow("Hibernação", "Guarda a sessão no disco ao desligar. Desligada, a inicialização rápida do Windows também deixa de funcionar.", hibernate, out _, out var hibernateState));
+        hibernateState.Text = "Verificando";
+        _optimizationHibernateState = hibernateState;
 
         var unlock = new Button { Content = "Liberar", Style = (Style)FindResource("SecondaryButton") };
         AutomationProperties.SetName(unlock, "Liberar o ajuste de núcleos mínimos");
@@ -110,8 +77,7 @@ public partial class MainWindow
 
     private async Task RefreshPowerPlansAsync()
     {
-        var plansHost = _optimizationPowerPlansHost ?? PowerPlansHost;
-        if (plansHost is null || _synchronizingEnergyUi) return;
+        if (_optimizationPowerPlansHost is not { } plansHost || _synchronizingEnergyUi) return;
         try
         {
             var plans = await _powerPlanService.ReadPlansAsync();
@@ -140,21 +106,17 @@ public partial class MainWindow
                 }
                 plansHost.Children.Add(CreateListRow(plan.Name, string.Empty, actions));
             }
-            if (hibernate.HasValue)
-            {
-                if (_optimizationHibernateToggle is not null) _optimizationHibernateToggle.IsChecked = hibernate.Value;
-                if (HibernateToggle is not null) HibernateToggle.IsChecked = hibernate.Value;
-            }
+            ShowHibernateState(hibernate);
             _synchronizingEnergyUi = false;
         }
-        catch (Exception exception) { _toastManager.Show("Falha ao listar esquemas: " + exception.Message, true); }
+        catch (Exception exception) { Notify("Os planos de energia não foram lidos: " + exception.Message, failed: true); }
         finally { _synchronizingEnergyUi = false; }
     }
 
     private async void PowerPlanChoose_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string guid) return;
-        var result = await _powerPlanService.SetActiveAsync(guid); _toastManager.Show(result.Message, !result.Success); if (result.Success) await RefreshPowerPlansAsync();
+        var result = await _powerPlanService.SetActiveAsync(guid); Notify(result.Message, !result.Success); if (result.Success) await RefreshPowerPlansAsync();
     }
 
     private async void PowerPlanDelete_Click(object sender, RoutedEventArgs e)
@@ -162,7 +124,7 @@ public partial class MainWindow
         if (sender is not Button button || button.Tag is not PowerPlanEntry plan) return;
         if (!CleanConfirmationDialog.Confirm(this, "Excluir plano de energia?", $"O plano {plan.Name} será removido do Windows. Para tê-lo de volta será preciso criá-lo de novo."))
             return;
-        var result = await _powerPlanService.DeleteAsync(plan.Guid); _toastManager.Show(result.Message, !result.Success); if (result.Success) await RefreshPowerPlansAsync();
+        var result = await _powerPlanService.DeleteAsync(plan.Guid); Notify(result.Message, !result.Success); if (result.Success) await RefreshPowerPlansAsync();
     }
 
     private async void RefreshPowerPlans_Click(object sender, RoutedEventArgs e) => await RefreshPowerPlansAsync();
@@ -171,19 +133,41 @@ public partial class MainWindow
     {
         if (sender is not Button button || button.Tag is not string preset) return;
         var result = await _powerPlanService.ApplyPresetAsync(preset);
-        _toastManager.Show(result.Message, !result.Success);
+        Notify(result.Message, !result.Success);
         if (result.Success) await RefreshPowerPlansAsync();
     }
 
     private async void HibernateToggle_Changed(object sender, RoutedEventArgs e)
     {
         if (_synchronizingEnergyUi || sender is not ToggleButton toggle) return;
-        var result = await _powerPlanService.SetHibernateAsync(toggle.IsChecked == true); _toastManager.Show(result.Message, !result.Success);
-        if (!result.Success) { _synchronizingEnergyUi = true; toggle.IsChecked = toggle.IsChecked != true; _synchronizingEnergyUi = false; }
+        var wanted = toggle.IsChecked == true;
+        var result = await _powerPlanService.SetHibernateAsync(wanted);
+        Notify(result.Message, !result.Success);
+        // O interruptor e a palavra ao lado voltam a dizer o que o Windows tem. Sem leitura, vale o
+        // que o comando respondeu: o pedido quando deu certo, o estado anterior quando não deu.
+        var enabled = await _powerPlanService.ReadHibernateEnabledAsync() ?? (result.Success ? wanted : !wanted);
+        _synchronizingEnergyUi = true;
+        ShowHibernateState(enabled);
+        _synchronizingEnergyUi = false;
+    }
+
+    /// <summary>Põe o interruptor da hibernação e a palavra ao lado dele no estado lido do Windows.</summary>
+    private void ShowHibernateState(bool? enabled)
+    {
+        if (_optimizationHibernateToggle is not { } toggle || _optimizationHibernateState is not { } state) return;
+        if (enabled is not { } value)
+        {
+            // O Windows não guarda esse valor em toda máquina; sem ele a linha não afirma nada.
+            state.Text = "Estado não lido";
+            return;
+        }
+        toggle.IsChecked = value;
+        SetRowState(state, value);
     }
 
     private async void UnlockPowerOptions_Click(object sender, RoutedEventArgs e)
     {
-        await RunCommandAsync("powercfg.exe", "/attributes SUB_PROCESSOR CPMINCORES -ATTRIB_HIDE", true); _toastManager.Show("Comando de desbloqueio de opções avançadas enviado ao Windows.");
+        if (await RunCommandAsync("powercfg.exe", "/attributes SUB_PROCESSOR CPMINCORES -ATTRIB_HIDE", true))
+            Notify("O ajuste de núcleos mínimos agora aparece nas opções de energia avançadas do Windows.");
     }
 }

@@ -227,8 +227,7 @@ public partial class MainWindow
 
         await RefreshNetworkStateAsync();
         var message = DescribeNetworkResult(result);
-        SetStatus(message);
-        _toastManager.Show(message, !result.Success);
+        Notify(message, !result.Success);
     }
 
     /// <summary>A recusa do Windows vem com o motivo; um sucesso dispensa o detalhe técnico.</summary>

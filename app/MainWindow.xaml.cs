@@ -3,8 +3,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using DlrowOptimizer.Presentation.Views;
-using DlrowOptimizer.Presentation.ViewModels;
 using System.Windows.Media.Animation;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -16,8 +14,7 @@ namespace DlrowOptimizer;
 public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _metricsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
-    private readonly SystemStateInspector _stateInspector = new();
-    private readonly OptimizationService _optimizationService = new();
+    private readonly RestorePointService _restorePoints = new();
     private readonly OptimizationController _optimizationController = new();
     private readonly SystemTelemetryService _telemetryService = new();
     private readonly NetworkService _networkService = new();
@@ -51,10 +48,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         // A geometria da moldura é centralizada em ApplyWindowFrameGeometry
         // para evitar aplicações duplicadas e regiões nativas com dimensões divergentes.
-        DataContext = new MainWindowViewModel();
-        var biosView = new BiosView();
-        biosView.OpenUefiSettingsRequested += BiosView_OpenUefiSettingsRequested;
-        BiosPage.Content = biosView;
+        // O aviso entra antes do primeiro quadro: a tela inicial não chega a piscar por trás dele.
+        if (!_firstRunNoticeAccepted) SetFirstRunNoticeVisible(true);
         InitializeOptimizationControllerControls();
         BuildOptimizationExtendedUi();
         InitializeProEngineeringModule();
@@ -75,32 +70,28 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         ApplyWindowFrameGeometry();
-        _lastCpuTime = Process.GetCurrentProcess().TotalProcessorTime;
-        _lastCpuSample = DateTime.UtcNow;
         ProfileUserNameText.Text = Environment.UserName;
         ProfileComputerNameText.Text = Environment.MachineName;
         ProfileInitialText.Text = string.IsNullOrWhiteSpace(Environment.UserName) ? "A" : Environment.UserName[..1].ToUpperInvariant();
         SetSidebarExpanded(false);
         UpdateActiveNavigation(_currentPage);
+        if (!_firstRunNoticeAccepted) FirstRunAcceptButton.Focus();
 
         try
         {
             await UpdateSystemLabelsAsync();
             await RefreshMetricsAsync();
             _unavailableOptimizationOptions.UnionWith(await UnavailableFeatureStore.LoadAsync());
-            await RefreshOptimizationStateAsync();
-            // A contagem da tela inicial soma as duas leituras; sem esta, o número mudava
-            // sozinho na primeira visita a Otimizações.
+            // A frase do topo da tela inicial conta os ajustes das duas leituras.
             await RefreshOptimizationControllerStateAsync();
-            MarkHomeStateRead();
             await RefreshCustomizationStateAsync();
+            MarkHomeStateRead();
             await RefreshHardwareStateAsync();
         }
         catch (Exception exception)
         {
             AppLogger.Error("Falha durante a inicialização da janela principal.", exception);
-            SetStatus("Algumas informações não puderam ser carregadas na abertura.");
-            _toastManager.Show("O painel abriu, mas algumas informações não puderam ser carregadas. Consulte Diagnóstico.", true);
+            Notify("Algumas informações não foram lidas na abertura. O registro do Aetheris tem os detalhes.", failed: true);
         }
         finally
         {
@@ -109,8 +100,6 @@ public partial class MainWindow : Window
             if (!_metricsTimer.IsEnabled) _metricsTimer.Start();
         }
     }
-
-    private void BiosView_OpenUefiSettingsRequested(object? sender, EventArgs e) => OpenUri("ms-settings:recovery");
 
     private void OpenTikTok_Click(object sender, RoutedEventArgs e) => OpenUri("https://www.tiktok.com/@dlrow.detrevni");
 
@@ -176,13 +165,11 @@ public partial class MainWindow : Window
         var pages = new Dictionary<string, UIElement>
         {
             [nameof(HomePage)] = HomePage,
-            [nameof(BiosPage)] = BiosPage,
             [nameof(ComponentsPage)] = ComponentsPage,
             [nameof(GpuPage)] = GpuPage,
             [nameof(GamesPage)] = GamesPage,
             [nameof(ProEngineeringPage)] = ProEngineeringPage,
             [nameof(OptimizationPage)] = OptimizationPage,
-            [nameof(EnergyPage)] = EnergyPage,
             [nameof(InputPage)] = InputPage,
             [nameof(ProcessorPage)] = ProcessorPage,
             [nameof(MemoryPage)] = MemoryPage,
@@ -199,24 +186,12 @@ public partial class MainWindow : Window
 
         selected.Visibility = Visibility.Visible;
         if (pageName != nameof(GamesPage)) _gamesRefreshTimer.Stop();
-        if (SystemParameters.ClientAreaAnimation)
-        {
-            var transform = selected.RenderTransform as TranslateTransform ?? new TranslateTransform();
-            selected.RenderTransform = transform;
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            selected.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
-            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-        }
-        else
-        {
-            selected.BeginAnimation(UIElement.OpacityProperty, null);
-            selected.Opacity = 1;
-        }
+        AnimatePageIn(selected);
         FindVisualChild<ScrollViewer>(selected)?.ScrollToTop();
         _currentPage = pageName;
         UpdateActiveNavigation(pageName);
         // O rodapé guarda o resultado da última ação; ao trocar de tela ele deixa de valer.
-        StatusText.Text = string.Empty;
+        SetStatus(string.Empty);
 
         // A consulta do Windows nunca pode bloquear a troca de página ou deixar os controles inutilizáveis.
         if (pageName == nameof(HomePage))
@@ -234,10 +209,10 @@ public partial class MainWindow : Window
         }
         else if (pageName == nameof(ComponentsPage))
         {
-            ComponentsCpuNameText.Text = "Consultando...";
-            ComponentsGpuNameText.Text = "Consultando...";
-            ComponentsMemoryText.Text = "Consultando...";
-            ComponentsStorageText.Text = "Consultando...";
+            ComponentsCpuNameText.Text = "Lendo";
+            ComponentsGpuNameText.Text = "Lendo";
+            ComponentsMemoryText.Text = "Lendo";
+            ComponentsStorageText.Text = "Lendo";
             ComponentsCpuStatusText.Text = "Verificando";
             ComponentsGpuStatusText.Text = "Verificando";
             ComponentsMemoryStatusText.Text = "Verificando";
@@ -246,13 +221,7 @@ public partial class MainWindow : Window
         }
         else if (pageName == nameof(OptimizationPage))
         {
-            OptimizationStateHeadline.Text = "Atualizando estado do Windows...";
-            _ = RefreshOptimizationStateAsync();
             _ = RefreshOptimizationControllerStateAsync();
-        }
-        else if (pageName == nameof(EnergyPage))
-        {
-            _ = RefreshPowerPlansAsync();
         }
         else if (pageName is nameof(ProcessorPage) or nameof(InputPage))
         {
@@ -291,6 +260,23 @@ public partial class MainWindow : Window
             _ = RefreshMsiDevicesAsync();
         }
         await Task.CompletedTask;
+    }
+
+    /// <summary>Entrada de uma tela: aparece e sobe 6 px. Sem movimento quando o Windows pede menos animação.</summary>
+    private static void AnimatePageIn(UIElement page)
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            page.BeginAnimation(UIElement.OpacityProperty, null);
+            page.Opacity = 1;
+            return;
+        }
+
+        var transform = page.RenderTransform as TranslateTransform ?? new TranslateTransform();
+        page.RenderTransform = transform;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        page.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
     }
 
     private void UpdateActiveNavigation(string pageName)
@@ -367,41 +353,20 @@ public partial class MainWindow : Window
         CloseCrosshairOverlay();
     }
 
-    private void SetBusy(bool busy, string status)
-    {
-        StatusText.Text = status;
-        // O processamento pesado ocorre nos serviços assíncronos; não prendemos a navegação nem exibimos o cursor azul de espera.
-        Mouse.OverrideCursor = null;
-    }
-
-    private void SetStatus(string status)
-    {
-        StatusText.Text = status;
-        LastActionDetail.Text = status;
-    }
-
-    private async Task RunCommandAsync(string fileName, string arguments, bool elevated)
+    /// <summary>Roda um comando do Windows e diz se ele terminou bem. A falha vai para a linha de estado.</summary>
+    private async Task<bool> RunCommandAsync(string fileName, string arguments, bool elevated)
     {
         try
         {
             var result = await ProcessRunner.RunCommandAsync(fileName, arguments, elevated, timeoutMs: 60_000);
-            if (result.Success) return;
-            SetStatus(result.FriendlyMessage);
-            _toastManager.Show(result.FriendlyMessage, true);
+            if (result.Success) return true;
+            Notify(result.FriendlyMessage, failed: true);
         }
         catch (Exception exception)
         {
-            SetStatus($"Falha ao executar {fileName}: {exception.Message}");
-            _toastManager.Show("A ação não pôde ser concluída.", true);
+            AppLogger.Error($"Falha ao executar {fileName}.", exception);
+            Notify($"{fileName} não foi executado: {exception.Message}", failed: true);
         }
-    }
-
-    private async Task<bool> RunPowerShellAsync(string command, bool elevated, int timeoutMs = 60_000)
-    {
-        var result = await ProcessRunner.RunPowerShellAsync(command, elevated, timeoutMs);
-        if (result.Success) return true;
-        SetStatus(result.FriendlyMessage);
-        _toastManager.Show(result.FriendlyMessage, true);
         return false;
     }
 
@@ -429,8 +394,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            SetStatus($"Não foi possível abrir o recurso: {exception.Message}");
-            _toastManager.Show("Não foi possível abrir o recurso solicitado.", true);
+            Notify($"O Windows não abriu {target}: {exception.Message}", failed: true);
         }
     }
 
@@ -533,7 +497,7 @@ public partial class MainWindow : Window
             ToggleFullScreen();
             e.Handled = true;
         }
-        else if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control && !RiskOverlay.IsVisible)
+        else if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control && SearchBox.IsVisible)
         {
             SearchBox.Focus();
             SearchBox.SelectAll();
@@ -548,13 +512,13 @@ public partial class MainWindow : Window
             _windowStateBeforeFullScreen = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
             _isFullScreen = true;
             WindowState = WindowState.Maximized;
-            _toastManager.Show("Tela cheia ativada. Pressione F11 para sair.");
+            Notify("Tela cheia ativada. Pressione F11 para sair.");
             return;
         }
 
         _isFullScreen = false;
         WindowState = _windowStateBeforeFullScreen == WindowState.Minimized ? WindowState.Normal : _windowStateBeforeFullScreen;
-        _toastManager.Show("Tela cheia desativada.");
+        Notify("Tela cheia desativada.");
     }
 
     private void ToggleWindowState_Click(object sender, RoutedEventArgs e)

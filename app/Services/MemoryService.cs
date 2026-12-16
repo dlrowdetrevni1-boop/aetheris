@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
@@ -163,7 +162,7 @@ public sealed class MemoryService
             "ClearPageFileAtShutdown",
             enabled ? 1 : 0,
             enabled
-                ? "O arquivo de paginação será zerado no desligamento — o shutdown fica bem mais lento."
+                ? "O arquivo de paginação será zerado no desligamento, e desligar o computador fica bem mais lento."
                 : "Limpeza do arquivo de paginação desativada (padrão recomendado)."), cancellationToken);
 
     /// <summary>Desativa ou restaura o SysMain (Superfetch) quando o usuário solicita explicitamente.</summary>

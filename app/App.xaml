@@ -15,13 +15,13 @@
         <SolidColorBrush x:Key="ThemeWindowBg" Color="#FF0C0D10" />
         <SolidColorBrush x:Key="ThemeContentBg" Color="#00000000" />
         <SolidColorBrush x:Key="ThemeTitleBar" Color="#00000000" />
-        <SolidColorBrush x:Key="ThemeSidebarShell" Color="#FF111217" />
         <SolidColorBrush x:Key="ThemeSurface" Color="#FF14151A" />
         <SolidColorBrush x:Key="ThemeSurfaceAlt" Color="#FF1B1D24" />
         <SolidColorBrush x:Key="ThemeRowHover" Color="#FF22242C" />
         <SolidColorBrush x:Key="ThemeSelected" Color="#FF282A33" />
         <SolidColorBrush x:Key="ThemeOverlay" Color="#FF181A20" />
-        <SolidColorBrush x:Key="ThemeScrim" Color="#D907080A" />
+        <!-- Véu sobre a janela enquanto uma caixa de diálogo dela está aberta -->
+        <SolidColorBrush x:Key="ThemeScrim" Color="#99060709" />
         <!-- Fundo neutro para amostras que precisam aparecer em branco e em preto (as miras) -->
         <SolidColorBrush x:Key="ThemeSwatchField" Color="#FF6E717C" />
 
@@ -37,8 +37,6 @@
 
         <!-- Aether: a única cor de marca. Marca o que está ligado, ativo ou é a ação principal. -->
         <SolidColorBrush x:Key="ThemeAccent" Color="#FFAEB9FF" />
-        <SolidColorBrush x:Key="ThemeAccentHover" Color="#FFC3CBFF" />
-        <SolidColorBrush x:Key="ThemeAccentPressed" Color="#FF98A3EE" />
         <SolidColorBrush x:Key="ThemeAccentSoft" Color="#1FAEB9FF" />
         <SolidColorBrush x:Key="ThemeOnAccent" Color="#FF0C0D10" />
         <SolidColorBrush x:Key="ThemeNavHover" Color="#0FFFFFFF" />
@@ -47,25 +45,11 @@
         <SolidColorBrush x:Key="SuccessBrush" Color="#FF79D9AD" />
         <SolidColorBrush x:Key="WarningBrush" Color="#FFE8C177" />
         <SolidColorBrush x:Key="DangerBrush" Color="#FFF2828A" />
-        <SolidColorBrush x:Key="SuccessSoftBrush" Color="#1F79D9AD" />
         <SolidColorBrush x:Key="WarningSoftBrush" Color="#1FE8C177" />
-        <SolidColorBrush x:Key="DangerSoftBrush" Color="#1FF2828A" />
 
         <SolidColorBrush x:Key="ToggleOff" Color="#FF2B2D37" />
-        <SolidColorBrush x:Key="ToggleThumb" Color="#FFEEEFF3" />
         <SolidColorBrush x:Key="ThemeAvatarBg" Color="#FF1B1D24" />
         <SolidColorBrush x:Key="ThemeAvatarText" Color="#FFEEEFF3" />
-        <SolidColorBrush x:Key="ThemeLogoShell" Color="#FF14151A" />
-
-        <!-- Aliases de chaves antigas ainda referenciadas pelo código -->
-        <SolidColorBrush x:Key="PageBackground" Color="#FF0C0D10" />
-        <SolidColorBrush x:Key="SidebarBackground" Color="#FF111217" />
-        <SolidColorBrush x:Key="Surface" Color="#FF14151A" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#FF23252D" />
-        <SolidColorBrush x:Key="TextPrimary" Color="#FFEEEFF3" />
-        <SolidColorBrush x:Key="TextSecondary" Color="#FFA9ACB8" />
-        <SolidColorBrush x:Key="TextTertiary" Color="#FF7D808D" />
-        <SolidColorBrush x:Key="SoftFill" Color="#FF1B1D24" />
 
         <!-- Tipografia: Geist embarcada (OFL), com queda para as fontes do Windows -->
         <FontFamily x:Key="UiFont">pack://application:,,,/Assets/Fonts/#Geist, Segoe UI Variable Text, Segoe UI, Segoe UI Symbol</FontFamily>
@@ -98,15 +82,8 @@
         <!-- ============================ SUPERFÍCIE ========================
              A tela é o próprio campo: seções ficam direto sobre ele, separadas
              por título, espaço e fio. Superfície só existe para o que é objeto
-             (um bloco de jogo, a barra de ação, uma saída de comando, um aviso).
+             (a barra de ação, a trilha de abas, um campo de texto, um aviso).
              ============================================================== -->
-        <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource ThemeSurface}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="20" />
-            <Setter Property="SnapsToDevicePixels" Value="True" />
-        </Style>
 
         <!-- Linha de lista: separa pelo fio, não por caixa -->
         <Style x:Key="ListRow" TargetType="Border">
@@ -148,14 +125,6 @@
             <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Padding" Value="16,12" />
             <Setter Property="Margin" Value="0,12,0,0" />
-            <Setter Property="SnapsToDevicePixels" Value="True" />
-        </Style>
-
-        <!-- Saída de comando, relatório ou leitura longa -->
-        <Style x:Key="Well" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource ThemeSurface}" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="14,12" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
@@ -403,8 +372,6 @@
             <Setter Property="IsIndeterminate" Value="True" />
         </Style>
 
-        <Style x:Key="MetricProgress" TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}" />
-
         <!-- ============================ BOTÕES ============================
              O hover é uma camada de luz sobre o fundo do botão, então qualquer
              cor de fundo recebe a mesma resposta. Pressionar encolhe 2%.
@@ -535,45 +502,6 @@
             </Setter>
         </Style>
 
-        <!-- Botão quadrado só com ícone -->
-        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
-            <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="0" />
-        </Style>
-
-        <!-- Botão que é o próprio cartão: sem fundo, com o conteúdo ocupando tudo -->
-        <Style x:Key="TileButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Stretch" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid Background="{TemplateBinding Background}">
-                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-                            <Border x:Name="Light" Background="#FFFFFFFF" Opacity="0" IsHitTestVisible="False" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0.06" Duration="0:0:0.12" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
-                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter Property="Opacity" Value="0.8" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.38" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- Voltar: seta e destino, sem caixa -->
         <Style x:Key="BackButton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
@@ -661,12 +589,6 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-        </Style>
-
-        <Style x:Key="NavButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
-            <Setter Property="Height" Value="38" />
-            <Setter Property="Padding" Value="12,0" />
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
         </Style>
 
         <!-- ========================== SELEÇÃO ============================= -->
@@ -799,7 +721,6 @@
         </Style>
 
         <Style x:Key="GameToggleSmall" TargetType="ToggleButton" BasedOn="{StaticResource ToggleSwitch}" />
-        <Style x:Key="GameToggleLarge" TargetType="ToggleButton" BasedOn="{StaticResource ToggleSwitch}" />
 
         <!-- ============================ ROLAGEM =========================== -->
         <Style x:Key="ScrollThumb" TargetType="Thumb">

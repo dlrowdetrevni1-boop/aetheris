@@ -106,8 +106,8 @@ public partial class MainWindow
             preferences.ShowNotifications = enabled;
             UserPreferencesStore.Save(preferences);
             SetRowState(SettingsNotificationsState, enabled);
-            SetStatus(enabled ? "Notificações ativadas" : "Notificações desativadas");
-            if (enabled) _toastManager.Show("Notificações ativadas.");
+            // Ao ligar, o próprio aviso aparece: é a amostra do que a opção controla.
+            Notify(enabled ? "Avisos flutuantes ativados." : "Avisos flutuantes desativados.", floating: enabled);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -165,8 +165,7 @@ public partial class MainWindow
         {
             var result = await LogonLaunchService.SetEnabledAsync(enable);
             ShowLogonLaunchState(result.Enabled);
-            SetStatus(result.Message);
-            _toastManager.Show(result.Message, !result.Success);
+            Notify(result.Message, !result.Success);
             if (result.Success) AppLogger.Info("Início com o Windows alterado.", new { result.Enabled });
         }
         finally
@@ -303,7 +302,7 @@ public partial class MainWindow
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             AppLogger.Warning("A pasta não pôde ser aberta", exception.Message);
-            _toastManager.Show("O Windows não abriu a pasta.", true);
+            Notify("O Windows não abriu a pasta.", true);
         }
     }
 }

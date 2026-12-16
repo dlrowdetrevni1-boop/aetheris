@@ -98,19 +98,18 @@ public partial class MainWindow
             {
                 RevertMemoryToggle(control, enable);
                 ShowMemoryNotice(string.IsNullOrWhiteSpace(result.Detail) ? result.Message : $"{result.Message} {result.Detail}");
-                _toastManager.Show(result.Message, true);
+                Notify(result.Message, true);
                 return;
             }
 
-            SetStatus(result.Message);
-            _toastManager.Show(result.Message);
+            Notify(result.Message);
         }
         catch (Exception exception)
         {
             AppLogger.Error($"Falha ao aplicar o ajuste de memória {id}.", exception);
             RevertMemoryToggle(control, enable);
             ShowMemoryNotice(exception.Message);
-            _toastManager.Show(exception.Message, true);
+            Notify(exception.Message, true);
             return;
         }
         finally

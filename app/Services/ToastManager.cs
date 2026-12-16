@@ -52,13 +52,6 @@ public sealed class ToastManager
         else _dispatcher.BeginInvoke(() => Enqueue(item));
     }
 
-    /// <summary>Remove todos os avisos visíveis.</summary>
-    public void Clear()
-    {
-        if (_dispatcher.CheckAccess()) Items.Clear();
-        else _dispatcher.BeginInvoke(() => Items.Clear());
-    }
-
     private void Enqueue(ToastItem item)
     {
         Items.Insert(0, item);

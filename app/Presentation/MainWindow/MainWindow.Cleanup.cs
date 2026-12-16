@@ -1,19 +1,7 @@
-using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace DlrowOptimizer;
 
@@ -45,7 +33,7 @@ public partial class MainWindow
 
         var header = new Grid { Margin = new Thickness(0, 0, 0, 14) };
         var total = new StackPanel();
-        _cleanupTotalValue = new TextBlock { Text = "...", Style = (Style)FindResource("Readout"), Margin = new Thickness(-2, 0, 0, 0) };
+        _cleanupTotalValue = new TextBlock { Text = "--", Style = (Style)FindResource("Readout"), Margin = new Thickness(-2, 0, 0, 0) };
         _cleanupTotalText = new TextBlock { Text = "Calculando o espaço que pode ser liberado", Style = (Style)FindResource("SectionLead"), Margin = new Thickness(0, 2, 0, 0) };
         total.Children.Add(_cleanupTotalValue);
         total.Children.Add(_cleanupTotalText);
@@ -82,7 +70,7 @@ public partial class MainWindow
 
         var size = new TextBlock
         {
-            Text = isProtected ? "Protegido" : "...",
+            Text = isProtected ? "Protegido" : "--",
             Style = (Style)FindResource(isProtected ? "RowState" : "FieldValue"),
             TextAlignment = TextAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
@@ -109,13 +97,11 @@ public partial class MainWindow
         return new Border { Style = (Style)FindResource("ListRow"), Child = grid, Tag = info.Target };
     }
 
-    /// <summary>Total recuperável no topo da aba e no resumo da tela inicial, sempre com o mesmo valor.</summary>
+    /// <summary>Total recuperável no topo da aba.</summary>
     private void SetRecoverableSpace(string value, string detail)
     {
         if (_cleanupTotalValue is not null) _cleanupTotalValue.Text = value;
         if (_cleanupTotalText is not null) _cleanupTotalText.Text = detail;
-        HomeRecoverableSpaceValue.Text = value;
-        HomeRecoverableSpaceDetail.Text = detail;
     }
 
     private static void SetCleanupRowState(TextBlock state, string text, Brush foreground)
@@ -137,9 +123,9 @@ public partial class MainWindow
             foreach (var pair in _cleanupControls)
             {
                 if (pair.Key == CleanupTarget.EventLogs || _cleanupRunning.Contains(pair.Key)) continue;
-                pair.Value.Size.Text = "...";
+                pair.Value.Size.Text = "--";
             }
-            SetRecoverableSpace("...", "Calculando o espaço que pode ser liberado");
+            SetRecoverableSpace("--", "Calculando o espaço que pode ser liberado");
 
             // Logs de eventos são exibidos como protegidos, nunca medidos como espaço recuperável.
             var targets = CleanupService.Targets
@@ -176,8 +162,7 @@ public partial class MainWindow
         if (target == CleanupTarget.EventLogs)
         {
             const string protectedMessage = "Limpeza de logs desativada por segurança. Os registros de auditoria do Windows foram preservados.";
-            SetStatus(protectedMessage);
-            _toastManager.Show(protectedMessage, true);
+            Notify(protectedMessage, true);
             return;
         }
 
@@ -194,9 +179,9 @@ public partial class MainWindow
         try
         {
             button.IsEnabled = false;
-            button.Content = "Limpando...";
+            button.Content = "Limpando";
             if (control.State is not null) SetCleanupRowState(control.State, "Removendo arquivos", ThemeBrush("ThemeTextMuted", "#7D808D"));
-            SetStatus($"Limpando {info.Title}...");
+            SetStatus($"Limpando {info.Title}");
 
             var result = await _cleanupService.CleanAsync(
                 target,
@@ -210,13 +195,12 @@ public partial class MainWindow
             if (control.State is not null)
                 SetCleanupRowState(control.State, result.Message, result.Success ? ThemeBrush("SuccessBrush", "#79D9AD") : ThemeBrush("DangerBrush", "#F2828A"));
 
-            _toastManager.Show(result.Message, !result.Success);
-            SetStatus(result.Success ? $"{info.Title}: {result.FormattedBytes} liberados" : $"{info.Title}: a limpeza falhou");
+            Notify(result.Message, !result.Success);
         }
         catch (Exception exception)
         {
             if (control.State is not null) SetCleanupRowState(control.State, "Falha: " + exception.Message, ThemeBrush("DangerBrush", "#F2828A"));
-            _toastManager.Show("Falha ao limpar " + info.Title + ": " + exception.Message, true);
+            Notify("Falha ao limpar " + info.Title + ": " + exception.Message, true);
         }
         finally
         {

@@ -352,13 +352,12 @@ public partial class MainWindow
                 catch (Exception exception) { result = new WindowsAppActionResult(false, $"{item.Name}: {exception.Message}"); }
 
                 if (result.Success) item.IsSelected = false;
-                _toastManager.Show(result.Message, !result.Success);
+                Notify(result.Message, !result.Success);
             }
         }
         finally
         {
             _debloatOperationInProgress = false;
-            SetStatus(string.Empty);
             UpdateDebloatStatus();
         }
         await RefreshDebloatAsync(affected);
@@ -390,13 +389,13 @@ public partial class MainWindow
         {
             var result = await _startupService.SetEnabledAsync(item, requested);
             if (!result.Success) item.Enabled = !requested;
-            _toastManager.Show(JoinSentences(result.Message, result.Detail), !result.Success);
+            Notify(JoinSentences(result.Message, result.Detail), !result.Success);
             await Task.Delay(SwitchSettleDelay);
         }
         catch (Exception exception)
         {
             item.Enabled = !requested;
-            _toastManager.Show($"{item.Name}: {exception.Message}", true);
+            Notify($"{item.Name}: {exception.Message}", true);
         }
         finally
         {
@@ -435,7 +434,7 @@ public partial class MainWindow
             }
 
             var confirmed = result.Success && item.Enabled == requested;
-            _toastManager.Show(
+            Notify(
                 result.Success && !confirmed
                     ? $"{item.Name}: o Windows aceitou o pedido, mas o tipo de inicialização não mudou."
                     : JoinSentences(result.Message, result.Detail),
@@ -444,7 +443,7 @@ public partial class MainWindow
         catch (Exception exception)
         {
             item.Enabled = !requested;
-            _toastManager.Show($"{item.Name}: {exception.Message}", true);
+            Notify($"{item.Name}: {exception.Message}", true);
         }
         finally
         {

@@ -71,13 +71,13 @@ public partial class MainWindow
             Directory.CreateDirectory(DiagnosticDirectory);
             await File.WriteAllTextAsync(DiagnosticBaselinePath, JsonSerializer.Serialize(baseline, DiagnosticJsonOptions), Encoding.UTF8);
             ShowDiagnosticBaselineStatus();
-            _toastManager.Show("Estado dos ajustes guardado.");
+            Notify("Estado dos ajustes guardado.");
         }
         catch (Exception exception)
         {
             AppLogger.Error("Falha ao guardar o estado dos ajustes.", exception);
             DiagBaselineStatus.Text = "O estado não foi guardado. O registro do Aetheris tem os detalhes.";
-            _toastManager.Show("O estado dos ajustes não foi guardado.", true);
+            Notify("O estado dos ajustes não foi guardado.", true);
         }
         finally
         {
@@ -103,14 +103,13 @@ public partial class MainWindow
             _lastDiagnosticReportPath = path;
             DiagReportStatus.Text = $"Salvo em {path}";
             DiagShowReportButton.Visibility = Visibility.Visible;
-            _toastManager.Show("Relatório de diagnóstico exportado.");
-            SetStatus("Relatório de diagnóstico exportado");
+            Notify("Relatório de diagnóstico exportado.");
         }
         catch (Exception exception)
         {
             AppLogger.Error("Falha ao exportar o relatório de diagnóstico.", exception);
             DiagReportStatus.Text = "O relatório não foi exportado. O registro do Aetheris tem os detalhes.";
-            _toastManager.Show("O relatório não foi exportado.", true);
+            Notify("O relatório não foi exportado.", true);
         }
         finally
         {

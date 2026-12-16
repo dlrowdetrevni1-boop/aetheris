@@ -2,7 +2,6 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:dlrow="clr-namespace:DlrowOptimizer"
-        xmlns:views="clr-namespace:DlrowOptimizer.Presentation.Views"
         Title="Aetheris" Width="1220" Height="760" MinWidth="1080" MinHeight="680"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True" ShowActivated="True" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" FontFamily="{StaticResource UiFont}" UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType" Loaded="Window_Loaded" Closing="MainWindow_Closing" StateChanged="Window_StateChanged" PreviewKeyDown="MainWindow_PreviewKeyDown">
@@ -98,6 +97,17 @@
             <Setter Property="Padding" Value="0,13,30,13" />
         </Style>
 
+        <!-- Aviso de primeira abertura: o fio que abre cada coluna e o texto dela. -->
+        <Style x:Key="FirstRunRule" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{StaticResource ThemeHairline}" />
+            <Setter Property="Margin" Value="0,0,0,16" />
+        </Style>
+        <Style x:Key="FirstRunFact" TargetType="TextBlock" BasedOn="{StaticResource RowDetail}">
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMid}" />
+            <Setter Property="LineHeight" Value="19" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+        </Style>
     </Window.Resources>
 
     <Border x:Name="WindowRoot" Margin="8" RenderOptions.BitmapScalingMode="HighQuality" Background="{StaticResource ThemeWindowBg}" BorderBrush="{StaticResource ThemeWindowStroke}" BorderThickness="1" CornerRadius="12" ClipToBounds="True" SnapsToDevicePixels="True" SizeChanged="WindowRoot_SizeChanged" MouseMove="WindowRoot_MouseMove" MouseLeave="WindowRoot_MouseLeave">
@@ -260,13 +270,13 @@
             </Border>
 
             <Grid Grid.Row="1" Grid.Column="1" Background="{StaticResource ThemeContentBg}" ClipToBounds="True">
-                <Grid x:Name="HomePage" Margin="34,22,40,10">
+                <Grid x:Name="HomePage" Margin="34,22,24,14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
 
                     <!-- O estado do sistema é o título da página: uma frase, não um cartão. -->
                     <StackPanel Grid.Row="0" Margin="0,0,0,44">
-                        <TextBlock x:Name="HomeScoreLabel" Text="Lendo o estado do Windows" FontSize="32" FontWeight="Light" Foreground="{StaticResource ThemeTextStrong}" />
-                        <TextBlock x:Name="HomeScoreDetail" Text="As leituras abaixo vêm direto do sistema e se atualizam sozinhas." FontSize="13.5" Foreground="{StaticResource ThemeTextMuted}" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                        <TextBlock x:Name="HomeHeadline" Text="Lendo o estado do Windows" FontSize="28" FontWeight="Light" Foreground="{StaticResource ThemeTextStrong}" />
+                        <TextBlock x:Name="HomeHeadlineDetail" Text="As medições abaixo já vêm direto do sistema." FontSize="13.5" Foreground="{StaticResource ThemeTextMuted}" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,10,0,0" />
                     </StackPanel>
 
                     <!-- Leituras de instrumento: quatro números, sem moldura. -->
@@ -304,25 +314,52 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2" Margin="0,4,0,0">
                             <TextBlock Text="Este computador" FontSize="12.5" Foreground="{StaticResource ThemeTextMuted}" Margin="0,0,0,12" />
-                            <TextBlock x:Name="HomeCpuName" Text="CPU: consultando..." FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="HomeGpuName" Text="GPU: consultando..." FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" />
+                            <TextBlock x:Name="HomeCpuName" Text="Lendo o processador" FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="HomeGpuName" Text="Lendo a placa de vídeo" FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" />
                             <TextBlock x:Name="SystemVersion" Text="Windows" FontSize="13.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" />
-                            <TextBlock x:Name="PowerMode" Text="Plano de energia: verificando" FontSize="13.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" />
-                            <TextBlock x:Name="ProcessValue" Text="Processos ativos: --" FontSize="13.5" Foreground="{StaticResource ThemeTextMid}" Margin="0,8,0,0" />
+                            <TextBlock x:Name="PowerMode" Text="Lendo o plano de energia" FontSize="13.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" />
+                            <TextBlock x:Name="ProcessValue" Text="Contando os processos" FontSize="13.5" Foreground="{StaticResource ThemeTextMid}" Margin="0,8,0,0" />
                         </StackPanel>
-                        <TextBlock x:Name="HomeScoreValue" Visibility="Collapsed" />
-                        <Border x:Name="HomeScoreCard" Visibility="Collapsed" /><Path x:Name="HomeScoreArc" Visibility="Collapsed" />
-                        <TextBlock x:Name="AppliedTweaksValue" Visibility="Collapsed" /><TextBlock x:Name="AppliedTweaksDetail" Visibility="Collapsed" />
-                        <TextBlock x:Name="HomeBackupStatusValue" Visibility="Collapsed" /><TextBlock x:Name="HomeBackupStatusDetail" Visibility="Collapsed" />
-                        <TextBlock x:Name="HomeRecoverableSpaceValue" Visibility="Collapsed" /><TextBlock x:Name="HomeRecoverableSpaceDetail" Visibility="Collapsed" />
-                        <TextBlock x:Name="HomePowerModeValue" Visibility="Collapsed" /><TextBlock x:Name="HomePowerModeDetail" Visibility="Collapsed" />
-                        <TextBlock x:Name="HomeCpuUsage" Visibility="Collapsed" /><TextBlock x:Name="HomeCpuClock" Visibility="Collapsed" /><TextBlock x:Name="HomeCpuTemperature" Visibility="Collapsed" /><ProgressBar x:Name="HomeCpuUsageProgress" Visibility="Collapsed" />
-                        <TextBlock x:Name="HomeGpuClock" Visibility="Collapsed" /><TextBlock x:Name="HomeGpuTemperature" Visibility="Collapsed" />
-                        <Button x:Name="HomeTurboButton" Visibility="Collapsed" /><TextBlock x:Name="LastActionText" Visibility="Collapsed" /><TextBlock x:Name="LastActionDetail" Visibility="Collapsed" /><TextBlock x:Name="DiskStorageDetail" Visibility="Collapsed" />
                     </Grid></ScrollViewer>
                 </Grid>
-<ContentControl x:Name="BiosPage"
-                                Visibility="Collapsed" />
+                <!-- Primeira abertura. Ocupa o lugar da tela inicial e repete o esqueleto dela:
+                     a frase, quatro colunas e a ação. Some quando a pessoa continua. -->
+                <Grid x:Name="FirstRunNotice" Visibility="Collapsed" Margin="34,22,24,14">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,44">
+                        <TextBlock Text="Antes de começar" FontSize="28" FontWeight="Light" Foreground="{StaticResource ThemeTextStrong}" />
+                        <TextBlock Text="O Aetheris altera configurações do Windows: registro, serviços, energia e rede. Cada linha diz o que muda antes de aplicar, e o estado é lido de volta do sistema depois." FontSize="13.5" Foreground="{StaticResource ThemeTextMuted}" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                    </StackPanel>
+                    <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,44">
+                        <StackPanel Margin="0,0,32,0">
+                            <Border Style="{StaticResource FirstRunRule}" />
+                            <TextBlock Text="Compatibilidade" Style="{StaticResource RowTitle}" FontWeight="Medium" />
+                            <TextBlock Text="Desligar um serviço ou um recurso do Windows pode afetar programas, impressoras e atualizações que dependem dele." Style="{StaticResource FirstRunFact}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,32,0">
+                            <Border Style="{StaticResource FirstRunRule}" />
+                            <TextBlock Text="Energia e temperatura" Style="{StaticResource RowTitle}" FontWeight="Medium" />
+                            <TextBlock Text="Planos de desempenho aumentam o consumo, o calor e o ruído das ventoinhas, e gastam a bateria mais rápido." Style="{StaticResource FirstRunFact}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,32,0">
+                            <Border Style="{StaticResource FirstRunRule}" />
+                            <TextBlock Text="Reinício" Style="{StaticResource RowTitle}" FontWeight="Medium" />
+                            <TextBlock Text="Parte dos ajustes só passa a valer depois de reiniciar o computador." Style="{StaticResource FirstRunFact}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <Border Style="{StaticResource FirstRunRule}" />
+                            <TextBlock Text="Caminho de volta" Style="{StaticResource RowTitle}" FontWeight="Medium" />
+                            <TextBlock Text="Os ajustes se desfazem no mesmo interruptor, e a tela inicial pede ao Windows um ponto de restauração. Remover um aplicativo ou limpar arquivos não tem volta pelo Aetheris." Style="{StaticResource FirstRunFact}" />
+                        </StackPanel>
+                    </UniformGrid>
+                    <StackPanel Grid.Row="2" HorizontalAlignment="Left">
+                        <TextBlock Text="A escolha do que aplicar é sua." FontSize="12.5" Foreground="{StaticResource ThemeTextMuted}" Margin="0,0,0,18" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="FirstRunAcceptButton" Content="Entendi, continuar" Style="{StaticResource PrimaryButton}" Padding="20,11" AutomationProperties.HelpText="Confirma a leitura do aviso desta tela e abre o Aetheris." Click="FirstRunAccept_Click" />
+                            <Button Content="Sair" Style="{StaticResource QuietButton}" Padding="16,11" Margin="8,0,0,0" AutomationProperties.HelpText="Fecha o Aetheris sem alterar nada." Click="CloseButton_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
 
                 <Grid x:Name="ComponentsPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <ScrollViewer Style="{StaticResource PageScroll}">
@@ -343,7 +380,7 @@
                                         <TextBlock Text="Energia, núcleos e prioridade de processos." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <TextBlock x:Name="ComponentsCpuNameText" Text="Consultando..." FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="ComponentsCpuNameText" Text="Lendo" FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
                                         <TextBlock x:Name="ComponentsCpuStatusText" Text="Verificando" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Grid>
@@ -357,7 +394,7 @@
                                         <TextBlock Text="Cinco ajustes do Windows para jogos. Sem overclock e sem mexer no driver." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <TextBlock x:Name="ComponentsGpuNameText" Text="Consultando..." FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="ComponentsGpuNameText" Text="Lendo" FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
                                         <TextBlock x:Name="ComponentsGpuStatusText" Text="Verificando" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Grid>
@@ -371,7 +408,7 @@
                                         <TextBlock Text="Uso da RAM, cache e arquivo de paginação." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <TextBlock x:Name="ComponentsMemoryText" Text="Consultando..." FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="ComponentsMemoryText" Text="Lendo" FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
                                         <TextBlock x:Name="ComponentsMemoryStatusText" Text="Verificando" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Grid>
@@ -385,7 +422,7 @@
                                         <TextBlock Text="Unidades, espaço livre, TRIM e ajustes do NTFS." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <TextBlock x:Name="ComponentsStorageText" Text="Consultando..." FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="ComponentsStorageText" Text="Lendo" FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
                                         <TextBlock x:Name="ComponentsStorageStatusText" Text="Verificando" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Grid>
@@ -624,16 +661,7 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
-                <Grid x:Name="EnergyPage" Visibility="Collapsed" Margin="34,22,24,14">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0" Margin="0,0,0,12"><TextBlock Text="Gerenciamento de energia" Style="{StaticResource PageTitle}" /><TextBlock Text="Esquemas reais do Windows e comandos powercfg, sem alterar o plano silenciosamente." Style="{StaticResource PageLead}" /></StackPanel>
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel>
-                        <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><StackPanel><Grid><TextBlock Text="Seus esquemas" Style="{StaticResource SectionTitle}" /><Button Content="Atualizar" Click="RefreshPowerPlans_Click" HorizontalAlignment="Right" Style="{StaticResource SecondaryButton}" Padding="10,5" /></Grid><StackPanel x:Name="PowerPlansHost" Margin="0,10,0,0" /></StackPanel></Border>
-                        <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><StackPanel><TextBlock Text="Configurações de energia" Style="{StaticResource SectionTitle}" /><Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Hibernação" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="powercfg /h on ou /h off" Style="{StaticResource SmallLabel}" /></StackPanel><ToggleButton x:Name="HibernateToggle" Grid.Column="1" Style="{StaticResource GameToggleSmall}" Checked="HibernateToggle_Changed" Unchecked="HibernateToggle_Changed" /></Grid><Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Desbloquear opções avançadas" Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" /><TextBlock Text="Exibe atributos ocultos conhecidos do plano de energia." Style="{StaticResource SmallLabel}" /></StackPanel><Button Grid.Column="1" Content="Aplicar" Style="{StaticResource SecondaryButton}" Click="UnlockPowerOptions_Click" Padding="10,5" /></Grid></StackPanel></Border>
-                    </StackPanel></ScrollViewer>
-                </Grid>
                 <Grid x:Name="OptimizationPage" Visibility="Collapsed" Margin="34,22,24,14" UseLayoutRounding="True">
-                    <Grid x:Name="OptimizationModernPanel" Grid.RowSpan="3" Panel.ZIndex="20" Background="Transparent">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -663,7 +691,7 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <ScrollViewer x:Name="OptimizationBasicScrollViewer" Style="{StaticResource PageScroll}">
-                                <StackPanel Margin="12,0,22,16">
+                                <StackPanel x:Name="OptimizationBasicList" Margin="12,0,22,16">
                                     <TextBlock Text="Entrada e drivers" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
                                     <dlrow:OptionRow>
                                         <Grid>
@@ -908,6 +936,14 @@
                                             <ToggleButton x:Name="Opt24EdgeToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" AutomationProperties.Name="Impedir o Edge em segundo plano" Checked="OptimizationControllerToggle_Changed" Unchecked="OptimizationControllerToggle_Changed" Tag="EdgeBackground" />
                                         </Grid>
                                     </dlrow:OptionRow>
+                                    <Grid x:Name="OptimizationHiddenNotice" Visibility="Collapsed" Margin="0,14,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="OptimizationHiddenText" Style="{StaticResource RowDetail}" VerticalAlignment="Center" Margin="0,0,24,0" />
+                                        <Button Grid.Column="1" Content="Mostrar de novo" Style="{StaticResource QuietButton}" Click="RestoreHiddenOptimizations_Click" ToolTip="Devolve esses ajustes à lista, para tentar outra vez." />
+                                    </Grid>
                                 </StackPanel>
                             </ScrollViewer>
                             <Border Grid.Row="1" Style="{StaticResource ActionBar}">
@@ -932,22 +968,12 @@
                                         <TextBlock x:Name="OptimizationModernStateDetail" Text="Os interruptores aparecem como o Windows está agora." Style="{StaticResource RowDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="Criar ponto de restauração" Style="{StaticResource SecondaryButton}" Click="CreateRestorePoint_Click" ToolTip="Pede ao Windows um ponto de restauração agora, sem aplicar nada." />
+                                        <Button x:Name="OptimizationRestorePointButton" Content="Criar ponto de restauração" Style="{StaticResource SecondaryButton}" Click="CreateRestorePoint_Click" ToolTip="Pede ao Windows um ponto de restauração agora, sem aplicar nada." />
                                         <Button x:Name="ApplyOptimizationControllerButton" Content="Aplicar alterações" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" IsEnabled="False" Click="ApplyOptimizationController_Click" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
                         </Grid>
-                    </Grid>
-                    <StackPanel Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,14"><TextBlock Text="Otimizações" Style="{StaticResource PageTitle}" /><TextBlock Text="Estado real do Windows 10: Registro, serviços e APIs consultados antes de cada ação." Style="{StaticResource PageLead}" /></StackPanel>
-                    <Border Grid.Row="1" Visibility="Collapsed" Style="{StaticResource Card}" Margin="0,0,0,12" Padding="16,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock x:Name="OptimizationStateHeadline" Text="Consultando o estado do Windows..." FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,4,0,1" /><TextBlock x:Name="OptimizationStateDetail" Text="Os controles serão sincronizados antes de serem exibidos." Style="{StaticResource SmallLabel}" /></StackPanel><Button Grid.Column="1" Content="Atualizar estado" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Click="RefreshOptimization_Click" /></Grid></Border>
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed"><Grid Margin="0,0,4,0"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,6,12"><StackPanel><TextBlock Text="Desempenho e latência DPC" Style="{StaticResource SectionTitle}" /><Grid Margin="0,14,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Telemetry &amp; Diagnostic Tracking" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="DiagTrack + dmwappushservice" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptTelemetryTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptTelemetryToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><Grid Margin="0,13,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="MMCSS Priority" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="SystemResponsiveness = 0" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptMmcssTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptMmcssToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><Grid Margin="0,13,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Network Throttling" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Index = ffffffff" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptNetworkTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptNetworkToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid></StackPanel></Border>
-                        <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource Card}" Margin="3,0,3,8"><StackPanel><TextBlock Text="CPU e agendador" Style="{StaticResource SectionTitle}" /><Grid Margin="0,14,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Disable Power Throttling" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="PowerThrottlingOff = 1" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptPowerThrottleTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptPowerThrottleToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><Grid Margin="0,13,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Disable Hibernation" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="powercfg -h off" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptHibernationTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptHibernationToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><Border Background="{StaticResource ThemeWindowBg}" CornerRadius="8" Padding="9" Margin="0,15,0,0"><TextBlock Text="A hibernação também controla o Fast Startup; confirme antes de desligar." TextWrapping="Wrap" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" /></Border></StackPanel></Border>
-                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource Card}" Margin="6,0,0,12"><StackPanel><TextBlock Text="Memória e disco" Style="{StaticResource SectionTitle}" /><Grid Margin="0,14,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Disable SysMain / Superfetch" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Serviço SysMain parado" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptSysMainTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptSysMainToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><Grid Margin="0,13,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Disable Memory Compression" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Disable-MMAgent" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptMemoryCompressionTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptMemoryCompressionToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><TextBlock Text="A leitura é repetida após cada ação." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,15,0,0" /></StackPanel></Border>
-                        <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,6,12"><StackPanel><TextBlock Text="Serviços opcionais" Style="{StaticResource SectionTitle}" /><Grid Margin="0,14,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Disable Print Spooler" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Somente se não usa impressora" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptSpoolerTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptSpoolerToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><Grid Margin="0,13,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,8,0"><TextBlock Text="Disable Windows Search" TextWrapping="Wrap" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="Indexação contínua opcional" TextWrapping="Wrap" Style="{StaticResource SmallLabel}" /><TextBlock x:Name="OptSearchTag" Text="Verificando" Style="{StaticResource SmallLabel}" Foreground="{StaticResource ThemeTextMuted}" Margin="0,3,0,0" /></StackPanel><ToggleButton x:Name="OptSearchToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" Checked="OptimizationToggle_Changed" Unchecked="OptimizationToggle_Changed" /></Grid><Border Background="{StaticResource WarningSoftBrush}" CornerRadius="8" Padding="9" Margin="0,15,0,0"><TextBlock Text="Spooler e WSearch exigem confirmação adicional e não entram no perfil extremo automaticamente." TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" FontSize="11.5" /></Border></StackPanel></Border>
-                        <Border Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Card}" Margin="3,0,0,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Perfil e ações rápidas" Style="{StaticResource SectionTitle}" /><TextBlock x:Name="OptimizationProfileText" Text="Equilibrado/Padrão" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,10,0,2" /><TextBlock x:Name="OptimizationProfileDetail" Text="A seleção atual será comparada com o estado real antes de aplicar." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" /><StackPanel Orientation="Horizontal" Margin="0,14,0,0"><Button Content="Desempenho Extremo" Style="{StaticResource PrimaryButton}" Padding="12,8" Click="ExtremeProfile_Click" /><Button Content="Equilibrado/Padrão" Style="{StaticResource SecondaryButton}" Padding="12,8" Margin="8,0,0,0" Click="BalancedProfile_Click" /></StackPanel></StackPanel><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="18,0,0,0"><Button Content="Criar Ponto de Restauração" Style="{StaticResource SecondaryButton}" Padding="12,8" Click="CreateRestorePoint_Click" /><Button x:Name="ApplyOptimizationButton" Content="Aplicar alterações" Style="{StaticResource PrimaryButton}" Padding="12,8" Margin="0,8,0,0" Click="ApplyOptimization_Click" /></StackPanel></Grid></Border>
-                    </Grid></ScrollViewer>
                 </Grid>
 
                 <Grid x:Name="InputPage" Visibility="Collapsed" Margin="34,22,24,14">
@@ -1961,7 +1987,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock x:Name="ProMsiStatusText" Text="Lendo os dispositivos" Style="{StaticResource SectionLead}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="ProMsiStatusText" Text="Lendo os dispositivos" Style="{StaticResource SectionLead}" Margin="0,10,0,0" />
                             <TextBlock Text="Em outras telas" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
                             <Button Content="Limpar o cache de shaders" Tag="OptimizationPage" CommandParameter="Cleanup" Style="{StaticResource ActionRow}" Click="OpenOptimizationTab_Click" />
                             <Button Content="Escolher o plano de energia" Tag="OptimizationPage" CommandParameter="Energy" Style="{StaticResource ActionRow}" Click="OpenOptimizationTab_Click" />
@@ -1999,11 +2025,11 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Mostrar notificações do Aetheris" Style="{StaticResource RowTitle}" />
-                                        <TextBlock Text="Os avisos que aparecem no canto da janela depois de cada ação." Style="{StaticResource RowDetail}" />
+                                        <TextBlock Text="Avisos flutuantes" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Uma falha, ou uma tarefa demorada que termina com você em outra tela, também aparece no canto da janela. O resultado de cada ação fica sempre na linha do rodapé." Style="{StaticResource RowDetail}" />
                                     </StackPanel>
                                     <TextBlock x:Name="SettingsNotificationsState" Grid.Column="1" Text="Ativado" Style="{StaticResource RowState}" />
-                                    <ToggleButton x:Name="SettingsNotificationsToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Mostrar notificações do Aetheris" Checked="SettingsNotifications_Changed" Unchecked="SettingsNotifications_Changed" />
+                                    <ToggleButton x:Name="SettingsNotificationsToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Avisos flutuantes" Checked="SettingsNotifications_Changed" Unchecked="SettingsNotifications_Changed" />
                                 </Grid>
                             </dlrow:OptionRow>
                             <dlrow:OptionRow>
@@ -2160,7 +2186,7 @@
                                     </Grid>
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="DiagReportStatus" Style="{StaticResource FieldValue}" FontSize="12.5" Margin="0,10,16,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock x:Name="DiagReportStatus" Style="{StaticResource FieldValue}" FontSize="12.5" Margin="0,10,16,0" VerticalAlignment="Center" Visibility="Collapsed" />
                                         <Button x:Name="DiagShowReportButton" Grid.Column="1" Content="Mostrar na pasta" Style="{StaticResource QuietButton}" Margin="0,6,0,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="Mostrar o relatório na pasta" Click="ShowDiagnosticReport_Click" />
                                     </Grid>
                                 </StackPanel>
@@ -2171,7 +2197,7 @@
                                     <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
                                         <TextBlock Text="Guardar o estado atual dos ajustes" Style="{StaticResource RowTitle}" />
                                         <TextBlock Text="O próximo relatório passa a dizer quantos ajustes mudaram desde este ponto." Style="{StaticResource RowDetail}" />
-                                        <TextBlock x:Name="DiagBaselineStatus" Text="Lendo" Style="{StaticResource RowDetail}" Foreground="{StaticResource ThemeTextMid}" AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock x:Name="DiagBaselineStatus" Text="Lendo" Style="{StaticResource RowDetail}" Foreground="{StaticResource ThemeTextMid}" />
                                     </StackPanel>
                                     <Button x:Name="DiagBaselineButton" Grid.Column="1" Content="Guardar" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Guardar o estado atual dos ajustes" Click="SaveDiagnosticBaseline_Click" />
                                 </Grid>
@@ -2183,44 +2209,22 @@
             </Grid>
 
             <Border Grid.Row="2" Grid.ColumnSpan="2" Background="Transparent">
-                <Grid Margin="22,0,22,6"><TextBlock Text="{Binding StatusText, Mode=OneWay}" x:Name="StatusText" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" VerticalAlignment="Center" /><TextBlock Text="Aetheris 1.5.3" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" /></Grid>
+                <Grid Margin="22,0,22,6">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <!-- Linha de estado: o que está em andamento e o resultado da última ação. O ponto
+                         só aparece com um resultado: verde quando deu certo, âmbar quando falhou. -->
+                    <Grid x:Name="StatusLine" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Ellipse x:Name="StatusMark" Width="6" Height="6" Margin="0,1,8,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                        <TextBlock x:Name="StatusText" Grid.Column="1" FontSize="12.5" Foreground="{StaticResource ThemeTextMuted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    </Grid>
+                    <TextBlock Grid.Column="1" Text="Aetheris 1.5.3" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" VerticalAlignment="Center" Margin="24,0,0,0" />
+                </Grid>
             </Border>
 
-            <Grid x:Name="RiskOverlay" Grid.RowSpan="3" Grid.ColumnSpan="2" Panel.ZIndex="101" Background="{StaticResource ThemeScrim}" Visibility="Collapsed" Focusable="True">
-                <Border x:Name="RiskCard" Width="520" MaxHeight="570" Padding="24" Background="{StaticResource ThemeSurface}" CornerRadius="10" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                        <StackPanel Grid.Row="0">
-                            <TextBlock Text="⚠" Foreground="{StaticResource WarningBrush}" FontSize="30" HorizontalAlignment="Center" />
-                            <TextBlock Text="Aviso importante" Foreground="{StaticResource ThemeTextStrong}" FontSize="22" FontWeight="Medium" HorizontalAlignment="Center" Margin="0,5,0,0" />
-                            <TextBlock Text="Leia antes de acessar o painel" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" HorizontalAlignment="Center" Margin="0,3,0,0" />
-                        </StackPanel>
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,20,0,18">
-                            <StackPanel>
-                                <TextBlock Text="O Aetheris modifica configurações do Windows, incluindo registro, serviços, políticas de energia e recursos de desempenho. As ações foram organizadas para serem verificáveis e reversíveis quando possível, mas podem afetar o funcionamento do sistema." Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" TextWrapping="Wrap" />
-                                <TextBlock Text="Possíveis riscos" Foreground="{StaticResource ThemeTextStrong}" FontSize="12.5" FontWeight="Medium" Margin="0,18,0,8" />
-                                <TextBlock Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,8"><Run Text="• Compatibilidade: " FontWeight="Medium" /><Run Text="desativar ou pausar serviços pode afetar aplicativos, impressoras, atualizações e recursos específicos do Windows." /></TextBlock>
-                                <TextBlock Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,8"><Run Text="• Desempenho e energia: " FontWeight="Medium" /><Run Text="planos agressivos podem aumentar consumo, temperatura, ruído e desgaste da bateria ou do hardware." /></TextBlock>
-                                <TextBlock Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,8"><Run Text="• Reinicialização e privilégios: " FontWeight="Medium" /><Run Text="algumas alterações só produzem efeito após reiniciar e podem exigir consentimento do Windows." /></TextBlock>
-                                <TextBlock Foreground="{StaticResource ThemeTextMid}" FontSize="11.5" TextWrapping="Wrap"><Run Text="• Recuperação: " FontWeight="Medium" /><Run Text="crie um ponto de restauração e aplique as opções uma por vez. O usuário é responsável por revisar cada descrição antes de confirmar." /></TextBlock>
-                            </StackPanel>
-                        </ScrollViewer>
-                        <Button x:Name="RiskAcceptButton" Grid.Row="2" Content="Entendi e aceito" Style="{StaticResource PrimaryButton}" Height="38" Click="RiskAccept_Click" />
-                    </Grid>
-                </Border>
-            </Grid>
-            <Border x:Name="OperationProgressPanel" Grid.RowSpan="3" Grid.ColumnSpan="2" Panel.ZIndex="500" HorizontalAlignment="Center" VerticalAlignment="Center" Width="390" Visibility="Collapsed" IsHitTestVisible="True" Background="Transparent">
-                <Border Background="{StaticResource ThemeSurface}" CornerRadius="8" Padding="14,12">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,8">
-                            <TextBlock Text="{Binding OperationTitle, Mode=OneWay}" x:Name="OperationProgressTitle" Foreground="{StaticResource ThemeTextStrong}" FontSize="11.5" FontWeight="Medium" />
-                            <TextBlock Text="{Binding OperationProgress, StringFormat={}{0:0}%}" x:Name="OperationProgressPercent" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" HorizontalAlignment="Right" />
-                        </Grid>
-                        <ProgressBar x:Name="OperationProgressBar" Height="5" Minimum="0" Maximum="100" Value="{Binding OperationProgress, Mode=OneWay}" IsIndeterminate="False" BorderThickness="0" Background="{StaticResource ThemeSurfaceAlt}" Foreground="{StaticResource ThemeAccent}" />
-                        <TextBlock Text="{Binding OperationDetail, Mode=OneWay}" x:Name="OperationProgressDetail" Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" Margin="0,7,0,0" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Border>
-            </Border>
+            <!-- Véu das caixas de diálogo. Fica acima da barra lateral, que tem ZIndex 1000. -->
+            <Border x:Name="ModalScrim" Grid.RowSpan="3" Grid.ColumnSpan="2" Panel.ZIndex="2000" Background="{StaticResource ThemeScrim}" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False" />
+
             <ItemsControl x:Name="ToastHost" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling" Grid.Row="1" Grid.Column="1" Panel.ZIndex="100" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,18" IsHitTestVisible="False">
                 <ItemsControl.ItemTemplate><DataTemplate><Border Background="{StaticResource ThemeOverlay}" BorderBrush="{StaticResource ThemeBorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="0,0,0,8" MaxWidth="420"><StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="{Binding Accent}" Margin="0,5,10,0" VerticalAlignment="Top" /><TextBlock Text="{Binding Message}" Foreground="{StaticResource ThemeTextStrong}" FontSize="12.5" TextWrapping="Wrap" MaxWidth="370" VerticalAlignment="Center" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>

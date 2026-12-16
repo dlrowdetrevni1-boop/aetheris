@@ -90,7 +90,6 @@ public partial class MainWindow
 
             Applying = true;
             foreach (var other in _pages) other.Apply.IsEnabled = false;
-            _window.BeginOperationProgress(page.Title, "Gravando e conferindo cada ajuste");
             var failures = new List<string>();
             var confirmed = 0;
             try
@@ -99,7 +98,9 @@ public partial class MainWindow
                 {
                     var (row, enable) = changes[index];
                     _window.SetRowBusy(row.State, enable);
-                    _window.UpdateOperationProgress(index * 100d / changes.Count, row.Title);
+                    page.Headline.Text = changes.Count == 1 ? "Aplicando 1 alteração" : $"Aplicando {index + 1} de {changes.Count}";
+                    page.Detail.Text = row.Title;
+                    _window.SetStatus($"{page.Title}: aplicando {row.Title}");
                     var outcome = await ApplyAndVerifyAsync(row, enable);
                     if (outcome.Success) confirmed++;
                     else failures.Add($"{row.Title}: {outcome.Message}");
@@ -123,9 +124,7 @@ public partial class MainWindow
             var summary = failures.Count == 0
                 ? confirmed == 1 ? "1 ajuste aplicado e confirmado pelo Windows" : $"{confirmed} ajustes aplicados e confirmados pelo Windows"
                 : $"{confirmed} de {changes.Count} ajustes confirmados pelo Windows";
-            await _window.CompleteOperationProgressAsync(page.Title, summary, failures.Count == 0);
-            _window.SetStatus(summary);
-            _window._toastManager.Show(failures.Count == 0 ? $"{summary}." : $"{summary}. {string.Join(" ", failures)}", failures.Count > 0);
+            _window.Notify(failures.Count == 0 ? $"{summary}." : $"{summary}. {string.Join(" ", failures)}", failures.Count > 0);
         }
 
         private bool StateKnown => _readError() is null && _hasState();

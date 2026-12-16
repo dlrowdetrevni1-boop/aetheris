@@ -67,7 +67,7 @@ public partial class MainWindow
             AppLogger.Warning("Falha ao detectar a placa de vídeo", exception.Message);
             GpuDetectedNameText.Text = "Placa de vídeo não identificada";
             GpuDetectedManufacturerText.Text = exception.Message;
-            _toastManager.Show("O Windows não respondeu à consulta da placa de vídeo.", true);
+            Notify("O Windows não respondeu à consulta da placa de vídeo.", true);
         }
         finally
         {
@@ -109,8 +109,7 @@ public partial class MainWindow
             var result = await operation();
             headline = result.Message;
             detail = result.Detail;
-            SetStatus(result.Message);
-            _toastManager.Show(result.Message, !result.Success);
+            Notify(result.Message, !result.Success);
         }
         catch (OperationCanceledException)
         {
@@ -123,8 +122,7 @@ public partial class MainWindow
             AppLogger.Error("Falha na operação da placa de vídeo.", exception);
             headline = "A operação não terminou";
             detail = exception.Message;
-            SetStatus(headline);
-            _toastManager.Show($"A operação da placa de vídeo falhou: {exception.Message}", true);
+            Notify($"A operação da placa de vídeo não terminou: {exception.Message}", failed: true);
         }
         finally
         {

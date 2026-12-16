@@ -7,6 +7,10 @@
     e deixa imagens reais da interface para revisão visual. Usa UI Automation, então precisa de uma
     sessão de desktop interativa (o runner windows-latest do GitHub Actions tem uma).
 
+    O roteiro aciona o Aetheris de verdade: pede um ponto de restauração ao Windows, inicia e
+    cancela o SFC, reinicia o spooler, religa serviços, cria e remove a tarefa de abrir com o
+    Windows. Não aplica nenhum ajuste de Otimizações: as perguntas de confirmação são canceladas.
+
 .PARAMETER StageGames
     Monta jogos de mentira antes de abrir o Aetheris, para a tela Jogos ter o que mostrar numa
     máquina sem jogos: uma biblioteca da Steam numa pasta temporária com o Counter-Strike 2, o
@@ -285,6 +289,22 @@ function Find-Dialog([string]$Title, [int]$TimeoutSeconds) {
     return $null
 }
 
+# Aciona um botão de uma janela de diálogo pelo texto dele.
+function Invoke-DialogButton($Dialog, [string]$Name) {
+    $byName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $button = $Dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition($byName, $isButton)))
+    if (-not $button) { throw "O botão '$Name' não está na janela '$($Dialog.Current.Name)'." }
+    Invoke-Element $button
+}
+
+# O número do ponto de restauração mais novo, lido pelo Windows PowerShell (o PowerShell 7 não tem
+# esse comando): 0 com a lista vazia, -1 quando o Windows não deixa ler a lista.
+function Get-NewestRestorePoint {
+    $number = powershell -NoProfile -Command 'try { [int]@(Get-ComputerRestorePoint -ErrorAction Stop | Sort-Object SequenceNumber)[-1].SequenceNumber } catch { -1 }'
+    return [int]($number | Select-Object -Last 1)
+}
+
 # Os processos do serviço de reparo do Windows: com eles ocupados, o SFC espera sem informar andamento.
 function Write-ServicingProcesses([string]$Moment) {
     $found = Get-Process -Name TiWorker, TrustedInstaller, DismHost -ErrorAction SilentlyContinue |
@@ -349,12 +369,28 @@ function Stop-StandIn {
 
 try {
     Start-Sleep -Seconds 3
-    $accept = Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'RiskAcceptButton'
-    if ($accept -and -not $accept.Current.IsOffscreen) {
-        Save-Capture '00-aviso'
-        Invoke-Element $accept
-        Start-Sleep -Seconds 2
+    # Primeira abertura neste perfil do Windows: o aviso ocupa o lugar da tela inicial, e a barra
+    # lateral só existe depois de "Entendi, continuar". Num perfil que já leu o aviso, ele não aparece.
+    try {
+        $noticeMark = Join-Path $env:LOCALAPPDATA 'Aetheris\terms-accepted.txt'
+        $accept = Find-Step '#FirstRunAcceptButton'
+        if ($accept) {
+            if (Find-Step 'Início') { throw 'A barra lateral está ao alcance com o aviso de primeira abertura na tela.' }
+            Save-Capture '00-aviso'
+            Invoke-Element $accept
+            Start-Sleep -Seconds 2
+            if (Find-Step '#FirstRunAcceptButton') { throw 'O aviso de primeira abertura continua na tela depois de aceito.' }
+            if (-not (Find-Step 'Início')) { throw 'A barra lateral não voltou depois do aviso de primeira abertura.' }
+            $mark = if (Test-Path $noticeMark) { (Get-Content $noticeMark -Raw).Trim() } else { '' }
+            if (-not $mark) { throw "O aviso foi aceito, mas a leitura não ficou gravada em $noticeMark." }
+            Write-Host "Aviso de primeira abertura aceito; leitura gravada como '$mark'."
+        }
+        elseif ((Test-Path $noticeMark) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'dlrow\terms-accepted.txt'))) {
+            Write-Host 'Aviso de primeira abertura: já lido neste perfil do Windows.'
+        }
+        else { throw 'Este perfil do Windows nunca leu o aviso de primeira abertura, e ele não apareceu.' }
     }
+    catch { Add-Failure 'aviso' $_ }
 
     # Tempo para as primeiras leituras de hardware chegarem à tela inicial.
     Start-Sleep -Seconds 6
@@ -384,7 +420,7 @@ try {
         Watch-Text 'GamesLead' { param($text) $text -match 'encontrad|não terminou' } 60
         if ($games) {
             # O Counter-Strike 2 de mentira: instalado pela Steam, fechado, com o arquivo de vídeo de uma conta.
-            Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
+            Wait-Text 'GamesLead' '2 jogos encontrados.'
             Wait-Text 'GameDetailTitle' 'Counter-Strike 2'
             Wait-Text 'GameDetailState' "Instalado pela Steam em $($games.GameFolder)."
             Wait-Text 'GamePriorityText' 'Jogo fechado'
@@ -443,7 +479,7 @@ try {
             $parentName = if ($parent) { "$($parent.ProcessName) ($parentId)" } else { "um processo que já fechou ($parentId)" }
             Write-Host "Jogo iniciado: processo $($game.Id), filho de $parentName; o Aetheris é o processo $($process.Id). Rodapé: $(Read-Text 'StatusText')"
             Wait-Text 'GameDetailState' 'Aberto agora.*' -Like
-            Wait-Text 'GamesLead' '2 jogos encontrados neste PC, 1 aberto agora.'
+            Wait-Text 'GamesLead' '2 jogos encontrados, 1 aberto agora.'
             Wait-Text 'GamePriorityText' 'Desativado'
             Wait-Text 'GameConfigSummary' 'Feche o Counter-Strike 2 para aplicar. Um jogo aberto regrava o arquivo ao sair.'
 
@@ -462,7 +498,7 @@ try {
             # O jogo fecha e a tela volta sozinha ao estado de jogo fechado.
             Stop-Process -Id $game.Id -Force
             Wait-Text 'GamePriorityText' 'Jogo fechado'
-            Wait-Text 'GamesLead' '2 jogos encontrados neste PC.'
+            Wait-Text 'GamesLead' '2 jogos encontrados.'
         }
         catch { Add-Failure 'jogos-aberto' $_ }
         finally { Stop-StandIn }
@@ -528,6 +564,79 @@ try {
         }
         catch { Add-Failure $view.Key $_ }
     }
+
+    # Ponto de restauração pelo botão da tela inicial: a linha de estado diz o que o Windows respondeu,
+    # e a resposta precisa bater com a lista de pontos do próprio Windows. Num Windows Server, como o
+    # do CI, o recurso não existe: o esperado ali é a recusa, com a resposta do Windows na frase.
+    $restoreRefused = $false
+    try {
+        Open-Step 'Início' 1000
+        $newestBefore = Get-NewestRestorePoint
+        Open-Step '#HomeRestoreTaskButton' 300
+        Wait-Enabled '#HomeRestoreTaskButton' 200
+        $answer = Read-Text 'StatusText'
+        $newestAfter = Get-NewestRestorePoint
+        Write-Host "Ponto de restauração: $answer | Mais novo na lista do Windows antes: $newestBefore; depois: $newestAfter (0 = lista vazia, -1 = lista ilegível)."
+        if ($answer -cnotmatch '^(Ponto de restauração (criado|não criado)|O Windows (não criou outro|aceitou o pedido|não informou erro))') {
+            throw "A linha de estado não traz o resultado do pedido: $answer"
+        }
+        $created = $answer -ceq 'Ponto de restauração criado pelo Windows.'
+        if ($created -ne ($newestAfter -gt $newestBefore)) {
+            throw "A tela e o Windows discordam: a tela diz '$answer', e o ponto mais novo da lista passou de $newestBefore para $newestAfter."
+        }
+        $restoreRefused = $answer -clike 'Ponto de restauração não criado.*'
+        Save-Capture '01a-inicio-ponto-de-restauracao'
+        # O aviso flutuante de uma falha fica 6 s na tela; as capturas seguintes não devem carregá-lo.
+        Start-Sleep -Seconds 7
+    }
+    catch { Add-Failure 'ponto-de-restauracao' $_ }
+
+    # Otimizações, aplicar em lote: um perfil deixa alterações pendentes e a pergunta escurece a janela.
+    # Cancelar não grava nada. Onde o Windows recusa o ponto de restauração, a segunda pergunta traz a
+    # resposta dele, e cancelar ali também não grava nada. Nenhum caminho deste trecho aplica o perfil:
+    # a primeira pergunta só é confirmada quando o Windows acabou de recusar o ponto.
+    try {
+        Open-Step 'Otimizações' 1500
+        Open-Step 'Essenciais' 800
+        Open-Step '#OptimizationPresetOptimizedButton' 700
+        $pendingText = Read-Text 'OptimizationModernStateText'
+        if ($pendingText -cnotmatch '^(\d+) alteraç(ão pendente|ões pendentes)$') {
+            Write-Host "Otimizações: o perfil Otimizado não deixou alterações pendentes ($pendingText); não há pergunta para abrir."
+        }
+        else {
+            $question = if ($Matches[1] -eq '1') { 'Aplicar 1 alteração?' } else { "Aplicar $($Matches[1]) alterações?" }
+            Open-Step '#ApplyOptimizationControllerButton' 600
+            $dialog = Find-Dialog $question 10
+            if (-not $dialog) { throw "A pergunta '$question' não abriu." }
+            Start-Sleep -Milliseconds 400
+            Save-Capture '05g-otimizacoes-confirmar'
+            Invoke-DialogButton $dialog 'Cancelar'
+            Wait-Enabled '#ApplyOptimizationControllerButton' 15
+            Wait-Text 'OptimizationModernStateText' $pendingText
+
+            if ($restoreRefused) {
+                Open-Step '#ApplyOptimizationControllerButton' 600
+                $dialog = Find-Dialog $question 10
+                if (-not $dialog) { throw "A pergunta '$question' não abriu pela segunda vez." }
+                Invoke-DialogButton $dialog 'Aplicar'
+                $second = Find-Dialog 'Aplicar sem ponto de restauração?' 200
+                if (-not $second) { throw "A pergunta sobre aplicar sem ponto de restauração não abriu. Rodapé: $(Read-Text 'StatusText') | Barra: $(Read-Text 'OptimizationModernStateText')" }
+                $preset = Find-Step '#OptimizationPresetDefaultButton'
+                if (-not $preset -or $preset.Current.IsEnabled) { throw 'Os perfis continuam aceitando cliques com o lote em andamento.' }
+                Start-Sleep -Milliseconds 400
+                Save-Capture '05h-otimizacoes-sem-ponto'
+                Invoke-DialogButton $second 'Cancelar'
+                Wait-Text 'StatusText' 'Nada foi aplicado. As alterações continuam marcadas como pendentes.'
+                Wait-Text 'OptimizationModernStateText' $pendingText
+                Wait-Enabled '#OptimizationPresetDefaultButton' 15
+                Save-Capture '05i-otimizacoes-nada-aplicado'
+            }
+            else {
+                Write-Host 'Otimizações: este Windows não recusou o ponto de restauração, então a primeira pergunta não foi confirmada e o perfil não foi aplicado.'
+            }
+        }
+    }
+    catch { Add-Failure 'otimizacoes-lote' $_ }
 
     # Filtro de uma lista longa: o texto digitado precisa aparecer no campo e reduzir a lista.
     # A tela guarda a aba em que ficou, então a de aplicativos é reaberta antes de procurar o campo.

@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace DlrowOptimizer;
@@ -14,12 +13,17 @@ public partial class CleanConfirmationDialog : Window
     public static bool Confirm(Window owner, string title, string message, string confirmLabel = "Continuar")
     {
         var dialog = new CleanConfirmationDialog(title, message, confirmLabel) { Owner = owner };
-        dialog.ShowDialog();
+        using ((owner as IModalHost)?.DimForDialog())
+        {
+            dialog.ShowDialog();
+        }
         return dialog.Confirmed;
     }
     public CleanConfirmationDialog(string title, string message, string confirmLabel = "Continuar")
     {
         InitializeComponent();
+        // A janela não tem barra de título, mas o título é o nome que um leitor de tela anuncia.
+        Title = title;
         TitleText.Text = title;
         MessageText.Text = message;
         ConfirmButton.Content = confirmLabel;

@@ -119,7 +119,10 @@ public partial class MainWindow
 
         var dialog = new PostInstallDialog(steps.Select(step => step.Title).ToArray()) { Owner = this };
         dialog.StartRequested += () => RunPostInstallStepsAsync(steps, dialog);
-        dialog.ShowDialog();
+        using (DimForDialog())
+        {
+            dialog.ShowDialog();
+        }
     }
 
     /// <summary>Roda as etapas em ordem. Uma etapa que falha não interrompe as seguintes.</summary>
@@ -153,8 +156,7 @@ public partial class MainWindow
             ? "Última aplicação: todas as etapas concluídas."
             : $"Última aplicação: {done} de {steps.Count} etapas concluídas.";
         PostInstallSummaryDetail.Text = summary;
-        SetStatus(summary);
-        _toastManager.Show(summary, done != steps.Count);
+        Notify(summary, done != steps.Count);
 
         try
         {
@@ -171,9 +173,9 @@ public partial class MainWindow
 
     private async Task<PostInstallStepResult> CreatePostInstallRestorePointAsync(IProgress<string> progress)
     {
-        var result = await _optimizationService.CreateRestorePointAsync();
-        MarkHomeRestorePointCreated(result.Success, result.Message);
-        return new PostInstallStepResult(result.Success, result.Success ? null : result.Message);
+        var result = await _restorePoints.CreateAsync();
+        // Um ponto que não é novo conta como etapa feita, mas a linha diz o que o Windows respondeu.
+        return new PostInstallStepResult(result.Usable, result.Outcome == RestorePointOutcome.Created ? null : result.Message);
     }
 
     /// <summary>

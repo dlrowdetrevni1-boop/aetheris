@@ -120,14 +120,12 @@ public partial class MainWindow
             var result = enabled
                 ? await _storageService.OptimizeDrivesTrimAsync(systemDrive)
                 : await _storageService.EnableTrimAsync();
-            SetStatus(result.Message);
-            _toastManager.Show(result.Message, !result.Success);
+            Notify(result.Message, !result.Success);
         }
         catch (Exception exception)
         {
             AppLogger.Error("Falha na ação de TRIM.", exception);
-            SetStatus($"O TRIM não terminou: {exception.Message}");
-            _toastManager.Show($"O TRIM não terminou: {exception.Message}", true);
+            Notify($"O TRIM não terminou: {exception.Message}", true);
         }
         finally
         {
@@ -152,14 +150,12 @@ public partial class MainWindow
             var message = result.Success
                 ? enable ? $"{title}: aplicado e conferido no Windows." : $"{title}: o padrão do Windows voltou."
                 : $"{title}: {result.Message}";
-            SetStatus(message);
-            _toastManager.Show(message, !result.Success);
+            Notify(message, !result.Success);
         }
         catch (Exception exception)
         {
             AppLogger.Error($"Falha ao aplicar o ajuste de armazenamento {id}.", exception);
-            SetStatus($"{title}: {exception.Message}");
-            _toastManager.Show($"{title}: {exception.Message}", true);
+            Notify($"{title}: {exception.Message}", true);
         }
         finally
         {

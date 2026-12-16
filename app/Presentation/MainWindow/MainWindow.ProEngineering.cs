@@ -65,7 +65,7 @@ public partial class MainWindow
         {
             // O acompanhamento já mudou nesta sessão; só a escolha para a próxima abertura se perdeu.
             AppLogger.Error("Falha ao salvar a preferência do acompanhamento de jogos.", exception);
-            _toastManager.Show("A escolha vale agora, mas não foi salva para a próxima vez que o Aetheris abrir.", true);
+            Notify("A escolha vale agora, mas não foi salva para a próxima vez que o Aetheris abrir.", true);
         }
     }
 

@@ -1,20 +1,10 @@
-using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media.Animation;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace DlrowOptimizer;
 
@@ -217,18 +207,19 @@ public partial class MainWindow
                 _synchronizingCustomizationUi = true;
                 selector.SelectedIndex = previous.Enabled ? 0 : 3;
                 _synchronizingCustomizationUi = false;
-                _toastManager.Show(result.Message, true);
+                Notify(result.Message, failed: true);
                 return;
             }
             _customizationStatuses = new Dictionary<string, CustomizationStatus>(_customizationStatuses, StringComparer.OrdinalIgnoreCase) { ["ContextMenuDelay"] = result.Status };
-            _toastManager.Show(result.Message);
+            UpdateHomeHeadline();
+            Notify(result.Message);
         }
         catch (Exception exception)
         {
             _synchronizingCustomizationUi = true;
             selector.SelectedIndex = previous.Enabled ? 0 : 3;
             _synchronizingCustomizationUi = false;
-            _toastManager.Show("Alteração revertida: " + exception.Message, true);
+            Notify("O atraso dos menus não mudou: " + exception.Message, failed: true);
         }
         finally
         {
@@ -265,8 +256,9 @@ public partial class MainWindow
                 _contextMenuDelaySelector.ToolTip = menuDelay.Detail;
             }
             _synchronizingCustomizationUi = false;
+            UpdateHomeHeadline();
         }
-        catch (Exception exception) { _toastManager.Show("Não foi possível ler estes ajustes: " + exception.Message, true); }
+        catch (Exception exception) { Notify("Estes ajustes não foram lidos: " + exception.Message, failed: true); }
         finally { _synchronizingCustomizationUi = false; }
     }
 
@@ -286,8 +278,8 @@ public partial class MainWindow
     private bool ConfirmCustomizationChange(string key)
     {
         if (!RequiresCustomizationConfirmation(key)) return true;
-        var message = $"Esta opção pode afetar o sistema:\n\n• {CustomizationImpact(key)}\n\nO estado anterior poderá ser restaurado pela mesma opção. Deseja continuar?";
-        return CleanConfirmationDialog.Confirm(this, "Confirmar alteração do Windows", message);
+        return CleanConfirmationDialog.Confirm(this, "Alterar este ajuste?",
+            $"{AsSentence(CustomizationImpact(key))}\n\nEle se desfaz depois, no mesmo interruptor.", "Alterar");
     }
 
     private async void CustomizationToggle_Changed(object sender, RoutedEventArgs e)
@@ -302,20 +294,19 @@ public partial class MainWindow
             _customizationApplying.Remove(key);
             return;
         }
+        var title = AutomationProperties.GetName(toggle);
         try
         {
             toggle.IsEnabled = false;
             if (_customizationControls.TryGetValue(key, out var pendingControl)) SetRowBusy(pendingControl.Tag, desired);
+            SetStatus(desired ? $"Aplicando {title}" : $"Restaurando {title}");
 
-            BeginOperationProgress("Ajuste do Windows", $"Aplicando {AutomationProperties.GetName(toggle)}...");
-            UpdateOperationProgress(20, "Gravando a configuração...");
+            // O Windows às vezes só aceita na segunda gravação; a linha só conta como aplicada
+            // quando a releitura devolve o estado pedido.
             var result = await _customizationController.ApplyAsync(key, desired);
-            UpdateOperationProgress(72, "Relendo o estado real do Windows...");
             var verified = result.Success && result.Status.Available && result.Status.Enabled == desired;
-
             if (!verified)
             {
-                UpdateOperationProgress(82, "O estado não foi confirmado; executando uma segunda tentativa...");
                 await Task.Delay(120);
                 result = await _customizationController.ApplyAsync(key, desired);
                 verified = result.Success && result.Status.Available && result.Status.Enabled == desired;
@@ -326,21 +317,19 @@ public partial class MainWindow
                 _synchronizingCustomizationUi = true;
                 toggle.IsChecked = result.Status.Available ? result.Status.Enabled : previous.Enabled;
                 _synchronizingCustomizationUi = false;
-                await CompleteOperationProgressAsync("Ajuste não confirmado", "O Windows não confirmou a alteração; nenhuma confirmação de sucesso foi emitida.", false);
-                _toastManager.Show(result.Message, true);
+                // "Aplicado" que a releitura não confirma não é resultado: a frase diz o que foi visto.
+                Notify(result.Success ? $"{title}: o Windows não confirmou a alteração." : result.Message, failed: true);
                 return;
             }
 
-            UpdateOperationProgress(100, "Estado confirmado pelo Windows.");
             _customizationStatuses = new Dictionary<string, CustomizationStatus>(_customizationStatuses, StringComparer.OrdinalIgnoreCase) { [key] = result.Status };
-            await CompleteOperationProgressAsync("Alteração confirmada", result.Message, true);
-            _toastManager.Show(result.Message);
+            UpdateHomeHeadline();
+            Notify(result.Message);
         }
         catch (Exception exception)
         {
             _synchronizingCustomizationUi = true; toggle.IsChecked = previous.Enabled; _synchronizingCustomizationUi = false;
-            await CompleteOperationProgressAsync("Falha na alteração", exception.Message, false);
-            _toastManager.Show("Alteração revertida: " + exception.Message, true);
+            Notify($"{title} não mudou: {exception.Message}", failed: true);
         }
         finally
         {

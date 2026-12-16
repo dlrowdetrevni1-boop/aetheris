@@ -17,8 +17,6 @@ public enum CleanupTarget
 /// <summary>Resultado rico de uma operação de limpeza, pronto para a UI.</summary>
 public sealed record CleanupResult(bool Success, string Message, long BytesFreed)
 {
-    public string FormattedBytes => CleanupService.FormatBytes(BytesFreed);
-
     public static CleanupResult Ok(string message, long bytesFreed) => new(true, message, bytesFreed);
     public static CleanupResult Fail(string message) => new(false, message, 0);
 }

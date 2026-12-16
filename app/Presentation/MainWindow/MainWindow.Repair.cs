@@ -179,10 +179,11 @@ public partial class MainWindow
         job.Status.Foreground = failed
             ? ResolveThemeBrush("WarningBrush", Color.FromRgb(0xE8, 0xC1, 0x77))
             : ResolveThemeBrush(cancelled ? "ThemeTextMid" : "ThemeTextStrong", Color.FromRgb(0xEE, 0xEF, 0xF3));
-        SetStatus(cancelled ? $"{job.Title}: cancelado" : failed ? $"{job.Title}: não concluído" : $"{job.Title}: concluído");
-
-        // Quem saiu da tela durante a tarefa recebe o resultado pelo aviso.
-        _toastManager.Show(result.Message, failed);
+        // A linha da tarefa já mostra a frase do resultado. Quem saiu da tela durante a tarefa
+        // recebe o aviso flutuante; a falha aparece nele em qualquer tela.
+        var summary = cancelled ? $"{job.Title}: cancelado" : failed ? $"{job.Title}: {result.Message}" : $"{job.Title}: concluído";
+        if (cancelled) SetStatus(summary);
+        else Notify(summary, failed, floating: _currentPage != nameof(RepairPage));
         UIElementAutomationPeer.FromElement(job.Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 }

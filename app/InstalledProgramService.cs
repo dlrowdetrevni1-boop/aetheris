@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -113,7 +112,7 @@ public sealed class InstalledProgramService
                             Version = version,
                             InstallLocation = installLocation,
                             UninstallCommand = uninstall,
-                            Detail = string.IsNullOrWhiteSpace(version) ? publisher : $"{publisher} · {version}",
+                            Detail = string.IsNullOrWhiteSpace(version) ? publisher : $"{publisher}, {version}",
                             Status = root.Location,
                             IsWindowsPackage = false,
                             CanUninstall = true,
