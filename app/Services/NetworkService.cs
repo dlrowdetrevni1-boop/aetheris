@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -133,12 +134,14 @@ public sealed class NetworkService
         return null;
     }
 
+    /// <summary>Lê as mesmas interfaces que a gravação altera: as que têm endereço configurado.</summary>
     private static bool LerNagleDesativado()
     {
         foreach (var nome in RegistryService.EnumerateSubKeyNames(Registry.LocalMachine, TcpipInterfaces))
         {
             var caminho = $@"{TcpipInterfaces}\{nome}";
-            if (RegistryService.ReadDword(Registry.LocalMachine, caminho, "TcpAckFrequency") == 1
+            if (TemIpConfigurado(caminho)
+                && RegistryService.ReadDword(Registry.LocalMachine, caminho, "TcpAckFrequency") == 1
                 && RegistryService.ReadDword(Registry.LocalMachine, caminho, "TCPNoDelay") == 1)
             {
                 return true;
@@ -146,6 +149,11 @@ public sealed class NetworkService
         }
         return false;
     }
+
+    /// <summary>Interfaces sem endereço são GUIDs órfãos de adaptadores removidos ou nunca conectados.</summary>
+    private static bool TemIpConfigurado(string caminho) =>
+        RegistryService.ReadValue(Registry.LocalMachine, caminho, "DhcpIPAddress") is not null
+        || RegistryService.ReadValue(Registry.LocalMachine, caminho, "IPAddress") is not null;
 
     private static DnsState LerDns()
     {
@@ -181,9 +189,20 @@ public sealed class NetworkService
         return !string.IsNullOrWhiteSpace(RegistryService.ReadString(Registry.LocalMachine, caminho, "NameServer"));
     }
 
+    /// <summary>Os servidores digitados para a interface, na ordem; vazio quando o DNS vem do DHCP.</summary>
+    private static IReadOnlyList<string> LerServidoresManuais(NetworkInterface adaptador)
+    {
+        var valor = RegistryService.ReadString(Registry.LocalMachine, $@"{TcpipInterfaces}\{adaptador.Id}", "NameServer") ?? string.Empty;
+        return valor.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(servidor => IPAddress.TryParse(servidor, out var endereco) && endereco.AddressFamily == AddressFamily.InterNetwork)
+            .ToList();
+    }
+
     /// <summary>
     /// O adaptador que leva o tráfego para fora. Com Hyper-V, WSL ou uma VPN instalados há
-    /// vários adaptadores ligados ao mesmo tempo; o que tem gateway IPv4 é o da conexão real.
+    /// vários adaptadores ligados ao mesmo tempo, e com cabo e Wi-Fi juntos os dois têm gateway.
+    /// Vale o que o Windows escolhe para a rota padrão, pela métrica; sem essa resposta, o
+    /// primeiro com gateway IPv4.
     /// </summary>
     private static NetworkInterface? AdaptadorAtivo()
     {
@@ -194,10 +213,28 @@ public sealed class NetworkService
                             && a.NetworkInterfaceType != NetworkInterfaceType.Loopback
                             && a.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
                 .ToList();
+            if (GetBestInterface(0, out var indice) == 0
+                && ligados.FirstOrDefault(a => IndiceIpv4(a) == indice) is { } melhor)
+            {
+                return melhor;
+            }
             return ligados.FirstOrDefault(TemGatewayIpv4) ?? ligados.FirstOrDefault();
         }
         catch { return null; }
     }
+
+    private static uint? IndiceIpv4(NetworkInterface adaptador)
+    {
+        try
+        {
+            return adaptador.GetIPProperties().GetIPv4Properties() is { } ipv4 ? (uint)ipv4.Index : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>A interface da melhor rota até o destino; 0.0.0.0 é a rota padrão.</summary>
+    [DllImport("iphlpapi.dll")]
+    private static extern int GetBestInterface(uint dwDestAddr, out uint pdwBestIfIndex);
 
     private static bool TemGatewayIpv4(NetworkInterface adaptador)
     {
@@ -211,31 +248,113 @@ public sealed class NetworkService
 
     // ---------------------------------------------------------------------- DNS
 
+    /// <summary>
+    /// Grava o par de servidores no adaptador ativo e confere relendo o adaptador. Se o
+    /// secundário não passar, os servidores de antes voltam, para o adaptador não ficar só
+    /// com o primário digitado.
+    /// </summary>
     public async Task<NetworkActionResult> ApplyDnsAsync(DnsProfile profile)
     {
-        var adaptador = AdaptadorAtivo()?.Name;
-        if (adaptador is null) return NetworkActionResult.Fail("Nenhum adaptador de rede ativo foi encontrado.");
+        var ativo = AdaptadorAtivo();
+        if (ativo is null) return NetworkActionResult.Fail("Nenhum adaptador de rede ativo foi encontrado.");
+        var adaptador = ativo.Name;
+        var anteriores = LerServidoresManuais(ativo);
 
-        var primeiro = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" static {profile.Primary} primary", $"DNS primário {profile.Primary}").ConfigureAwait(false);
+        var primeiro = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" static {profile.Primary} primary", $"DNS primário {profile.Primary}", "O Windows não gravou o DNS primário.").ConfigureAwait(false);
         if (!primeiro.Success) return primeiro;
 
-        var segundo = await ExecutarAsync("netsh.exe", $"interface ip add dns name=\"{adaptador}\" {profile.Secondary} index=2", $"DNS secundário {profile.Secondary}").ConfigureAwait(false);
-        if (!segundo.Success) return segundo;
+        var segundo = await ExecutarAsync("netsh.exe", $"interface ip add dns name=\"{adaptador}\" {profile.Secondary} index=2", $"DNS secundário {profile.Secondary}", "O Windows não gravou o DNS secundário.").ConfigureAwait(false);
+        if (!segundo.Success)
+        {
+            var reposto = await ReporDnsAsync(ativo, anteriores).ConfigureAwait(false);
+            return NetworkActionResult.Fail(reposto
+                ? "O Windows não gravou o DNS secundário. O DNS de antes foi reposto."
+                : $"O Windows não gravou o DNS secundário, e o DNS de antes não voltou. {DescreverDnsGravado(ativo)}".TrimEnd(), segundo.Detail);
+        }
 
         await ProcessRunner.RunCommandAsync("ipconfig.exe", "/flushdns", elevated: false, timeoutMs: 15000).ConfigureAwait(false);
-        return NetworkActionResult.Ok($"{adaptador} passou a usar o DNS {profile.Name}: {profile.Primary} e {profile.Secondary}.");
+        var confirmado = await ConfirmarDnsAsync(ativo.Id, servidores =>
+            servidores.Count == 2 && servidores.Contains(profile.Primary) && servidores.Contains(profile.Secondary)).ConfigureAwait(false);
+        return confirmado
+            ? NetworkActionResult.Ok($"{adaptador} passou a usar o DNS {profile.Name}: {profile.Primary} e {profile.Secondary}.")
+            : NetworkActionResult.Fail($"O Windows não passou a usar o DNS {profile.Name} em {adaptador}.");
     }
 
     public async Task<NetworkActionResult> RestoreDhcpAsync()
     {
-        var adaptador = AdaptadorAtivo()?.Name;
-        if (adaptador is null) return NetworkActionResult.Fail("Nenhum adaptador de rede ativo foi encontrado.");
+        var ativo = AdaptadorAtivo();
+        if (ativo is null) return NetworkActionResult.Fail("Nenhum adaptador de rede ativo foi encontrado.");
+        var adaptador = ativo.Name;
 
-        var resultado = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" dhcp", "DNS automático").ConfigureAwait(false);
+        var resultado = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" dhcp", "DNS automático", "O Windows não voltou ao DNS automático.").ConfigureAwait(false);
         if (!resultado.Success) return resultado;
 
         await ProcessRunner.RunCommandAsync("ipconfig.exe", "/flushdns", elevated: false, timeoutMs: 15000).ConfigureAwait(false);
-        return NetworkActionResult.Ok($"{adaptador} voltou a usar o DNS informado pela rede.");
+        return LerDnsManual(ativo) == false
+            ? NetworkActionResult.Ok($"{adaptador} voltou a usar o DNS informado pela rede.")
+            : NetworkActionResult.Fail($"O Windows não voltou ao DNS automático em {adaptador}.");
+    }
+
+    /// <summary>
+    /// Põe de volta os servidores digitados de antes, ou o DNS automático quando não havia nenhum.
+    /// Só diz que voltou depois de reler o que o Windows guardou para a interface.
+    /// </summary>
+    private static async Task<bool> ReporDnsAsync(NetworkInterface ativo, IReadOnlyList<string> anteriores)
+    {
+        const string falha = "O Windows não repôs o DNS de antes.";
+        var adaptador = ativo.Name;
+        if (anteriores.Count == 0)
+        {
+            await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" dhcp", "DNS automático reposto", falha).ConfigureAwait(false);
+            return LerDnsManual(ativo) == false;
+        }
+
+        var resultado = await ExecutarAsync("netsh.exe", $"interface ip set dns name=\"{adaptador}\" static {anteriores[0]} primary", $"DNS {anteriores[0]} reposto", falha).ConfigureAwait(false);
+        for (var indice = 1; indice < anteriores.Count && resultado.Success; indice++)
+            resultado = await ExecutarAsync("netsh.exe", $"interface ip add dns name=\"{adaptador}\" {anteriores[indice]} index={indice + 1}", $"DNS {anteriores[indice]} reposto", falha).ConfigureAwait(false);
+        return LerServidoresManuais(ativo).SequenceEqual(anteriores, StringComparer.Ordinal);
+    }
+
+    /// <summary>Uma frase com o DNS que o Windows guardou para a interface, relido agora; vazia sem leitura.</summary>
+    private static string DescreverDnsGravado(NetworkInterface ativo)
+    {
+        var manual = LerDnsManual(ativo);
+        if (manual == false) return $"{ativo.Name} está com o DNS informado pela rede.";
+        if (manual is null) return string.Empty;
+        var servidores = LerServidoresManuais(ativo);
+        return servidores.Count switch
+        {
+            0 => string.Empty,
+            1 => $"{ativo.Name} está com o DNS {servidores[0]}.",
+            _ => $"{ativo.Name} está com o DNS {string.Join(", ", servidores.SkipLast(1))} e {servidores[^1]}."
+        };
+    }
+
+    /// <summary>
+    /// Relê os servidores IPv4 em uso no adaptador até baterem com o pedido. O Windows pode
+    /// levar um instante para refletir a gravação.
+    /// </summary>
+    private static async Task<bool> ConfirmarDnsAsync(string adaptadorId, Func<IReadOnlyList<string>, bool> confere)
+    {
+        for (var tentativa = 0; tentativa < 5; tentativa++)
+        {
+            if (tentativa > 0) await Task.Delay(400).ConfigureAwait(false);
+            try
+            {
+                var adaptador = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(a => a.Id == adaptadorId);
+                if (adaptador is null) return false;
+                var servidores = adaptador.GetIPProperties().DnsAddresses
+                    .Where(e => e.AddressFamily == AddressFamily.InterNetwork)
+                    .Select(e => e.ToString())
+                    .ToList();
+                if (confere(servidores)) return true;
+            }
+            catch (NetworkInformationException exception)
+            {
+                Trace.WriteLine($"[dlrow] NetworkService não releu o DNS do adaptador: {exception.Message}");
+            }
+        }
+        return false;
     }
 
     public async Task<NetworkActionResult> FlushDnsAsync()
@@ -260,7 +379,8 @@ public sealed class NetworkService
         }
         catch (Exception exception)
         {
-            return NetworkActionResult.Fail("Nagle exige privilégio de administrador.", exception.Message);
+            AppLogger.Warning("Ajuste de Nagle sem privilégio de administrador", exception.Message);
+            return NetworkActionResult.Fail("Este ajuste precisa do Aetheris aberto como administrador.");
         }
 
         var interfaces = RegistryService.EnumerateSubKeyNames(Registry.LocalMachine, TcpipInterfaces);
@@ -275,10 +395,10 @@ public sealed class NetworkService
         {
             var caminho = $@"{TcpipInterfaces}\{nome}";
 
-            // Só toca em interfaces com endereço configurado, para não poluir GUIDs órfãos.
-            var temIp = RegistryService.ReadValue(Registry.LocalMachine, caminho, "DhcpIPAddress") is not null
-                        || RegistryService.ReadValue(Registry.LocalMachine, caminho, "IPAddress") is not null;
-            if (!temIp) continue;
+            // Ao desativar, só toca em interfaces com endereço configurado, para não poluir GUIDs
+            // órfãos. Ao restaurar, limpa toda interface que tem os valores, mesmo sem endereço:
+            // outro programa pode tê-los gravado ali.
+            if (desativar ? !TemIpConfigurado(caminho) : !TemValoresNagle(caminho)) continue;
 
             var ack = desativar
                 ? RegistryService.SetDword(Registry.LocalMachine, caminho, "TcpAckFrequency", 1)
@@ -291,20 +411,29 @@ public sealed class NetworkService
             else falhas.Add($"{nome}: {(ack.Success ? delay.Message : ack.Message)}");
         }
 
+        if (falhas.Count > 0) AppLogger.Warning("Interfaces que recusaram o ajuste de Nagle", string.Join(" | ", falhas));
+        if (alteradas == 0 && falhas.Count == 0 && !desativar)
+        {
+            return NetworkActionResult.Ok("O algoritmo de Nagle já estava no padrão do Windows.");
+        }
         if (alteradas == 0)
         {
             return NetworkActionResult.Fail(
                 "Nenhuma interface pôde ser alterada.",
-                falhas.Count == 0 ? "Nenhuma interface com IP configurado." : string.Join(" | ", falhas));
+                falhas.Count == 0 ? "Nenhuma interface com IP configurado." : "O Windows recusou a gravação no Registro.");
         }
 
         var mensagem = desativar
-            ? $"Nagle e TCP ACK delay desativados em {alteradas} interface(s)."
-            : $"Nagle e TCP ACK delay devolvidos ao padrão em {alteradas} interface(s).";
+            ? $"Algoritmo de Nagle desativado em {alteradas} interface(s)."
+            : $"Algoritmo de Nagle devolvido ao padrão em {alteradas} interface(s).";
         return falhas.Count == 0
             ? NetworkActionResult.Ok(mensagem)
-            : NetworkActionResult.Ok(mensagem + $" {falhas.Count} interface(s) foram ignoradas.", string.Join(" | ", falhas));
+            : NetworkActionResult.Ok(mensagem + $" {falhas.Count} interface(s) foram ignoradas.");
     });
+
+    private static bool TemValoresNagle(string caminho) =>
+        RegistryService.ValueExists(Registry.LocalMachine, caminho, "TcpAckFrequency")
+        || RegistryService.ValueExists(Registry.LocalMachine, caminho, "TCPNoDelay");
 
     // -------------------------------------------------------------- Auto-Tuning
 
@@ -323,7 +452,7 @@ public sealed class NetworkService
         {
             return NetworkActionResult.Fail($"Nível de Auto-Tuning inválido: {level}. Use {string.Join(", ", permitidos)}.");
         }
-        return await ExecutarAsync("netsh.exe", $"int tcp set global autotuninglevel={nivel}", $"Auto-Tuning em {nivel}").ConfigureAwait(false);
+        return await ExecutarAsync("netsh.exe", $"int tcp set global autotuninglevel={nivel}", $"Auto-Tuning em {nivel}", "O Windows não mudou o ajuste automático da janela TCP.").ConfigureAwait(false);
     }
 
     // ------------------------------------------------------- Bandwidth Throttle
@@ -340,7 +469,8 @@ public sealed class NetworkService
         }
         catch (Exception exception)
         {
-            return NetworkActionResult.Fail("Bandwidth Throttling exige privilégio de administrador.", exception.Message);
+            AppLogger.Warning("Limitador de rede sem privilégio de administrador", exception.Message);
+            return NetworkActionResult.Fail("Este ajuste precisa do Aetheris aberto como administrador.");
         }
 
         // 0xFFFFFFFF desativa o limitador; 10 (0x0A) é o padrão do Windows.
@@ -348,12 +478,13 @@ public sealed class NetworkService
         var resultado = RegistryService.SetDword(Registry.LocalMachine, MultimediaProfile, "NetworkThrottlingIndex", valor);
         if (!resultado.Success)
         {
-            return NetworkActionResult.Fail("Não foi possível gravar NetworkThrottlingIndex.", resultado.Message);
+            AppLogger.Warning("O Windows recusou a gravação do limitador de rede", resultado.Message);
+            return NetworkActionResult.Fail("O Windows não gravou o limite de rede durante áudio e vídeo.");
         }
 
         return NetworkActionResult.Ok(desativar
-            ? "Bandwidth Throttling desativado (NetworkThrottlingIndex = 0xFFFFFFFF). Efeito completo após reiniciar."
-            : "Bandwidth Throttling devolvido ao padrão do Windows (NetworkThrottlingIndex = 10).");
+            ? "O limite de rede durante áudio e vídeo foi desligado. O efeito completo vem depois de reiniciar."
+            : "O limite de rede durante áudio e vídeo voltou ao padrão do Windows.");
     });
 
     // ----------------------------------------------------------- Ajustes avançados
@@ -417,16 +548,20 @@ public sealed class NetworkService
     }
 
     public Task<NetworkActionResult> SetTaskOffloadAsync(bool disable) =>
-        ExecutarAsync("netsh.exe", $"int ip set global taskoffload={(disable ? "disabled" : "enabled")}", disable ? "Task Offloading desabilitado" : "Task Offloading habilitado");
+        ExecutarAsync("netsh.exe", $"int ip set global taskoffload={(disable ? "disabled" : "enabled")}", disable ? "Task Offloading desabilitado" : "Task Offloading habilitado",
+            "O Windows não mudou o descarregamento de tarefas da placa de rede.");
 
     public Task<NetworkActionResult> SetRscAsync(bool disable) =>
-        ExecutarAsync("netsh.exe", $"int tcp set global rsc={(disable ? "disabled" : "enabled")}", disable ? "RSC desabilitado" : "RSC habilitado");
+        ExecutarAsync("netsh.exe", $"int tcp set global rsc={(disable ? "disabled" : "enabled")}", disable ? "RSC desabilitado" : "RSC habilitado",
+            "O Windows não mudou a junção de pacotes recebidos.");
 
     public Task<NetworkActionResult> SetRssAsync(bool enable) =>
-        ExecutarAsync("netsh.exe", $"int tcp set global rss={(enable ? "enabled" : "disabled")}", enable ? "RSS habilitado" : "RSS desabilitado");
+        ExecutarAsync("netsh.exe", $"int tcp set global rss={(enable ? "enabled" : "disabled")}", enable ? "RSS habilitado" : "RSS desabilitado",
+            "O Windows não mudou a divisão dos pacotes recebidos entre os núcleos.");
 
     public Task<NetworkActionResult> SetTcpHeuristicsAsync(bool disable) =>
-        ExecutarAsync("netsh.exe", $"int tcp set heuristics {(disable ? "disabled" : "enabled")}", disable ? "Heurísticas TCP desabilitadas" : "Heurísticas TCP habilitadas");
+        ExecutarAsync("netsh.exe", $"int tcp set heuristics {(disable ? "disabled" : "enabled")}", disable ? "Heurísticas TCP desabilitadas" : "Heurísticas TCP habilitadas",
+            "O Windows não mudou as heurísticas de TCP.");
 
     public async Task<NetworkActionResult> TuneNetworkBuffersAsync(bool restore)
     {
@@ -492,17 +627,17 @@ public sealed class NetworkService
 
     // ----------------------------------------------------------------------- ECN
 
-    public Task<NetworkActionResult> EnableEcnAsync() => ExecutarAsync("netsh.exe", "int tcp set global ecncapability=enabled", "ECN habilitado");
+    public Task<NetworkActionResult> EnableEcnAsync() => ExecutarAsync("netsh.exe", "int tcp set global ecncapability=enabled", "ECN habilitado", "O Windows não ligou o ECN.");
 
-    public Task<NetworkActionResult> EnableEcnDefaultAsync() => ExecutarAsync("netsh.exe", "int tcp set global ecncapability=disabled", "ECN desabilitado");
+    public Task<NetworkActionResult> EnableEcnDefaultAsync() => ExecutarAsync("netsh.exe", "int tcp set global ecncapability=disabled", "ECN desabilitado", "O Windows não desligou o ECN.");
 
     // ------------------------------------------------------------------ diversos
 
     public async Task<NetworkActionResult> ResetTcpStackAsync()
     {
-        var winsock = await ExecutarAsync("netsh.exe", "winsock reset", "Winsock resetado").ConfigureAwait(false);
+        var winsock = await ExecutarAsync("netsh.exe", "winsock reset", "Winsock resetado", "O Windows não redefiniu o Winsock.").ConfigureAwait(false);
         if (!winsock.Success) return winsock;
-        var ip = await ExecutarAsync("netsh.exe", "int ip reset", "Pilha IP resetada").ConfigureAwait(false);
+        var ip = await ExecutarAsync("netsh.exe", "int ip reset", "Pilha IP resetada", "O Windows não redefiniu o TCP/IP.").ConfigureAwait(false);
         return ip.Success
             ? NetworkActionResult.Ok("Winsock e TCP/IP redefinidos. Reinicie o computador para concluir.")
             : ip;
@@ -542,25 +677,22 @@ public sealed class NetworkService
 
     /// <summary>
     /// Executa um comando elevado e converte o resultado em <see cref="NetworkActionResult"/>,
-    /// mantendo a saída técnica fora da UI quando o PowerShell devolve CLIXML.
+    /// mantendo a saída técnica fora da UI quando o PowerShell devolve CLIXML. Numa falha a
+    /// mensagem é <paramref name="falha"/>; o comando e o código de saída vão só para o registro.
     /// </summary>
-    private static async Task<NetworkActionResult> ExecutarAsync(string arquivo, string argumentos, string descricao)
+    private static async Task<NetworkActionResult> ExecutarAsync(string arquivo, string argumentos, string descricao, string falha)
     {
         var resultado = await ProcessRunner.RunCommandAsync(arquivo, argumentos, elevated: true, timeoutMs: 30000).ConfigureAwait(false);
+        if (resultado.Success) return NetworkActionResult.Ok($"{descricao} aplicado com sucesso.", Detalhar(resultado));
 
-        if (!resultado.Started)
+        AppLogger.Warning("Comando de rede recusado", new
         {
-            return NetworkActionResult.Fail($"{descricao}: não foi possível iniciar {arquivo}.", Detalhar(resultado));
-        }
-        if (resultado.TimedOut)
-        {
-            return NetworkActionResult.Fail($"{descricao}: o comando excedeu o tempo limite e foi encerrado.", Detalhar(resultado));
-        }
-        if (resultado.ExitCode != 0)
-        {
-            return NetworkActionResult.Fail($"{descricao}: {arquivo} retornou código {resultado.ExitCode}.", Detalhar(resultado));
-        }
-        return NetworkActionResult.Ok($"{descricao} aplicado com sucesso.", Detalhar(resultado));
+            comando = $"{arquivo} {argumentos}",
+            iniciou = resultado.Started,
+            tempoEsgotado = resultado.TimedOut,
+            codigo = resultado.ExitCode
+        });
+        return NetworkActionResult.Fail(falha, resultado.TimedOut ? "O Windows não respondeu a tempo." : Detalhar(resultado));
     }
 
     private static string Detalhar(ProcessRunResult resultado)

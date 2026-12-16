@@ -35,16 +35,20 @@ public sealed class RepairService
 
     private const int GuardedServicesTimeoutMs = 150_000;
 
+    /// <summary>ERROR_SUCCESS_REBOOT_REQUIRED: o reparo deu certo e termina na próxima reinicialização.</summary>
+    private const int RestartRequiredExitCode = 3010;
+
     /// <summary>Serviços do Windows que scripts de "otimização" costumam desativar e que o Aetheris nunca desativa.</summary>
     private static readonly string[] GuardedServices = ["PcaSvc", "PlugPlay", "DPS", "DiagTrack", "SysMain", "EventLog"];
 
     /// <summary>Executa <c>sfc /scannow</c>. Sem limite de tempo: a varredura pode passar de 20 minutos.</summary>
     public Task<RepairResult> RunSfcAsync(IProgress<RepairProgressUpdate> progress, CancellationToken cancellationToken = default) =>
-        RunToolAsync("sfc.exe", "/scannow", "SFC", Encoding.Unicode, usesServicingStack: true, progress, DescribeServicingResult, cancellationToken);
+        RunToolAsync("sfc.exe", "/scannow", "SFC", Encoding.Unicode, usesServicingStack: true, progress, code => code == 0, DescribeServicingResult, cancellationToken);
 
     /// <summary>Executa <c>DISM /Online /Cleanup-Image /RestoreHealth</c>.</summary>
     public Task<RepairResult> RunDismAsync(IProgress<RepairProgressUpdate> progress, CancellationToken cancellationToken = default) =>
-        RunToolAsync("DISM.exe", "/Online /Cleanup-Image /RestoreHealth", "DISM", ProcessRunner.ConsoleEncoding, usesServicingStack: true, progress, DescribeServicingResult, cancellationToken);
+        RunToolAsync("DISM.exe", "/Online /Cleanup-Image /RestoreHealth", "DISM", ProcessRunner.ConsoleEncoding, usesServicingStack: true, progress,
+            code => code is 0 or RestartRequiredExitCode, DescribeDismResult, cancellationToken);
 
     /// <summary>
     /// Executa <c>chkdsk /scan</c> na unidade do sistema: verificação com o Windows em uso,
@@ -53,8 +57,9 @@ public sealed class RepairService
     public Task<RepairResult> ScanSystemDriveAsync(IProgress<RepairProgressUpdate> progress, CancellationToken cancellationToken = default)
     {
         var drive = SystemDrive;
+        // 1 quer dizer que o CHKDSK encontrou erros e os corrigiu: a verificação deu certo.
         return RunToolAsync("chkdsk.exe", $"{drive} /scan", "CHKDSK", ProcessRunner.ConsoleEncoding, usesServicingStack: false, progress,
-            (_, exitCode, _) => DescribeDiskScan(drive, exitCode), cancellationToken);
+            code => code is 0 or 1, (_, exitCode, _) => DescribeDiskScan(drive, exitCode), cancellationToken);
     }
 
     /// <summary>
@@ -212,6 +217,7 @@ public sealed class RepairService
         new(false, -1, "Este reparo precisa do Aetheris aberto como administrador.");
 
     /// <param name="encoding">Como a ferramenta codifica a saída quando lida por pipe.</param>
+    /// <param name="succeeded">Os códigos de saída que a própria ferramenta documenta como sucesso.</param>
     private static async Task<RepairResult> RunToolAsync(
         string fileName,
         string arguments,
@@ -219,6 +225,7 @@ public sealed class RepairService
         Encoding encoding,
         bool usesServicingStack,
         IProgress<RepairProgressUpdate> progress,
+        Func<int, bool> succeeded,
         Func<string, int, string?, string> describe,
         CancellationToken cancellationToken)
     {
@@ -270,7 +277,7 @@ public sealed class RepairService
                 : $"{label} cancelado antes de terminar.");
         }
 
-        return new RepairResult(result.ExitCode == 0, result.ExitCode, describe(label, result.ExitCode, tracker.Summary));
+        return new RepairResult(succeeded(result.ExitCode), result.ExitCode, describe(label, result.ExitCode, tracker.Summary));
     }
 
     /// <summary>
@@ -306,6 +313,12 @@ public sealed class RepairService
         var code = $"O {label} terminou com o código {FormatExitCode(exitCode)}.";
         return summary is null ? code : $"{code} {summary}";
     }
+
+    /// <summary>DISM: o código 3010 é um reparo concluído que precisa de uma reinicialização.</summary>
+    private static string DescribeDismResult(string label, int exitCode, string? summary) =>
+        exitCode == RestartRequiredExitCode
+            ? $"O {label} terminou. Reinicie o computador para concluir o reparo."
+            : DescribeServicingResult(label, exitCode, summary);
 
     /// <summary>Códigos de saída documentados do CHKDSK: 0 sem erros, 1 corrigidos, 2 e 3 pendências que só /f resolve.</summary>
     private static string DescribeDiskScan(string drive, int exitCode) => exitCode switch

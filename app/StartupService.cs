@@ -15,6 +15,11 @@ public sealed class StartupService
     private const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string DisabledRoot = @"Software\DlrowOptimizer\DisabledStartup";
 
+    /// <summary>Nome usado nos identificadores e no backup para o valor Run da visão de 32 bits do HKLM.</summary>
+    private const string Machine32Hive = "HKLM32";
+
+    private static bool HasSeparate32BitView => Environment.Is64BitOperatingSystem && Environment.Is64BitProcess;
+
     public Task<IReadOnlyList<StartupItem>> ReadAsync(CancellationToken cancellationToken = default) =>
         Task.Run(() => Read(cancellationToken), cancellationToken);
 
@@ -26,6 +31,13 @@ public sealed class StartupService
         var items = new List<StartupItem>();
         ReadRunKey(Registry.CurrentUser, "HKCU", requiresAdministrator: false, items, cancellationToken);
         ReadRunKey(Registry.LocalMachine, "HKLM", requiresAdministrator: true, items, cancellationToken);
+        // Instaladores de 32 bits gravam o início na visão de 32 bits do HKLM, que um processo de
+        // 64 bits não vê pelo Registry.LocalMachine. O Windows inicia as duas.
+        if (HasSeparate32BitView)
+        {
+            using var machine32 = OpenRunHive(Machine32Hive);
+            ReadRunKey(machine32, Machine32Hive, requiresAdministrator: true, items, cancellationToken);
+        }
         ReadStartupFolder(items, cancellationToken);
         ReadDisabledRunKeys(items, cancellationToken);
         ReadDisabledStartupFiles(items, cancellationToken);
@@ -70,7 +82,7 @@ public sealed class StartupService
         {
             using var root = Registry.CurrentUser.OpenSubKey(DisabledRoot);
             if (root is null) return;
-            foreach (var hiveName in new[] { "HKCU", "HKLM" })
+            foreach (var hiveName in new[] { "HKCU", "HKLM", Machine32Hive })
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 using var key = root.OpenSubKey(hiveName);
@@ -88,7 +100,7 @@ public sealed class StartupService
                         Detail = command,
                         Status = "Desativado",
                         Enabled = false,
-                        RequiresAdministrator = hiveName == "HKLM"
+                        RequiresAdministrator = hiveName != "HKCU"
                     });
                 }
             }
@@ -162,7 +174,15 @@ public sealed class StartupService
     }
 
     /// <summary>De onde o Windows lê a entrada do Registro, dito para quem usa o computador.</summary>
-    private static string DescribeScope(string hiveName) => hiveName == "HKLM" ? "Todos os usuários" : "Seu usuário";
+    private static string DescribeScope(string hiveName) => hiveName == "HKCU" ? "Seu usuário" : "Todos os usuários";
+
+    /// <summary>A raiz do Registro de onde veio a entrada, na mesma visão em que ela foi lida.</summary>
+    private static RegistryKey OpenRunHive(string hiveName) => hiveName switch
+    {
+        "HKLM" => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Default),
+        Machine32Hive => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32),
+        _ => RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Default)
+    };
 
     private static string DescribeFolder(bool common) => common ? "Pasta Inicializar de todos" : "Pasta Inicializar";
 
@@ -198,8 +218,8 @@ public sealed class StartupService
         if (parts.Length != 3) return new(false, "Identificador de inicialização inválido.");
         var hiveName = parts[1];
         var valueName = parts[2];
-        var root = hiveName == "HKLM" ? Registry.LocalMachine : Registry.CurrentUser;
-        if (hiveName == "HKLM")
+        using var root = OpenRunHive(hiveName);
+        if (hiveName != "HKCU")
         {
             try { ProcessRunner.EnsureAdministrator(); }
             catch (Exception exception) { return new(false, "Desativar esta inicialização exige Administrador.", exception.Message); }
@@ -229,8 +249,8 @@ public sealed class StartupService
         if (parts.Length != 3) return new(false, "Identificador de backup inválido.");
         var hiveName = parts[1];
         var valueName = parts[2];
-        var root = hiveName == "HKLM" ? Registry.LocalMachine : Registry.CurrentUser;
-        if (hiveName == "HKLM")
+        using var root = OpenRunHive(hiveName);
+        if (hiveName != "HKCU")
         {
             try { ProcessRunner.EnsureAdministrator(); }
             catch (Exception exception) { return new(false, "Habilitar esta inicialização exige Administrador.", exception.Message); }

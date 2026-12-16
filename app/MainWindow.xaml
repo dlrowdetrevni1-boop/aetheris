@@ -1361,7 +1361,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="DebloatAppsCountText" Text="Lendo o Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="O Windows abre o desinstalador de cada um. O Aetheris limpa as sobras depois." Style="{StaticResource RowDetail}" />
+                                    <TextBlock Text="O Windows abre o desinstalador de cada um. Depois, as sobras da sua conta vão para a Lixeira e as do sistema são apagadas." Style="{StaticResource RowDetail}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBox x:Name="DebloatAppsSearchBox" Width="230" Style="{StaticResource CleanSearchTextBox}" Tag="Filtrar por nome ou fabricante" MaxLength="60" AutomationProperties.Name="Filtrar aplicativos" TextChanged="DebloatAppsSearch_TextChanged" />

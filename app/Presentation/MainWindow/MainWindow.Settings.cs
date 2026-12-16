@@ -135,7 +135,8 @@ public partial class MainWindow
             SettingsLogonState.Text = "Verificando";
             AutomationProperties.SetName(SettingsLogonState, "Verificando");
             var enabled = await LogonLaunchService.IsEnabledAsync();
-            if (!enabled && LogonLaunchService.HasLegacyRunValue())
+            // Só uma leitura que respondeu "desativado" leva a escolha antiga para a tarefa.
+            if (enabled == false && LogonLaunchService.HasLegacyRunValue())
                 enabled = (await LogonLaunchService.SetEnabledAsync(true)).Enabled;
             ShowLogonLaunchState(enabled);
         }
@@ -145,13 +146,28 @@ public partial class MainWindow
         }
     }
 
-    private void ShowLogonLaunchState(bool enabled)
+    /// <summary>Sem leitura, o interruptor fica onde está e continua usável; a palavra ao lado não afirma nada.</summary>
+    private void ShowLogonLaunchState(bool? enabled)
+    {
+        SettingsLogonToggle.IsEnabled = true;
+        if (enabled is not { } value)
+        {
+            SettingsLogonState.Text = "Estado não lido";
+            AutomationProperties.SetName(SettingsLogonState, SettingsLogonState.Text);
+            return;
+        }
+        _synchronizingSettingsUi = true;
+        SettingsLogonToggle.IsChecked = value;
+        _synchronizingSettingsUi = false;
+        SetRowState(SettingsLogonState, value);
+    }
+
+    private void ShowLogonLaunchUnconfirmed(ToggleButton toggle, bool requested)
     {
         _synchronizingSettingsUi = true;
-        SettingsLogonToggle.IsChecked = enabled;
+        toggle.IsChecked = !requested;
         _synchronizingSettingsUi = false;
-        SettingsLogonToggle.IsEnabled = true;
-        SetRowState(SettingsLogonState, enabled);
+        ShowLogonLaunchState(null);
     }
 
     private async void SettingsLogonLaunch_Changed(object sender, RoutedEventArgs e)
@@ -164,9 +180,17 @@ public partial class MainWindow
         try
         {
             var result = await LogonLaunchService.SetEnabledAsync(enable);
-            ShowLogonLaunchState(result.Enabled);
+            // Sem releitura, o interruptor volta para o último estado lido: a alteração não foi confirmada.
+            if (result.Enabled is null) ShowLogonLaunchUnconfirmed(toggle, enable);
+            else ShowLogonLaunchState(result.Enabled);
             Notify(result.Message, !result.Success);
             if (result.Success) AppLogger.Info("Início com o Windows alterado.", new { result.Enabled });
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Error("Falha ao alterar o início com o Windows.", exception);
+            ShowLogonLaunchUnconfirmed(toggle, enable);
+            Notify("A alteração do início com o Windows não foi concluída.", true);
         }
         finally
         {

@@ -31,6 +31,7 @@ internal static class Program
         SettingsTests.Run(run);
         LibraryTests.Run(run);
         RepairTextTests.Run(run);
+        UninstallCommandTests.Run(run);
         RestorePointTests.Run(run);
         WriteCounterTests.Run(run);
         if (OperatingSystem.IsWindows()) WindowsTests.Run(run);

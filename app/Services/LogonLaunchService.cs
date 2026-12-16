@@ -3,7 +3,8 @@ using Microsoft.Win32;
 
 namespace DlrowOptimizer;
 
-public sealed record LogonLaunchResult(bool Success, bool Enabled, string Message);
+/// <summary><see cref="Enabled"/> é nulo quando o Agendador de Tarefas não respondeu à releitura.</summary>
+public sealed record LogonLaunchResult(bool Success, bool? Enabled, string Message);
 
 /// <summary>
 /// Abrir o Aetheris quando a pessoa entra no Windows.
@@ -21,12 +22,18 @@ public static class LogonLaunchService
 
     private const int TimeoutMs = 30_000;
 
-    /// <summary>Diz se a tarefa existe, está habilitada e aponta para este executável.</summary>
-    public static async Task<bool> IsEnabledAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Diz se a tarefa existe, está habilitada e aponta para este executável. Nulo quando a
+    /// consulta falhou: uma leitura que não aconteceu não vale como "desativado".
+    /// </summary>
+    public static async Task<bool?> IsEnabledAsync(CancellationToken cancellationToken = default)
     {
-        if (Environment.ProcessPath is not { Length: > 0 } executable) return false;
+        if (Environment.ProcessPath is not { Length: > 0 } executable) return null;
         var result = await ProcessRunner.RunPowerShellAsync(BuildQueryScript(executable), elevated: false, TimeoutMs, cancellationToken).ConfigureAwait(false);
-        return result.Success && result.Output.Contains("logon-task:on", StringComparison.Ordinal);
+        if (result.Success && result.Output.Contains("logon-task:on", StringComparison.Ordinal)) return true;
+        if (result.Success && result.Output.Contains("logon-task:off", StringComparison.Ordinal)) return false;
+        AppLogger.Warning("O Agendador de Tarefas não informou se o Aetheris abre ao entrar no Windows", result.FriendlyMessage);
+        return null;
     }
 
     /// <summary>
@@ -45,6 +52,8 @@ public static class LogonLaunchService
         if (!result.Success) AppLogger.Warning("O Agendador de Tarefas recusou a alteração do início com o Windows", result.FriendlyMessage);
 
         var now = await IsEnabledAsync(cancellationToken).ConfigureAwait(false);
+        if (now is null)
+            return new LogonLaunchResult(false, null, "O Agendador de Tarefas do Windows não respondeu. A alteração não foi confirmada.");
         if (now != enabled)
         {
             return new LogonLaunchResult(false, now, enabled

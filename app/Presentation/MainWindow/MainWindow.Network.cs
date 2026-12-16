@@ -173,11 +173,13 @@ public partial class MainWindow
     private async void ApplyDns_Click(object sender, RoutedEventArgs e)
     {
         if (DnsProfileCombo.SelectedItem is not DnsProfile profile) return;
-        await RunNetworkActionAsync($"Gravando o DNS {profile.Name}", () => _networkService.ApplyDnsAsync(profile));
+        await RunNetworkActionAsync($"Gravando o DNS {profile.Name}", () => _networkService.ApplyDnsAsync(profile),
+            state => state.Dns.Profile == profile, $"A leitura da rede não mostra o DNS {profile.Name} em uso.");
     }
 
     private async void RestoreDns_Click(object sender, RoutedEventArgs e) =>
-        await RunNetworkActionAsync("Voltando ao DNS automático", _networkService.RestoreDhcpAsync);
+        await RunNetworkActionAsync("Voltando ao DNS automático", _networkService.RestoreDhcpAsync,
+            state => state.Dns.Manual == false, "A leitura da rede ainda mostra um DNS definido manualmente.");
 
     private async void FlushDns_Click(object sender, RoutedEventArgs e) =>
         await RunNetworkActionAsync("Limpando o cache de nomes", _networkService.FlushDnsAsync);
@@ -202,8 +204,15 @@ public partial class MainWindow
         if (confirmed) await RunNetworkActionAsync("Redefinindo Winsock e TCP/IP", _networkService.ResetTcpStackAsync);
     }
 
-    /// <summary>Executa uma ação que mexe na rede, relê o estado e conta o resultado.</summary>
-    private async Task RunNetworkActionAsync(string activity, Func<Task<NetworkActionResult>> action)
+    /// <summary>
+    /// Executa uma ação que mexe na rede, relê o estado e conta o resultado. Com
+    /// <paramref name="confirms"/>, um sucesso só é anunciado se a releitura da tela concordar.
+    /// </summary>
+    private async Task RunNetworkActionAsync(
+        string activity,
+        Func<Task<NetworkActionResult>> action,
+        Func<NetworkState, bool>? confirms = null,
+        string notConfirmed = "")
     {
         if (_networkActionRunning || NetworkSwitches.Applying) return;
         _networkActionRunning = true;
@@ -226,6 +235,8 @@ public partial class MainWindow
         }
 
         await RefreshNetworkStateAsync();
+        if (result.Success && confirms is not null && _networkReadError is null && _networkState is { } state && !confirms(state))
+            result = NetworkActionResult.Fail(notConfirmed);
         var message = DescribeNetworkResult(result);
         Notify(message, !result.Success);
     }

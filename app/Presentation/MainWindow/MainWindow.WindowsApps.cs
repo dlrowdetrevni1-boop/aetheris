@@ -296,6 +296,12 @@ public partial class MainWindow
 
     // -------------------------------------------------------------------- ações
 
+    /// <summary>O que acontece depois do desinstalador, dito antes de a pessoa confirmar.</summary>
+    private const string UninstallCleanupNote =
+        "Quando o programa sai da lista do Windows, o Aetheris procura pastas com o nome exato dele. " +
+        "As da sua conta vão para a Lixeira; as que valem para todos os usuários, como em Arquivos de Programas, são apagadas. " +
+        "As chaves dele no Registro também são apagadas, com uma cópia guardada.";
+
     private async void UninstallInstalledApps_Click(object sender, RoutedEventArgs e)
     {
         if (_debloatOperationInProgress) return;
@@ -307,8 +313,8 @@ public partial class MainWindow
             this,
             single ? $"Desinstalar {selected[0].Name}?" : $"Desinstalar {selected.Count} aplicativos?",
             single
-                ? "O Windows abre o desinstalador do aplicativo. Ele pode pedir confirmação na própria janela."
-                : $"{ListNames(selected)}\n\nO Windows abre o desinstalador de cada um, na ordem. Alguns pedem confirmação na própria janela.",
+                ? $"O Windows abre o desinstalador do aplicativo. Ele pode pedir confirmação na própria janela.\n\n{UninstallCleanupNote}"
+                : $"{ListNames(selected)}\n\nO Windows abre o desinstalador de cada um, na ordem. Alguns pedem confirmação na própria janela.\n\n{UninstallCleanupNote}",
             "Desinstalar");
         if (!confirmed) return;
 
