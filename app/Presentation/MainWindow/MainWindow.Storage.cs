@@ -45,8 +45,9 @@ public partial class MainWindow
 
     /// <summary>
     /// Relê unidades e ajustes. Quando duas leituras se cruzam, vale a que começou por último.
+    /// Devolve verdadeiro só quando esta leitura terminou e chegou à tela.
     /// </summary>
-    private async Task RefreshStorageStatusAsync()
+    private async Task<bool> RefreshStorageStatusAsync()
     {
         var version = ++_storageReadVersion;
         StorageLoadingSpinner.Visibility = Visibility.Visible;
@@ -57,17 +58,20 @@ public partial class MainWindow
 
             var statusTask = _storageService.QueryStorageStatusAsync();
             var drives = await Task.Run(() => _storageService.GetSystemDrives());
-            if (version != _storageReadVersion) return;
+            if (version != _storageReadVersion) return false;
             StorageDrivesItemsControl.ItemsSource = drives;
             StorageDrivesEmptyText.Visibility = drives.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
             var status = await statusTask;
-            if (version == _storageReadVersion) ApplyStorageStatusToUi(status);
+            if (version != _storageReadVersion) return false;
+            ApplyStorageStatusToUi(status);
+            return true;
         }
         catch (Exception exception)
         {
             AppLogger.Warning("Falha ao ler o armazenamento", exception.Message);
             SetStatus($"O armazenamento não foi lido: {exception.Message}");
+            return false;
         }
         finally
         {
@@ -102,8 +106,8 @@ public partial class MainWindow
 
     private async void RefreshStorage_Click(object sender, RoutedEventArgs e)
     {
-        await RefreshStorageStatusAsync();
-        SetStatus("Armazenamento lido de novo");
+        // Uma leitura que falhou já deixou o motivo na linha de estado.
+        if (await RefreshStorageStatusAsync()) SetStatus("Armazenamento lido de novo");
     }
 
     private async void StorageTrim_Click(object sender, RoutedEventArgs e)
@@ -146,11 +150,9 @@ public partial class MainWindow
         SetRowBusy(row.State, enable);
         try
         {
+            // A frase do serviço diz o que foi gravado e conferido, inclusive se o padrão voltou.
             var result = await row.ApplyAsync(enable);
-            var message = result.Success
-                ? enable ? $"{title}: aplicado e conferido no Windows." : $"{title}: o padrão do Windows voltou."
-                : $"{title}: {result.Message}";
-            Notify(message, !result.Success);
+            Notify(result.Message, !result.Success);
         }
         catch (Exception exception)
         {

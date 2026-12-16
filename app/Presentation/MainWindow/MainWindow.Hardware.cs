@@ -118,7 +118,8 @@ public partial class MainWindow
 
     private async void ApplyProcessor_Click(object sender, RoutedEventArgs e) => await HardwareSwitches.ApplyAsync(ProcessorSwitches);
 
-    private async Task RefreshComponentsOverviewAsync()
+    /// <summary>Lê a visão geral de Componentes. Devolve falso quando a leitura falhou e o motivo já está na linha de estado.</summary>
+    private async Task<bool> RefreshComponentsOverviewAsync()
     {
         try
         {
@@ -147,34 +148,44 @@ public partial class MainWindow
                 ComponentsMemoryStatusText.Text = "Não confirmada";
             }
 
-            var drives = DriveInfo.GetDrives()
-                .Where(drive => drive.IsReady && drive.DriveType == DriveType.Fixed && drive.TotalSize > 0)
-                .OrderByDescending(drive => drive.TotalSize)
-                .ToArray();
-
-            var systemDrive = drives.FirstOrDefault(drive =>
-                string.Equals(drive.Name, Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase))
-                ?? drives.FirstOrDefault();
-
-            if (systemDrive is not null)
+            // Fora da thread da interface, e o tipo antes de IsReady: perguntar a uma unidade de
+            // rede fora do ar ou a um leitor de disco vazio se está pronto pode demorar segundos.
+            var systemDrive = await Task.Run(() =>
             {
-                var freePercent = systemDrive.AvailableFreeSpace * 100d / systemDrive.TotalSize;
-                ComponentsStorageText.Text = $"{systemDrive.Name.TrimEnd('\\')} com {freePercent:N0}% livre";
-                ComponentsStorageStatusText.Text = freePercent < 10 ? "Pouco espaço livre" : "Espaço disponível";
+                var drives = DriveInfo.GetDrives()
+                    .Where(drive => drive.DriveType == DriveType.Fixed && drive.IsReady && drive.TotalSize > 0)
+                    .OrderByDescending(drive => drive.TotalSize)
+                    .ToArray();
+                var system = drives.FirstOrDefault(drive =>
+                    string.Equals(drive.Name, Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase))
+                    ?? drives.FirstOrDefault();
+                return system is null ? ((string Name, double FreePercent)?)null : (system.Name, system.AvailableFreeSpace * 100d / system.TotalSize);
+            });
+
+            if (systemDrive is { } found)
+            {
+                ComponentsStorageText.Text = $"{found.Name.TrimEnd('\\')} com {found.FreePercent:N0}% livre";
+                ComponentsStorageStatusText.Text = found.FreePercent < 10 ? "Pouco espaço livre" : "Espaço disponível";
             }
             else
             {
                 ComponentsStorageText.Text = "Nenhum volume";
                 ComponentsStorageStatusText.Text = "Não confirmado";
             }
+            return true;
         }
         catch (Exception exception)
         {
+            AppLogger.Warning("Falha ao ler a visão geral dos componentes", exception.Message);
+            // Um nome que a leitura não alcançou não fica dizendo "Lendo" para sempre.
+            foreach (var name in new[] { ComponentsCpuNameText, ComponentsGpuNameText, ComponentsMemoryText, ComponentsStorageText })
+                if (name.Text == "Lendo") name.Text = "Não disponível";
             ComponentsCpuStatusText.Text = "Leitura indisponível";
             ComponentsGpuStatusText.Text = "Leitura indisponível";
             ComponentsMemoryStatusText.Text = "Leitura indisponível";
             ComponentsStorageStatusText.Text = "Leitura indisponível";
             SetStatus($"Os componentes não foram lidos: {exception.Message}");
+            return false;
         }
     }
 
@@ -188,7 +199,13 @@ public partial class MainWindow
             _hardwareTelemetryService.SetProfile(_hardwareProfile);
             UpdateGpuDetectionUi(_hardwareProfile);
             await RefreshHardwareStateAsync();
-            await RefreshComponentsOverviewAsync();
+            // A frase neutra só vale quando as duas leituras deram certo; senão fica o motivo da falha.
+            if (!await RefreshComponentsOverviewAsync()) return;
+            if (_hardwareReadError is { } error)
+            {
+                SetStatus($"Os componentes não foram lidos: {error}");
+                return;
+            }
             SetStatus("Componentes lidos de novo. Nada foi alterado.");
         }
         catch (Exception exception)

@@ -109,7 +109,9 @@ public partial class MainWindow
     {
         try
         {
-            var drive = DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.Name.Equals(Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase));
+            // O nome antes de IsReady: só a unidade do sistema é consultada, nunca uma de rede ou um leitor vazio.
+            var root = Path.GetPathRoot(Environment.SystemDirectory);
+            var drive = DriveInfo.GetDrives().FirstOrDefault(d => d.Name.Equals(root, StringComparison.OrdinalIgnoreCase) && d.IsReady);
             if (drive is null || drive.TotalSize <= 0) return "indisponível";
             var free = drive.AvailableFreeSpace / 1024d / 1024d / 1024d;
             var total = drive.TotalSize / 1024d / 1024d / 1024d;

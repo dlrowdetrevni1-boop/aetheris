@@ -14,11 +14,15 @@ public sealed record HardwareTelemetrySnapshot(
 
 public sealed class HardwareTelemetryService : IDisposable
 {
+    /// <summary>Intervalo mínimo entre duas listagens dos contadores de GPU, que custam mais que a leitura.</summary>
+    private const long GpuCounterRefreshMs = 10_000;
+
     private readonly object _gate = new();
-    private PerformanceCounter[] _gpuCounters = Array.Empty<PerformanceCounter>();
+    private readonly Dictionary<string, PerformanceCounter> _gpuCounters = new(StringComparer.OrdinalIgnoreCase);
+    private long _gpuCountersRefreshDue;
     private HardwareProfile? _profile;
     private string _cpuClock = "Não disponível";
-    private bool _staticRead, _gpuReadFailed, _disposed;
+    private bool _staticRead, _disposed;
 
     public void SetProfile(HardwareProfile profile)
     {
@@ -64,19 +68,34 @@ public sealed class HardwareTelemetryService : IDisposable
         finally { _staticRead = true; }
     }
 
+    /// <summary>
+    /// Os contadores 3D do "GPU Engine" são por processo: um jogo aberto depois cria uma instância
+    /// nova e a de um processo encerrado some. A lista é refeita no máximo a cada 10 s; os
+    /// contadores que continuam valendo são mantidos, para a leitura não recomeçar do zero.
+    /// </summary>
     private void EnsureGpuCounters()
     {
-        if (_gpuReadFailed || _gpuCounters.Length > 0) return;
+        var now = Environment.TickCount64;
+        if (now < _gpuCountersRefreshDue) return;
+        _gpuCountersRefreshDue = now + GpuCounterRefreshMs;
         try
         {
             var category = new PerformanceCounterCategory("GPU Engine");
             var instances = category.GetInstanceNames()
                 .Where(x => x.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase);
-            _gpuCounters = instances.Select(CreateGpuCounter).Where(x => x is not null).Cast<PerformanceCounter>().ToArray();
-            if (_gpuCounters.Length == 0) _gpuReadFailed = true;
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var gone in _gpuCounters.Keys.Where(x => !instances.Contains(x)).ToArray())
+            {
+                _gpuCounters[gone].Dispose();
+                _gpuCounters.Remove(gone);
+            }
+            foreach (var instance in instances)
+            {
+                if (!_gpuCounters.ContainsKey(instance) && CreateGpuCounter(instance) is { } counter)
+                    _gpuCounters[instance] = counter;
+            }
         }
-        catch { _gpuReadFailed = true; DisposeGpuCounters(); }
+        catch { DisposeGpuCounters(); }
     }
 
     private static PerformanceCounter? CreateGpuCounter(string instance)
@@ -90,23 +109,34 @@ public sealed class HardwareTelemetryService : IDisposable
         catch { return null; }
     }
 
+    /// <summary>
+    /// Soma os contadores um a um. O de um processo que acabou de fechar falha sozinho e sai da
+    /// lista; a leitura vale quando ao menos um contador respondeu.
+    /// </summary>
     private double ReadGpuUsage(out bool available)
     {
         available = false;
-        if (_gpuCounters.Length == 0) return 0;
-        try
+        double value = 0;
+        foreach (var (instance, counter) in _gpuCounters.ToArray())
         {
-            var value = _gpuCounters.Sum(x => Math.Max(0, x.NextValue()));
-            available = true;
-            return Math.Clamp(value, 0, 100);
+            try
+            {
+                value += Math.Max(0, counter.NextValue());
+                available = true;
+            }
+            catch
+            {
+                counter.Dispose();
+                _gpuCounters.Remove(instance);
+            }
         }
-        catch { return 0; }
+        return available ? Math.Clamp(value, 0, 100) : 0;
     }
 
     private void DisposeGpuCounters()
     {
-        foreach (var counter in _gpuCounters) counter.Dispose();
-        _gpuCounters = Array.Empty<PerformanceCounter>();
+        foreach (var counter in _gpuCounters.Values) counter.Dispose();
+        _gpuCounters.Clear();
     }
 
     public void Dispose()

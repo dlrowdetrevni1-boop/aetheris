@@ -42,10 +42,12 @@ public sealed class StorageService
                 if (trimVal is int tv) trimEnabled = (tv == 0);
                 else if (trimVal is long tlv) trimEnabled = (tlv == 0);
 
-                // Desde o Windows 10 1803 o valor traz o modo nos bits altos (0x80000000 | n);
-                // em qualquer formato, é o bit 0 que diz se o registro de acesso está desativado.
+                // Desde o Windows 10 1803 o valor traz uma marca no bit alto (0x80000000 | n). No n,
+                // o bit 1 diz que o Windows decide sozinho (o padrão) e o bit 0 que o registro de
+                // acesso está desativado. O ajuste só conta como aplicado quando foi o usuário que
+                // desativou: 1, com ou sem a marca.
                 var lastAccessVal = fsKey.GetValue("NtfsDisableLastAccessUpdate");
-                if (lastAccessVal is int lav) disableLastAccess = (lav & 1) == 1;
+                if (lastAccessVal is int lav) disableLastAccess = (lav & 3) == 1;
 
                 // 1 desativa em todos os volumes. 2, o padrão, e 3 deixam a decisão por volume.
                 var dot3Val = fsKey.GetValue("NtfsDisable8dot3NameCreation");
@@ -78,7 +80,7 @@ public sealed class StorageService
         // 1. Consulta inicial síncrona instantânea via Registro
         var fastStatus = GetFastStorageStatus();
 
-        // 2. Se puder consultar fsutil em background sem travar com timeout rígido de 1.5s
+        // 2. Só a reserva de armazenamento é confirmada por uma ferramenta, em segundo plano.
         return await Task.Run(async () =>
         {
             var trimEnabled = fastStatus.TrimEnabled;
@@ -88,15 +90,9 @@ public sealed class StorageService
 
             try
             {
-                // Query TRIM (DisableDeleteNotify = 0 significa TRIM ativado)
-                var trimQuery = await ProcessRunner.RunCommandAsync("fsutil.exe", "behavior query DisableDeleteNotify", elevated: false, timeoutMs: 1500, cancellationToken: cancellationToken);
-                if (trimQuery.Started && !string.IsNullOrWhiteSpace(trimQuery.Combined))
-                {
-                    trimEnabled = trimQuery.Combined.Contains("= 0") || trimQuery.Combined.Contains("DisableDeleteNotify = 0");
-                }
-
-                // Último acesso e nomes 8.3 ficam com a leitura do Registro, que é onde o fsutil
-                // grava: o texto que ele imprime muda entre versões e idiomas do Windows.
+                // TRIM, último acesso e nomes 8.3 ficam com a leitura do Registro, que é onde o fsutil
+                // grava: o texto que ele imprime muda entre versões e idiomas do Windows, e a consulta
+                // do TRIM mistura a linha do NTFS com a do ReFS.
 
                 // Reserva de armazenamento: o DISM é a ferramenta documentada e /English fixa o
                 // idioma da resposta. Sem resposta a tempo, vale o valor do Registro.
@@ -109,7 +105,7 @@ public sealed class StorageService
             }
             catch (Exception ex)
             {
-                AppLogger.Warning("Falha ao refinar parâmetros via fsutil (mantendo valores do Registro)", ex.Message);
+                AppLogger.Warning("Falha ao confirmar a reserva de armazenamento via DISM (mantendo o valor do Registro)", ex.Message);
             }
 
             return new StorageStatus(
@@ -230,6 +226,18 @@ public sealed class StorageService
         return list;
     }
 
+    /// <summary>
+    /// Devolve o valor que havia antes de uma alteração recusada ou não confirmada e diz, no fim da frase de
+    /// falha, se a volta deu certo. Uma volta que falha fica no log.
+    /// </summary>
+    private static string RestoreAfterFailure(string path, string valueName, int? original)
+    {
+        var restore = RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
+        if (restore.Success) return "; o valor anterior foi restaurado.";
+        AppLogger.Warning($"O valor anterior de {valueName} não foi restaurado", restore.Message);
+        return "; o valor anterior não pôde ser restaurado.";
+    }
+
     public async Task<TweakResult> EnableTrimAsync()
     {
         const string path = @"SYSTEM\CurrentControlSet\Control\FileSystem";
@@ -239,27 +247,32 @@ public sealed class StorageService
             var original = RegistryService.ReadDword(Registry.LocalMachine, path, "DisableDeleteNotify");
             var write = RegistryService.SetDword(Registry.LocalMachine, path, "DisableDeleteNotify", 0);
             if (!write.Success)
-                return new TweakResult(false, $"Não foi possível gravar a configuração de TRIM: {write.Message}");
+            {
+                AppLogger.Warning("Falha ao gravar DisableDeleteNotify", write.Message);
+                return new TweakResult(false, "O TRIM não foi ativado: o Windows não aceitou a gravação da configuração.");
+            }
 
             var command = await ProcessRunner.RunCommandAsync("fsutil.exe", "behavior set DisableDeleteNotify 0", elevated: true, timeoutMs: 3000);
             if (!command.Success)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, "DisableDeleteNotify", original);
-                return new TweakResult(false, $"O Windows não confirmou a ativação do TRIM: {command.FriendlyMessage}");
+                var restored = RestoreAfterFailure(path, "DisableDeleteNotify", original);
+                AppLogger.Warning("fsutil recusou DisableDeleteNotify 0", command.FriendlyMessage);
+                return new TweakResult(false, "O Windows recusou a ativação do TRIM" + restored);
             }
 
             var verified = RegistryService.ReadDword(Registry.LocalMachine, path, "DisableDeleteNotify");
             if (verified != 0)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, "DisableDeleteNotify", original);
-                return new TweakResult(false, $"A verificação do TRIM falhou: DisableDeleteNotify={verified?.ToString() ?? "ausente"}.");
+                var restored = RestoreAfterFailure(path, "DisableDeleteNotify", original);
+                AppLogger.Warning("Verificação do TRIM falhou", $"DisableDeleteNotify={verified?.ToString() ?? "ausente"}");
+                return new TweakResult(false, "O Windows não confirmou a ativação do TRIM" + restored);
             }
 
             return new TweakResult(true, "TRIM ativado e conferido no Windows.");
         }
         catch (Exception ex)
         {
-            return new TweakResult(false, $"Erro ao habilitar TRIM: {ex.Message}");
+            return new TweakResult(false, $"O TRIM não foi ativado: {ex.Message}");
         }
     }
 
@@ -273,13 +286,13 @@ public sealed class StorageService
 
             // defrag /L executa re-TRIM no SSD
             var res = await ProcessRunner.RunCommandAsync("defrag.exe", $"{target} /L /O /U", elevated: true, timeoutMs: 60_000);
-            return res.Success
-                ? new TweakResult(true, $"TRIM concluído na unidade {target}.")
-                : new TweakResult(false, $"O TRIM não foi concluído: {res.FriendlyMessage}");
+            if (res.Success) return new TweakResult(true, $"TRIM concluído na unidade {target}.");
+            AppLogger.Warning($"defrag {target} /L falhou", res.FriendlyMessage);
+            return new TweakResult(false, $"O TRIM da unidade {target} não foi concluído.");
         }
         catch (Exception ex)
         {
-            return new TweakResult(false, $"Erro ao otimizar unidade: {ex.Message}");
+            return new TweakResult(false, $"A unidade não foi otimizada: {ex.Message}");
         }
     }
 
@@ -290,33 +303,42 @@ public sealed class StorageService
         try
         {
             ProcessRunner.EnsureAdministrator();
-            var value = disable ? 1 : 0;
+            // 1 desativa o registro de acesso e deixa a decisão com o usuário. Ao desfazer volta o
+            // padrão do Windows desde o 10 1803, 2, em que o próprio Windows decide por volume; 0
+            // ligaria o registro em todos os volumes, o que não era o padrão.
+            var value = disable ? 1 : 2;
             var original = RegistryService.ReadDword(Registry.LocalMachine, path, valueName);
             var write = RegistryService.SetDword(Registry.LocalMachine, path, valueName, value);
-            if (!write.Success) return new TweakResult(false, $"Não foi possível gravar {valueName}: {write.Message}");
+            if (!write.Success)
+            {
+                AppLogger.Warning($"Falha ao gravar {valueName}", write.Message);
+                return new TweakResult(false, "O registro de último acesso não foi alterado: o Windows não aceitou a gravação.");
+            }
 
             var command = await ProcessRunner.RunCommandAsync("fsutil.exe", $"behavior set disablelastaccess {value}", elevated: true, timeoutMs: 3000);
             if (!command.Success)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
-                return new TweakResult(false, $"O Windows recusou a configuração de LastAccess: {command.FriendlyMessage}");
+                var restored = RestoreAfterFailure(path, valueName, original);
+                AppLogger.Warning($"fsutil recusou disablelastaccess {value}", command.FriendlyMessage);
+                return new TweakResult(false, "O Windows recusou a alteração do registro de último acesso" + restored);
             }
 
-            // O fsutil regrava o valor com o modo nos bits altos; a conferência olha só o bit 0.
+            // O fsutil regrava o valor com a marca no bit alto; a conferência olha só o modo e o estado.
             var verified = RegistryService.ReadDword(Registry.LocalMachine, path, valueName);
-            if (verified is null || (verified.Value & 1) != value)
+            if (verified is null || (verified.Value & 3) != value)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
-                return new TweakResult(false, $"A verificação de {valueName} falhou; o valor original foi restaurado.");
+                var restored = RestoreAfterFailure(path, valueName, original);
+                AppLogger.Warning($"Verificação de {valueName} falhou", $"{valueName}={verified?.ToString() ?? "ausente"}");
+                return new TweakResult(false, "O Windows não confirmou a alteração do registro de último acesso" + restored);
             }
 
             return new TweakResult(true, disable
                 ? "Registro de último acesso desativado e conferido no Windows."
-                : "Registro de último acesso reativado e conferido no Windows.");
+                : "Registro de último acesso de volta ao padrão do Windows.");
         }
         catch (Exception ex)
         {
-            return new TweakResult(false, $"Erro ao configurar disablelastaccess: {ex.Message}");
+            return new TweakResult(false, $"O registro de último acesso não foi alterado: {ex.Message}");
         }
     }
 
@@ -332,19 +354,25 @@ public sealed class StorageService
             var value = disable ? 1 : 2;
             var original = RegistryService.ReadDword(Registry.LocalMachine, path, valueName);
             var write = RegistryService.SetDword(Registry.LocalMachine, path, valueName, value);
-            if (!write.Success) return new TweakResult(false, $"Não foi possível gravar {valueName}: {write.Message}");
+            if (!write.Success)
+            {
+                AppLogger.Warning($"Falha ao gravar {valueName}", write.Message);
+                return new TweakResult(false, "Os nomes curtos 8.3 não foram alterados: o Windows não aceitou a gravação.");
+            }
 
             var command = await ProcessRunner.RunCommandAsync("fsutil.exe", $"behavior set disable8dot3 {value}", elevated: true, timeoutMs: 3000);
             if (!command.Success)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
-                return new TweakResult(false, $"O Windows recusou a configuração 8.3: {command.FriendlyMessage}");
+                var restored = RestoreAfterFailure(path, valueName, original);
+                AppLogger.Warning($"fsutil recusou disable8dot3 {value}", command.FriendlyMessage);
+                return new TweakResult(false, "O Windows recusou a alteração dos nomes curtos 8.3" + restored);
             }
 
             if (RegistryService.ReadDword(Registry.LocalMachine, path, valueName) != value)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
-                return new TweakResult(false, $"A verificação de {valueName} falhou; o valor original foi restaurado.");
+                var restored = RestoreAfterFailure(path, valueName, original);
+                AppLogger.Warning($"Verificação de {valueName} falhou");
+                return new TweakResult(false, "O Windows não confirmou a alteração dos nomes curtos 8.3" + restored);
             }
 
             return new TweakResult(true, disable
@@ -353,7 +381,7 @@ public sealed class StorageService
         }
         catch (Exception ex)
         {
-            return new TweakResult(false, $"Erro ao configurar disable8dot3: {ex.Message}");
+            return new TweakResult(false, $"Os nomes curtos 8.3 não foram alterados: {ex.Message}");
         }
     }
 
@@ -367,23 +395,29 @@ public sealed class StorageService
             var value = disable ? 0 : 1;
             var original = RegistryService.ReadDword(Registry.LocalMachine, path, valueName);
             var write = RegistryService.SetDword(Registry.LocalMachine, path, valueName, value);
-            if (!write.Success) return new TweakResult(false, $"Não foi possível gravar {valueName}: {write.Message}");
+            if (!write.Success)
+            {
+                AppLogger.Warning($"Falha ao gravar {valueName}", write.Message);
+                return new TweakResult(false, "A reserva de armazenamento não foi alterada: o Windows não aceitou a gravação.");
+            }
 
             // O DISM é o caminho documentado pela Microsoft, do Windows 10 2004 em diante.
             var state = disable ? "Disabled" : "Enabled";
             var command = await ProcessRunner.RunCommandAsync("DISM.exe", $"/Online /English /Set-ReservedStorageState /State:{state}", elevated: true, timeoutMs: 120_000);
             if (!command.Success)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
+                var restored = RestoreAfterFailure(path, valueName, original);
+                AppLogger.Warning($"DISM recusou /Set-ReservedStorageState /State:{state}", command.FriendlyMessage);
                 return new TweakResult(false, command.Combined.Contains("reserved storage is in use", StringComparison.OrdinalIgnoreCase)
                     ? "O Windows está usando a reserva agora, em geral por causa de uma atualização. Tente de novo depois de reiniciar."
-                    : $"O Windows recusou a alteração da reserva de armazenamento: {command.FriendlyMessage}");
+                    : "O Windows recusou a alteração da reserva de armazenamento" + restored);
             }
 
             if (RegistryService.ReadDword(Registry.LocalMachine, path, valueName) != value)
             {
-                RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
-                return new TweakResult(false, $"A verificação de {valueName} falhou; o valor original foi restaurado.");
+                var restored = RestoreAfterFailure(path, valueName, original);
+                AppLogger.Warning($"Verificação de {valueName} falhou");
+                return new TweakResult(false, "O Windows não confirmou a alteração da reserva de armazenamento" + restored);
             }
 
             return new TweakResult(true, disable
@@ -392,7 +426,7 @@ public sealed class StorageService
         }
         catch (Exception ex)
         {
-            return new TweakResult(false, $"Erro ao alternar reserva de armazenamento: {ex.Message}");
+            return new TweakResult(false, $"A reserva de armazenamento não foi alterada: {ex.Message}");
         }
     }
 }

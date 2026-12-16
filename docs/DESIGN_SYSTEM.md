@@ -76,9 +76,9 @@ Nenhum texto da interface usa tamanho fora desta escala; o texto de console (`Mo
 - O estado mostrado é sempre o que foi lido do Windows depois da ação, não o que foi pedido.
 
 ## Movimento
-- Troca de tela: a tela nova aparece em 180 ms e sobe 6 px. Troca de aba, véu das caixas de diálogo e lista da busca seguem a mesma curva de saída suave.
+- Troca de tela: a tela nova aparece em 180 ms e sobe 6 px em 220 ms. Troca de aba, véu das caixas de diálogo e lista da busca seguem a mesma curva de saída suave.
 - O resultado de uma ação chega com um aceno de 260 ms na linha de estado.
-- Controles respondem em 120 a 160 ms: lavagem de cor sob o ponteiro, o botão cede 2% ao ser pressionado, o polegar do interruptor desliza.
+- Controles respondem na hora: a lavagem de cor sob o ponteiro entra em 120 ms e sai em 180 ms, o botão cede 2% em 80 ms ao ser pressionado e volta em 140 ms, o polegar do interruptor desliza em 160 ms.
 - Com as animações desativadas no Windows (`SystemParameters.ClientAreaAnimation`), as trocas de tela e de aba, o véu, a lista da busca e o aceno acontecem sem movimento. As respostas curtas dos controles continuam.
 - Sem sombras pesadas, sem gradientes decorativos, sem efeito que mova o texto vizinho. Preferir `RenderTransform` para o que não precisa mudar o layout.
 
