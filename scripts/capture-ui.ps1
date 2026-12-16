@@ -963,6 +963,13 @@ try {
         if ($report) {
             Write-Host "Relatório exportado: $($report.FullName)"
             Get-Content $report.FullName -Encoding UTF8 | Select-Object -First 90 | ForEach-Object { Write-Host "  | $_" }
+            # O atraso dos menus do relatório vem da mesma leitura do seletor de Personalização.
+            # Sem o valor no Registro, vale o padrão do Windows, 400 ms.
+            $delayInRegistry = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').MenuShowDelay
+            $delayExpected = if ($null -eq $delayInRegistry) { '400 ms' } else { "$delayInRegistry ms" }
+            $delayLine = Get-Content $report.FullName -Encoding UTF8 | Where-Object { $_ -like '* Atraso dos menus' } | Select-Object -First 1
+            if (-not $delayLine) { throw 'O relatório não traz a linha do atraso dos menus.' }
+            if ($delayLine.Trim() -notlike "$delayExpected *") { throw "O relatório diz '$($delayLine.Trim())' e o Registro tem MenuShowDelay='$delayInRegistry'." }
         }
         else { Write-Host 'Aviso: nenhum relatório de diagnóstico foi encontrado na pasta de dados.' }
     }

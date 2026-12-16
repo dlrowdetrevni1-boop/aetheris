@@ -3,7 +3,6 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
-using Microsoft.Win32;
 
 namespace DlrowOptimizer;
 
@@ -152,7 +151,7 @@ public partial class MainWindow
             {
                 if (!statuses.TryGetValue(option.Key, out var status)) continue;
                 var state = option.Key == MenuDelayOption && status.Available
-                    ? DescribeMenuDelay()
+                    ? DescribeMenuDelay(status.Value)
                     : DescribeTweakState(status.Available, status.Enabled);
                 tweaks.Add(new DiagnosticTweak($"{name}/{option.Key}", name, option.Title, status.Available, status.Enabled, state));
             }
@@ -164,14 +163,12 @@ public partial class MainWindow
     private static string DescribeTweakState(bool available, bool enabled) =>
         !available ? "indisponível" : enabled ? "ativado" : "desativado";
 
-    /// <summary>O atraso dos menus é um tempo, não um interruptor: o relatório mostra o valor gravado.</summary>
-    private static string DescribeMenuDelay()
-    {
-        var value = RegistryService.ReadString(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay");
-        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds)
-            ? DisplayCulture.Format($"{milliseconds} ms")
-            : "padrão do Windows";
-    }
+    /// <summary>
+    /// O atraso dos menus é um tempo, não um interruptor: o relatório mostra o mesmo valor que o
+    /// seletor da aba Personalização, vindo da mesma leitura.
+    /// </summary>
+    private static string DescribeMenuDelay(int? milliseconds) =>
+        milliseconds is { } value ? DisplayCulture.Format($"{value} ms") : "não lido";
 
     /// <summary>Quantos ajustes mudaram desde o estado guardado; nulo quando não há estado guardado.</summary>
     private static async Task<string?> DescribeBaselineChangesAsync(IReadOnlyList<DiagnosticTweak> tweaks)
