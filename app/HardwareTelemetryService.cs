@@ -14,12 +14,16 @@ public sealed record HardwareTelemetrySnapshot(
 
 public sealed class HardwareTelemetryService : IDisposable
 {
-    /// <summary>Intervalo mínimo entre duas listagens dos contadores de GPU, que custam mais que a leitura.</summary>
-    private const long GpuCounterRefreshMs = 10_000;
+    /// <summary>Os motores 3D de cada processo; o curinga pega também os processos abertos depois.</summary>
+    private const string GpuCounterPath = @"\GPU Engine(*engtype_3D)\Utilization Percentage";
+
+    /// <summary>Espera antes de pedir de novo a consulta da placa de vídeo que o Windows recusou.</summary>
+    private const long GpuQueryRetryMs = 60_000;
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, PerformanceCounter> _gpuCounters = new(StringComparer.OrdinalIgnoreCase);
-    private long _gpuCountersRefreshDue;
+    private PdhWildcardCounter? _gpuCounter;
+    private long _gpuQueryRetryDue;
+    private uint _gpuLastFailure;
     private HardwareProfile? _profile;
     private string _cpuClock = "Não disponível";
     private bool _staticRead, _disposed;
@@ -40,7 +44,6 @@ public sealed class HardwareTelemetryService : IDisposable
         {
             if (_disposed) return HardwareTelemetrySnapshot.Empty;
             if (!_staticRead) ReadStaticHardware();
-            EnsureGpuCounters();
             var gpuUsage = ReadGpuUsage(out var available);
             var profile = _profile ?? HardwareProfile.Desconhecido;
             return new HardwareTelemetrySnapshot(profile.CpuName, _cpuClock, "Não exposta pelo Windows",
@@ -69,74 +72,43 @@ public sealed class HardwareTelemetryService : IDisposable
     }
 
     /// <summary>
-    /// Os contadores 3D do "GPU Engine" são por processo: um jogo aberto depois cria uma instância
-    /// nova e a de um processo encerrado some. A lista é refeita no máximo a cada 10 s; os
-    /// contadores que continuam valendo são mantidos, para a leitura não recomeçar do zero.
-    /// </summary>
-    private void EnsureGpuCounters()
-    {
-        var now = Environment.TickCount64;
-        if (now < _gpuCountersRefreshDue) return;
-        _gpuCountersRefreshDue = now + GpuCounterRefreshMs;
-        try
-        {
-            var category = new PerformanceCounterCategory("GPU Engine");
-            var instances = category.GetInstanceNames()
-                .Where(x => x.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var gone in _gpuCounters.Keys.Where(x => !instances.Contains(x)).ToArray())
-            {
-                _gpuCounters[gone].Dispose();
-                _gpuCounters.Remove(gone);
-            }
-            foreach (var instance in instances)
-            {
-                if (!_gpuCounters.ContainsKey(instance) && CreateGpuCounter(instance) is { } counter)
-                    _gpuCounters[instance] = counter;
-            }
-        }
-        catch { DisposeGpuCounters(); }
-    }
-
-    private static PerformanceCounter? CreateGpuCounter(string instance)
-    {
-        try
-        {
-            var counter = new PerformanceCounter("GPU Engine", "Utilization Percentage", instance, readOnly: true);
-            _ = counter.NextValue();
-            return counter;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>
-    /// Soma os contadores um a um. O de um processo que acabou de fechar falha sozinho e sai da
-    /// lista; a leitura vale quando ao menos um contador respondeu.
+    /// Soma o uso dos motores 3D de todos os processos numa coleta só por leitura, por mais processos
+    /// que usem a placa. A primeira coleta, e a primeira de um processo novo, ainda não têm taxa: a
+    /// leitura vale quando ao menos um motor tem valor.
     /// </summary>
     private double ReadGpuUsage(out bool available)
     {
         available = false;
-        double value = 0;
-        foreach (var (instance, counter) in _gpuCounters.ToArray())
+        if (!EnsureGpuCounter()) return 0;
+        var engines = _gpuCounter!.Collect(out var status);
+        if (engines is null)
         {
-            try
-            {
-                value += Math.Max(0, counter.NextValue());
-                available = true;
-            }
-            catch
-            {
-                counter.Dispose();
-                _gpuCounters.Remove(instance);
-            }
+            // A leitura roda a cada segundo: o registro anota a falha uma vez, não a cada leitura.
+            if (status != _gpuLastFailure) Trace.WriteLine($"[dlrow] Leitura da placa de vídeo falhou: 0x{status:X8}");
+            _gpuLastFailure = status;
+            return 0;
+        }
+        _gpuLastFailure = 0;
+        double value = 0;
+        foreach (var engine in engines)
+        {
+            if (engine.Value is not double usage) continue;
+            value += Math.Max(0, usage);
+            available = true;
         }
         return available ? Math.Clamp(value, 0, 100) : 0;
     }
 
-    private void DisposeGpuCounters()
+    /// <summary>Abre a consulta na primeira leitura; recusada, tenta de novo depois de um minuto.</summary>
+    private bool EnsureGpuCounter()
     {
-        foreach (var counter in _gpuCounters.Values) counter.Dispose();
-        _gpuCounters.Clear();
+        if (_gpuCounter is not null) return true;
+        var now = Environment.TickCount64;
+        if (now < _gpuQueryRetryDue) return false;
+        _gpuQueryRetryDue = now + GpuQueryRetryMs;
+        _gpuCounter = PdhWildcardCounter.Open(GpuCounterPath, out var status);
+        if (_gpuCounter is null) Trace.WriteLine($"[dlrow] O Windows recusou a consulta da placa de vídeo: 0x{status:X8}");
+        return _gpuCounter is not null;
     }
 
     public void Dispose()
@@ -145,7 +117,8 @@ public sealed class HardwareTelemetryService : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            DisposeGpuCounters();
+            _gpuCounter?.Dispose();
+            _gpuCounter = null;
         }
     }
 }

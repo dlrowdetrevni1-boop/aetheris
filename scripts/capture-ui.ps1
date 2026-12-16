@@ -655,6 +655,16 @@ try {
     # Duas medições seguidas: a primeira ainda pode pegar o fim do trabalho de abertura.
     Measure-IdleCpu 'na tela inicial, logo depois de abrir'
     Measure-IdleCpu 'na tela inicial, cinco segundos depois'
+    # O uso da placa de vídeo na tela inicial sai de uma consulta só ao Windows. Onde ele lista
+    # motores 3D, a tela precisa mostrar um número depois desses segundos, não n/d.
+    try {
+        $gpuText = Read-Text 'HomeGpuUsage'
+        $engines = @((Get-Counter -ListSet 'GPU Engine' -ErrorAction SilentlyContinue).PathsWithInstances |
+            Where-Object { $_ -like '*engtype_3D)\Utilization Percentage' }).Count
+        Write-Host "Placa de vídeo na tela inicial: '$gpuText'; o Windows lista $engines motor(es) 3D."
+        if ($engines -gt 0 -and $gpuText -notmatch '^\d+%$') { throw "O Windows lista motores 3D, e a tela inicial mostra '$gpuText' para a placa de vídeo." }
+    }
+    catch { Add-Failure 'placa-de-video-inicio' $_ }
     $pages = [ordered]@{
         '01-inicio'         = 'Início'
         '02-componentes'    = 'Componentes'
