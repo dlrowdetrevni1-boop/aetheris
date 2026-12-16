@@ -143,7 +143,9 @@ try {
     }
 
     # Filtro de uma lista longa: o texto digitado precisa aparecer no campo e reduzir a lista.
-    Open-Step 'Debloat' 1800
+    # A tela guarda a aba em que ficou, então a de aplicativos é reaberta antes de procurar o campo.
+    Open-Step 'Debloat' 1200
+    Open-Step '#DebloatAppsTabButton' 1200
     $filter = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Filtrar aplicativos'
     if (-not $filter) { throw 'Filtro de aplicativos não encontrado.' }
     $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('micro')
