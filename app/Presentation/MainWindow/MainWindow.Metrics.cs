@@ -24,13 +24,15 @@ public partial class MainWindow
 
     private async Task UpdateSystemLabelsAsync()
     {
-        var description = RuntimeInformation.OSDescription.Replace("Microsoft ", "", StringComparison.OrdinalIgnoreCase);
-        var descriptions = await Task.Run(() => (Memory: GetMemoryDescription(), Disk: GetDiskDescription()));
-        SystemVersion.Text = $"{description}, {(Environment.Is64BitOperatingSystem ? "64 bits" : "32 bits")}";
-        DiagOs.Text = $"Sistema operacional: {description} · {(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")}";
-        DiagRam.Text = $"Memória: {descriptions.Memory}";
-        DiagDisk.Text = $"Disco principal: {descriptions.Disk}";
-        DiagPower.Text = "Energia: plano equilibrado recomendado";
+        var readings = await Task.Run(() => (
+            Windows: WindowsVersion.Name(),
+            WindowsDetail: WindowsVersion.Describe(),
+            Memory: GetMemoryDescription(),
+            Disk: GetDiskDescription()));
+        SystemVersion.Text = readings.Windows;
+        DiagOs.Text = readings.WindowsDetail;
+        DiagRam.Text = readings.Memory;
+        DiagDisk.Text = readings.Disk;
     }
 
     private async Task RefreshMetricsAsync()
@@ -56,21 +58,23 @@ public partial class MainWindow
             DiskProgress.Value = metrics.DiskActiveTime ?? 0;
             var storage = metrics.DiskStorageUsage is double used ? $"{used:0}%" : "n/d";
             var throughput = metrics.DiskReadWriteMBps is double io ? DisplayCulture.Format($"{io:0.0} MB/s") : "n/d";
-            DiskStorageDetail.Text = $"Ocupação: {storage} · E/S {throughput}";
+            DiskStorageDetail.Text = $"Ocupação: {storage}, E/S {throughput}";
             ProcessValue.Text = snapshot.Processes is int count ? DisplayCulture.Format($"{count:N0} processos ativos") : "Processos ativos: n/d";
             UpdateHomeHardwareCards(snapshot.HardwareTelemetry);
             UpdateHomeAppliedTweaksCard();
             UpdateHomePowerCard();
             UpdateHomeScoreCard();
-            DiagRam.Text = $"Memória: {snapshot.MemoryDescription}";
-            DiagDisk.Text = $"Disco principal: {snapshot.DiskDescription}";
+            DiagCpu.Text = snapshot.HardwareTelemetry.CpuName;
+            DiagGpu.Text = snapshot.HardwareTelemetry.GpuName;
+            DiagRam.Text = snapshot.MemoryDescription;
+            DiagDisk.Text = snapshot.DiskDescription;
         }
         catch
         {
             CpuValue.Text = "n/d";
             RamValue.Text = "n/d";
             DiskValue.Text = "n/d";
-            DiskStorageDetail.Text = "Ocupação: n/d · E/S n/d";
+            DiskStorageDetail.Text = "Ocupação: n/d, E/S n/d";
             ProcessValue.Text = "Processos ativos: n/d";
         }
         finally { Volatile.Write(ref _metricsRefreshRunning, 0); }

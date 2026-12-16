@@ -31,8 +31,9 @@ public partial class MainWindow
 
     private async Task RefreshPowerPlanAsync()
     {
-        PowerMode.Text = "Consultando...";
-        PowerMode.Text = await _powerPlanService.ReadActivePlanAsync();
+        var plan = await _powerPlanService.ReadActivePlanAsync();
+        PowerMode.Text = plan;
+        DiagPower.Text = plan;
         UpdateHomePowerCard();
     }
 

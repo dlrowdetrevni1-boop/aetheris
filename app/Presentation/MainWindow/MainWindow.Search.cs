@@ -27,6 +27,8 @@ public partial class MainWindow
 
     private Style? _searchLeadStyle;
 
+    private Style? _searchActionStyle;
+
     /// <summary>A ordem é a do desempate: telas antes de seções, seções antes de linhas.</summary>
     private enum SearchKind
     {
@@ -55,6 +57,7 @@ public partial class MainWindow
         _searchRowStyle = TryFindResource("ListRow") as Style;
         _searchSectionStyle = TryFindResource("SectionTitle") as Style;
         _searchLeadStyle = TryFindResource("PageLead") as Style;
+        _searchActionStyle = TryFindResource("ActionRow") as Style;
 
         AddSearchPage(nameof(HomePage), "Início", HomePage);
         AddSearchPage(nameof(GamesPage), "Jogos", GamesPage);
@@ -134,9 +137,23 @@ public partial class MainWindow
                 continue;
             }
 
+            if (child is Button action && IsSearchActionRow(action))
+            {
+                // Uma linha que só leva a outra tela repetiria o resultado da própria tela.
+                if (action.Tag is string tag && tag.EndsWith("Page", StringComparison.Ordinal)) continue;
+                var (title, detail) = action.Content is string label ? (label, string.Empty) : ReadSearchRow(action);
+                AddSearchTarget(SearchKind.Row, title, detail, action, pageName, where, reveal);
+                continue;
+            }
+
             AddSearchContent(child, pageName, where, reveal);
         }
     }
+
+    /// <summary>Linha de ação ou uma variante dela, como a que abre uma tela do Windows.</summary>
+    private bool IsSearchActionRow(Button button) =>
+        _searchActionStyle is not null
+        && (ReferenceEquals(button.Style, _searchActionStyle) || ReferenceEquals(button.Style?.BasedOn, _searchActionStyle));
 
     private void AddSearchTarget(SearchKind kind, string title, string detail, FrameworkElement target, string pageName, string where, Action? reveal)
     {
@@ -320,7 +337,9 @@ public partial class MainWindow
             }
 
             target.BringIntoView();
-            if (FindSearchFocusTarget(target) is { } control) control.Focus();
+            // Uma linha de ação é ela mesma o controle; nas outras o foco vai para o primeiro controle dentro.
+            if (target is Control { Focusable: true, IsEnabled: true } row) row.Focus();
+            else if (FindSearchFocusTarget(target) is { } control) control.Focus();
             else FocusCurrentPage();
             FlashSearchTarget(target);
         }

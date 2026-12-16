@@ -27,6 +27,7 @@ public sealed class LucideIcon : FrameworkElement
         ["Search"] = "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z M21 21l-4.3-4.3",
         ["HardDrive"] = "M22 12H2 M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z M6 16h.01 M10 16h.01",
         ["ChevronRight"] = "m9 18 6-6-6-6",
+        ["ArrowUpRight"] = "M7 7h10v10 M7 17 17 7",
         ["ChevronLeft"] = "m15 18-6-6 6-6",
         ["ChevronDown"] = "m6 9 6 6 6-6",
         ["RefreshCw"] = "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",

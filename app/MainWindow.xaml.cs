@@ -61,8 +61,6 @@ public partial class MainWindow : Window
         var biosView = new BiosView();
         biosView.OpenUefiSettingsRequested += BiosView_OpenUefiSettingsRequested;
         BiosPage.Content = biosView;
-        BuildRepairCatalogUi();
-        BuildDiagnosticReportUi();
         InitializeOptimizationControllerControls();
         BuildOptimizationExtendedUi();
         InitializeProEngineeringModule();
@@ -70,12 +68,6 @@ public partial class MainWindow : Window
         _ = RefreshPowerPlanAsync();
         _metricsTimer.Tick += async (_, _) => await RefreshMetricsAsync();
         _gamesRefreshTimer.Tick += async (_, _) => await RefreshGamesAsync();
-        Closing += (_, _) =>
-        {
-            _gamesRefreshTimer.Stop();
-            _gameWatcherService.Stop();
-            SystemLatencyMonitorService.LockTimerResolution(false);
-        };
         Closed += (_, _) =>
         {
             _gamesRefreshTimer.Stop();
@@ -116,7 +108,7 @@ public partial class MainWindow : Window
         catch (Exception exception)
         {
             AppLogger.Error("Falha durante a inicialização da janela principal.", exception);
-            SetStatus("Inicialização parcial — algumas informações podem estar indisponíveis.");
+            SetStatus("Algumas informações não puderam ser carregadas na abertura.");
             _toastManager.Show("O painel abriu, mas algumas informações não puderam ser carregadas. Consulte Diagnóstico.", true);
         }
         finally
@@ -564,6 +556,11 @@ public partial class MainWindow : Window
         {
             _ = RefreshPowerPlanAsync();
         }
+        else if (pageName == nameof(DiagnosticsPage))
+        {
+            ShowDiagnosticBaselineStatus();
+            _ = RefreshPowerPlanAsync();
+        }
         else if (pageName == nameof(ComponentsPage))
         {
             ComponentsCpuNameText.Text = "Consultando...";
@@ -687,6 +684,12 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
+        if (HoldCloseForRepair())
+        {
+            e.Cancel = true;
+            return;
+        }
+
         _gamesRefreshTimer.Stop();
         _crosshairOverlay?.Close();
         _crosshairOverlay = null;
@@ -730,11 +733,27 @@ public partial class MainWindow : Window
         return false;
     }
 
-    private void OpenUri(string uri)
+    /// <summary>
+    /// Linha que abre uma tela do Windows. O destino vem em Tag: um endereço <c>ms-settings:</c>,
+    /// um painel como <c>ncpa.cpl</c> ou um programa seguido dos argumentos dele.
+    /// </summary>
+    private void OpenWindowsTool_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string target }) return;
+        var separator = target.IndexOf(' ');
+        if (separator < 0) OpenUri(target);
+        else OpenUri(target[..separator], target[(separator + 1)..]);
+    }
+
+    /// <summary>
+    /// Abre um endereço, um arquivo ou um programa pelo shell do Windows. Os argumentos vão
+    /// separados: com o shell, o primeiro campo inteiro é tratado como o nome do arquivo.
+    /// </summary>
+    private void OpenUri(string target, string arguments = "")
     {
         try
         {
-            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            using var process = Process.Start(new ProcessStartInfo(target, arguments) { UseShellExecute = true });
         }
         catch (Exception exception)
         {

@@ -9,10 +9,7 @@ public sealed class ToastItem
 {
     public string Message { get; init; } = string.Empty;
 
-    /// <summary>Glifo curto mostrado no círculo à esquerda.</summary>
-    public string Icon { get; init; } = "i";
-
-    /// <summary>Cor do círculo e da faixa lateral.</summary>
+    /// <summary>Cor do ponto à esquerda da mensagem.</summary>
     public Brush Accent { get; init; } = Brushes.Gray;
 }
 
@@ -37,7 +34,7 @@ public sealed class ToastManager
     /// <summary>Coleção observável consumida pelo ToastHost.</summary>
     public ObservableCollection<ToastItem> Items { get; } = new();
 
-    /// <summary>Enfileira um aviso. <paramref name="isWarning"/> troca a cor e o glifo.</summary>
+    /// <summary>Enfileira um aviso. <paramref name="isWarning"/> troca a cor do ponto.</summary>
     public void Show(string message, bool isWarning = false)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -46,7 +43,6 @@ public sealed class ToastManager
         var item = new ToastItem
         {
             Message = message.Trim(),
-            Icon = isWarning ? "!" : "✓",
             Accent = isWarning
                 ? new SolidColorBrush(Color.FromRgb(0xE8, 0xC1, 0x77))
                 : new SolidColorBrush(Color.FromRgb(0x79, 0xD9, 0xAD))

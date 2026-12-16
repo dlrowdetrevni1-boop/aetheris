@@ -52,7 +52,6 @@
             </Setter>
         </Style>
 
-        <!-- Linha de ação da tela inicial: texto à esquerda, seta à direita, fio abaixo -->
         <!-- Linha de ação: texto à esquerda, seta à direita, fio embaixo.
              O realce do hover sai 12 px para cada lado; o painel que hospeda as linhas reserva essa folga. -->
         <Style x:Key="ActionRow" TargetType="Button">
@@ -70,7 +69,7 @@
                             <Border x:Name="Wash" CornerRadius="8" Margin="-12,0" Background="{StaticResource ThemeNavHover}" Opacity="0" />
                             <Border BorderBrush="{StaticResource ThemeHairline}" BorderThickness="0,0,0,1" />
                             <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
-                            <dlrow:LucideIcon x:Name="Arrow" Icon="ChevronRight" Width="15" Height="15" StrokeWidth="1.6" Foreground="{StaticResource ThemeTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <dlrow:LucideIcon x:Name="Arrow" Icon="{Binding Path=(dlrow:ActionRowGlyph.Icon), RelativeSource={RelativeSource TemplatedParent}}" Width="15" Height="15" StrokeWidth="1.6" Foreground="{StaticResource ThemeTextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <dlrow:LucideIcon.RenderTransform><TranslateTransform x:Name="ArrowShift" X="0" /></dlrow:LucideIcon.RenderTransform>
                             </dlrow:LucideIcon>
                         </Grid>
@@ -90,6 +89,13 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <!-- Linha que abre uma tela do Windows, fora do Aetheris: mesma linha, seta em diagonal. -->
+        <Style x:Key="ExternalRow" TargetType="Button" BasedOn="{StaticResource ActionRow}">
+            <Setter Property="dlrow:ActionRowGlyph.Icon" Value="ArrowUpRight" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="0,13,30,13" />
         </Style>
 
         <Style x:Key="GamePresetRadioButton" TargetType="{x:Type RadioButton}">
@@ -1984,16 +1990,12 @@
                                 </Grid>
                             </Border>
                             <TextBlock Text="Ferramentas do Windows" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
-                            <Border Style="{StaticResource ListRow}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Conexões de rede" Style="{StaticResource RowTitle}" />
-                                        <TextBlock Text="A lista de adaptadores do Windows, para ativar, desativar ou abrir as propriedades de cada um." Style="{StaticResource RowDetail}" />
-                                    </StackPanel>
-                                    <Button x:Name="OpenNetworkConnectionsButton" Grid.Column="1" Content="Abrir" Style="{StaticResource QuietButton}" VerticalAlignment="Center" AutomationProperties.Name="Abrir as conexões de rede do Windows" Click="OpenNetworkConnections_Click" />
-                                </Grid>
-                            </Border>
+                            <Button Style="{StaticResource ExternalRow}" Tag="ncpa.cpl" AutomationProperties.Name="Abrir as conexões de rede" AutomationProperties.HelpText="A lista de adaptadores do Windows, para ativar, desativar ou abrir as propriedades de cada um." Click="OpenWindowsTool_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Abrir as conexões de rede" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="A lista de adaptadores do Windows, para ativar, desativar ou abrir as propriedades de cada um." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
                             <Border Style="{StaticResource ListRow}">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -2028,37 +2030,142 @@
                     </Border>
                 </Grid>
                 <Grid x:Name="RepairPage" Visibility="Collapsed" Margin="34,22,24,14">
-                    <ScrollViewer x:Name="RepairScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Padding="0,0,8,20">
-                        <StackPanel>
-                            <TextBlock Text="Reparo" Style="{StaticResource PageTitle}" />
-                            <TextBlock Text="Utilitários nativos do Windows para verificar e reparar arquivos do sistema. A navegação permanece livre durante cada execução." Style="{StaticResource PageLead}" Margin="0,6,0,20" />
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,7,0">
-                                    <StackPanel>
-                                        <TextBlock Text="Verificador de arquivos do sistema (SFC)" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Text="Verificador de Arquivos do Sistema (SFC)" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,13,0,0" />
-                                        <TextBlock Text="Executa sfc /scannow em segundo plano e acompanha a saída do Windows." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                        <ProgressBar x:Name="RepairSfcProgress" Height="7" Maximum="100" Value="0" Margin="0,15,0,0" />
-                                        <TextBlock x:Name="RepairSfcStatusText" Text="Aguardando verificação SFC." Style="{StaticResource SmallLabel}" Margin="0,7,0,0" TextWrapping="Wrap" />
-                                        <Button x:Name="RepairSfcButton" Content="Executar SFC" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,15,0,0" Click="RunSfc_Click" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Grid.Column="1" Style="{StaticResource Card}" Margin="7,0,0,0">
-                                    <StackPanel>
-                                        <TextBlock Text="Imagem do WINDOWS (DISM)" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Text="Imagem do Windows (DISM)" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,13,0,0" />
-                                        <TextBlock Text="Executa DISM /Online /Cleanup-Image /RestoreHealth em segundo plano." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                        <ProgressBar x:Name="RepairDismProgress" Height="7" Maximum="100" Value="0" Margin="0,15,0,0" />
-                                        <TextBlock x:Name="RepairDismStatusText" Text="Aguardando verificação DISM." Style="{StaticResource SmallLabel}" Margin="0,7,0,0" TextWrapping="Wrap" />
-                                        <Button x:Name="RepairDismButton" Content="Executar DISM" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,15,0,0" Click="RunDism_Click" />
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,22">
+                        <TextBlock Text="Reparo" Style="{StaticResource PageTitle}" />
+                        <TextBlock Text="Verificações e correções que o próprio Windows oferece. Uma roda de cada vez, em segundo plano, e você pode continuar usando o Aetheris." Style="{StaticResource PageLead}" />
+                    </StackPanel>
+                    <ScrollViewer x:Name="RepairScroll" Grid.Row="1" Style="{StaticResource PageScroll}">
+                        <StackPanel Margin="12,0,22,16">
+                            <TextBlock Text="Arquivos e disco" Style="{StaticResource SectionTitle}" Margin="0,0,0,0" />
+                            <TextBlock Text="Se a verificação de arquivos não conseguir corrigir tudo, repare a imagem do Windows e verifique de novo." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Verificar os arquivos do sistema" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="O SFC compara os arquivos protegidos do Windows com as cópias originais e troca os corrompidos. Pode levar vários minutos." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="RepairSfcButton" Grid.Column="1" Content="Verificar" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Verificar os arquivos do sistema" Click="RepairJob_Click" />
+                                    </Grid>
+                                    <ProgressBar x:Name="RepairSfcProgress" Height="3" Maximum="100" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Andamento: Verificar os arquivos do sistema" />
+                                    <TextBlock x:Name="RepairSfcStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Reparar a imagem do Windows" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="O DISM conserta o repositório de onde o SFC tira as cópias originais. Usa o Windows Update como fonte, então precisa de internet." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="RepairDismButton" Grid.Column="1" Content="Reparar" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Reparar a imagem do Windows" Click="RepairJob_Click" />
+                                    </Grid>
+                                    <ProgressBar x:Name="RepairDismProgress" Height="3" Maximum="100" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Andamento: Reparar a imagem do Windows" />
+                                    <TextBlock x:Name="RepairDismStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Verificar o disco do sistema" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="O CHKDSK examina o sistema de arquivos com o Windows em uso, sem bloquear a unidade. Se sobrar algo para corrigir, o resultado diz como." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="RepairDiskButton" Grid.Column="1" Content="Verificar" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Verificar o disco do sistema" Click="RepairJob_Click" />
+                                    </Grid>
+                                    <ProgressBar x:Name="RepairDiskProgress" Height="3" Maximum="100" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Andamento: Verificar o disco do sistema" />
+                                    <TextBlock x:Name="RepairDiskStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="Atualizações, Store e impressão" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock Text="Para quando um deles para de responder ou fica preso." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource RowTitle}"><Run Text="Redefinir o Windows Update" /><Run Text="&#x2003;Atenção" Style="{StaticResource RowSignalWarning}" /></TextBlock>
+                                            <TextBlock Text="Para os serviços de atualização e guarda a pasta SoftwareDistribution com outro nome. O Windows cria outra e baixa de novo o que estiver pendente." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="RepairUpdateButton" Grid.Column="1" Content="Redefinir" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Redefinir o Windows Update" Click="RepairJob_Click" />
+                                    </Grid>
+                                    <ProgressBar x:Name="RepairUpdateProgress" Height="3" Maximum="100" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Andamento: Redefinir o Windows Update" />
+                                    <TextBlock x:Name="RepairUpdateStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Redefinir o cache da Microsoft Store" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="Roda o WSReset do Windows. Os aplicativos instalados e a conta continuam como estão; a Store abre sozinha no fim." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="RepairStoreButton" Grid.Column="1" Content="Redefinir" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Redefinir o cache da Microsoft Store" Click="RepairJob_Click" />
+                                    </Grid>
+                                    <ProgressBar x:Name="RepairStoreProgress" Height="3" Maximum="100" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Andamento: Redefinir o cache da Microsoft Store" />
+                                    <TextBlock x:Name="RepairStoreStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Reiniciar o spooler de impressão" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="Para e inicia de novo o serviço de impressão, o que costuma soltar uma fila que parou." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="RepairSpoolerButton" Grid.Column="1" Content="Reiniciar" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Reiniciar o spooler de impressão" Click="RepairJob_Click" />
+                                    </Grid>
+                                    <ProgressBar x:Name="RepairSpoolerProgress" Height="3" Maximum="100" Margin="0,12,0,0" Visibility="Collapsed" AutomationProperties.Name="Andamento: Reiniciar o spooler de impressão" />
+                                    <TextBlock x:Name="RepairSpoolerStatusText" Style="{StaticResource RowDetail}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="Ferramentas do Windows" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock Text="Cada linha abre a tela do Windows que cuida do caso." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <Button Style="{StaticResource ExternalRow}" Tag="ms-settings:appsfeatures" AutomationProperties.Name="Reparar ou redefinir um aplicativo" AutomationProperties.HelpText="Na lista de aplicativos das Configurações, as Opções avançadas de cada aplicativo da Store têm Reparar e Redefinir." Click="OpenWindowsTool_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Reparar ou redefinir um aplicativo" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Na lista de aplicativos das Configurações, as Opções avançadas de cada aplicativo da Store têm Reparar e Redefinir." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ExternalRow}" Tag="ms-settings:troubleshoot" AutomationProperties.Name="Rodar uma solução de problemas" AutomationProperties.HelpText="A página das Configurações com os assistentes de som, impressora, rede e atualização." Click="OpenWindowsTool_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Rodar uma solução de problemas" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="A página das Configurações com os assistentes de som, impressora, rede e atualização." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ExternalRow}" Tag="ms-settings:bluetooth" AutomationProperties.Name="Remover e parear um dispositivo Bluetooth" AutomationProperties.HelpText="Em Bluetooth e dispositivos, remover o dispositivo e parear de novo costuma resolver falhas de conexão." Click="OpenWindowsTool_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Remover e parear um dispositivo Bluetooth" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Em Bluetooth e dispositivos, remover o dispositivo e parear de novo costuma resolver falhas de conexão." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ExternalRow}" Tag="perfmon.exe /rel" AutomationProperties.Name="Ver o histórico de falhas" AutomationProperties.HelpText="O Monitor de Confiabilidade mostra, dia a dia, travamentos de aplicativos, falhas do Windows e instalações." Click="OpenWindowsTool_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Ver o histórico de falhas" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="O Monitor de Confiabilidade mostra, dia a dia, travamentos de aplicativos, falhas do Windows e instalações." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ExternalRow}" Tag="ms-settings:optionalfeatures" AutomationProperties.Name="Instalar ou remover recursos opcionais" AutomationProperties.HelpText="Componentes do Windows que se instalam à parte, como o cliente OpenSSH e os recursos de idioma." Click="OpenWindowsTool_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Instalar ou remover recursos opcionais" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Componentes do Windows que se instalam à parte, como o cliente OpenSSH e os recursos de idioma." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource ExternalRow}" Tag="ms-settings:recovery" AutomationProperties.Name="Abrir as opções de recuperação" AutomationProperties.HelpText="Restaurar o PC, voltar à versão anterior do Windows ou reiniciar na inicialização avançada. É o último recurso." Click="OpenWindowsTool_Click">
+                                <StackPanel>
+                                    <TextBlock Text="Abrir as opções de recuperação" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Restaurar o PC, voltar à versão anterior do Windows ou reiniciar na inicialização avançada. É o último recurso." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
-
                 <!-- ==================== ABA ENGENHARIA PRO (ENTERPRISE & ESPORTS) ==================== -->
                 <Grid x:Name="ProEngineeringPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <Grid.RowDefinitions>
@@ -2303,7 +2410,91 @@
                     </ScrollViewer>
                 </Grid>
                 <Grid x:Name="DiagnosticsPage" Visibility="Collapsed" Margin="34,22,24,14">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions><StackPanel Grid.Row="0" Margin="0,0,0,18"><TextBlock Text="Diagnóstico" Style="{StaticResource PageTitle}" /><TextBlock Text="Resumo rápido dos recursos essenciais da máquina." Style="{StaticResource PageLead}" /></StackPanel><Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel><TextBlock Text="Verificação rápida" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="As leituras são informativas e não alteram o sistema." Style="{StaticResource SmallLabel}" Margin="0,4,0,0" /><Button Content="Atualizar diagnóstico" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,16,0,0" Click="RefreshDiagnostics_Click" /></StackPanel></Border><Border Grid.Row="2" Style="{StaticResource Card}"><StackPanel><TextBlock Text="Resultados" Style="{StaticResource SectionTitle}" Margin="0,0,0,12" /><TextBlock x:Name="DiagOs" Text="Sistema operacional: verificando..." Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" Margin="0,5" /><TextBlock x:Name="DiagRam" Text="Memória: verificando..." Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" Margin="0,5" /><TextBlock x:Name="DiagDisk" Text="Disco principal: verificando..." Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" Margin="0,5" /><TextBlock x:Name="DiagPower" Text="Energia: verificando..." Foreground="{StaticResource ThemeTextMid}" FontSize="13.5" Margin="0,5" /></StackPanel></Border></Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,22">
+                        <StackPanel>
+                            <TextBlock Text="Diagnóstico" Style="{StaticResource PageTitle}" />
+                            <TextBlock Text="O que o Windows informa sobre este computador e um relatório para guardar ou enviar a quem for ajudar. Nada é alterado nesta tela." Style="{StaticResource PageLead}" />
+                        </StackPanel>
+                        <Button Content="Atualizar" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" VerticalAlignment="Top" AutomationProperties.Name="Atualizar o diagnóstico" Click="RefreshDiagnostics_Click" />
+                    </Grid>
+                    <ScrollViewer x:Name="DiagnosticsScroll" Grid.Row="1" Style="{StaticResource PageScroll}">
+                        <StackPanel Margin="12,0,22,16">
+                            <TextBlock Text="Este computador" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Windows" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DiagOs" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Processador" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DiagCpu" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Placa de vídeo" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DiagGpu" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Memória" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DiagRam" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Disco do sistema" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DiagDisk" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Plano de energia" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DiagPower" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="Relatório" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <Border Style="{StaticResource ListRow}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Exportar o relatório" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="Um arquivo de texto com o Windows, o hardware, o estado de cada ajuste e as últimas alterações feitas pelo Aetheris. Traz o nome do computador e o do usuário." Style="{StaticResource RowDetail}" />
+                                        </StackPanel>
+                                        <Button x:Name="DiagExportButton" Grid.Column="1" Content="Exportar" Style="{StaticResource PrimaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Exportar o relatório de diagnóstico" Click="ExportDiagnosticReport_Click" />
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="DiagReportStatus" Style="{StaticResource FieldValue}" FontSize="12.5" Margin="0,10,16,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="DiagShowReportButton" Grid.Column="1" Content="Mostrar na pasta" Style="{StaticResource QuietButton}" Margin="0,6,0,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="Mostrar o relatório na pasta" Click="ShowDiagnosticReport_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Guardar o estado atual dos ajustes" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="O próximo relatório passa a dizer quantos ajustes mudaram desde este ponto." Style="{StaticResource RowDetail}" />
+                                        <TextBlock x:Name="DiagBaselineStatus" Text="Lendo" Style="{StaticResource RowDetail}" Foreground="{StaticResource ThemeTextMid}" AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                    <Button x:Name="DiagBaselineButton" Grid.Column="1" Content="Guardar" Style="{StaticResource SecondaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Guardar o estado atual dos ajustes" Click="SaveDiagnosticBaseline_Click" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
 
             </Grid>
 

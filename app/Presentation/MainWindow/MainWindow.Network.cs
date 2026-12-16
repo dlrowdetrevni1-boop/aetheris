@@ -182,8 +182,6 @@ public partial class MainWindow
     private async void FlushDns_Click(object sender, RoutedEventArgs e) =>
         await RunNetworkActionAsync("Limpando o cache de nomes", _networkService.FlushDnsAsync);
 
-    private void OpenNetworkConnections_Click(object sender, RoutedEventArgs e) => OpenUri("ncpa.cpl");
-
     private async void RestartNetworkAdapters_Click(object sender, RoutedEventArgs e)
     {
         var confirmed = CleanConfirmationDialog.Confirm(

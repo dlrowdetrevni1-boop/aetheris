@@ -66,13 +66,36 @@ function Open-Step([string]$Step, [int]$WaitMs) {
     Start-Sleep -Milliseconds $WaitMs
 }
 
+# Espera um botão voltar a ficar disponível: é o sinal de que a ação que o desligou terminou.
+function Wait-Enabled([string]$Step, [int]$TimeoutSeconds) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        Start-Sleep -Milliseconds 400
+        $element = Find-Step $Step
+        if ($element -and $element.Current.IsEnabled) { return }
+    } while ((Get-Date) -lt $deadline)
+    throw "O elemento não voltou a ficar disponível em $TimeoutSeconds s: $Step"
+}
+
 # Leva uma área de rolagem até o fim, para a captura mostrar o que fica abaixo da primeira dobra.
+# Confere a posição depois de pedir e pede de novo se a tela ainda não tinha a altura final.
 function Scroll-ToEnd([string]$AutomationId) {
     $scroll = Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $AutomationId
     if (-not $scroll) { throw "Área de rolagem não encontrada: $AutomationId" }
     $pattern = $scroll.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
-    $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
-    Start-Sleep -Milliseconds 500
+    if (-not $pattern.Current.VerticallyScrollable) {
+        Write-Host "Rolagem ${AutomationId}: o conteúdo cabe inteiro na tela."
+        return
+    }
+    foreach ($attempt in 1..4) {
+        $before = $pattern.Current.VerticalScrollPercent
+        $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
+        Start-Sleep -Milliseconds 500
+        $after = $pattern.Current.VerticalScrollPercent
+        Write-Host ("Rolagem {0}, tentativa {1}: de {2:0.#}% para {3:0.#}% (parte visível: {4:0.#}%)." -f $AutomationId, $attempt, $before, $after, $pattern.Current.VerticalViewSize)
+        if ($after -ge 99) { return }
+    }
+    Write-Host "Aviso: a rolagem de $AutomationId não chegou ao fim."
 }
 
 function Save-Capture([string]$Name) {
@@ -165,9 +188,37 @@ try {
     # Rede: o teste de conexão escreve o resultado na própria linha (quatro envios de até 2 s cada);
     # o fim da tela traz as ferramentas do Windows.
     Open-Step 'Rede' 2500
-    Open-Step '#NetworkPingButton' 9500
+    Open-Step '#NetworkPingButton' 500
+    Wait-Enabled '#NetworkPingButton' 30
     Scroll-ToEnd 'NetworkScroll'
     Save-Capture '07a-rede-teste'
+
+    # Reparo: uma verificação longa mostra o andamento e aceita cancelar; uma correção curta escreve
+    # o resultado na própria linha. Enquanto uma tarefa roda, os botões das outras ficam desligados.
+    Open-Step 'Reparo' 2500
+    Open-Step '#RepairSfcButton' 12000
+    Save-Capture '08a-reparo-andamento'
+    $sfc = Find-Step '#RepairSfcButton'
+    if ($sfc -and $sfc.Current.Name -like 'Cancelar*') { Invoke-Element $sfc }
+    Wait-Enabled '#RepairSpoolerButton' 60
+    Save-Capture '08b-reparo-cancelado'
+    Open-Step '#RepairSpoolerButton' 500
+    Wait-Enabled '#RepairSfcButton' 150
+    Scroll-ToEnd 'RepairScroll'
+    Save-Capture '08c-reparo-fim'
+
+    # Diagnóstico: o relatório é gravado na pasta de dados do Aetheris e o caminho aparece na linha.
+    Open-Step 'Diagnóstico' 2500
+    Open-Step '#DiagExportButton' 500
+    Wait-Enabled '#DiagExportButton' 60
+    Save-Capture '09a-diagnostico-relatorio'
+    $report = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'DlrowOptimizer\reports') -Filter 'diagnostic-*.txt' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($report) {
+        Write-Host "Relatório exportado: $($report.FullName)"
+        Get-Content $report.FullName -Encoding UTF8 | Select-Object -First 90 | ForEach-Object { Write-Host "  | $_" }
+    }
+    else { Write-Host 'Aviso: nenhum relatório de diagnóstico foi encontrado na pasta de dados.' }
 
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
     Open-Step 'Início' 600
