@@ -1810,69 +1810,115 @@
                     </Grid>
                 </Grid>
                 <Grid x:Name="PostInstallPage" Visibility="Collapsed" Margin="34,22,24,14">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0" Margin="0,0,0,16">
-                        <TextBlock Text="Configuração inicial do sistema" Style="{StaticResource PageTitle}" />
-                        <TextBlock Text="Selecione as etapas que deseja aplicar após uma instalação limpa do Windows." Style="{StaticResource PageLead}" />
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,22">
+                        <TextBlock Text="Pós-formatação" Style="{StaticResource PageTitle}" />
+                        <TextBlock Text="Uma sequência para rodar depois de instalar o Windows. Marque as etapas, leia o que cada uma faz e aplique: cada etapa informa o próprio resultado." Style="{StaticResource PageLead}" />
                     </StackPanel>
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <ScrollViewer x:Name="PostInstallScroll" Grid.Row="1" Style="{StaticResource PageScroll}">
+                        <StackPanel Margin="12,0,22,16">
+                            <TextBlock Text="Antes de começar" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostRestorePointCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Criar um ponto de restauração" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Criar um ponto de restauração" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Um ponto de retorno para desfazer, pela Restauração do Sistema, o que as etapas abaixo mudarem. Se já existir um ponto das últimas 24 horas, o Windows mantém aquele." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <TextBlock Text="Instalar pelo winget" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock Text="O winget, o instalador de pacotes do Windows, baixa cada item. Precisa de internet." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostRuntimesCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Instalar os runtimes que jogos e programas pedem" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Instalar os runtimes que jogos e programas pedem" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Visual C++ de 2005 a 2022, o DirectX usado por jogos antigos e o .NET Desktop Runtime 8. Não mexe em drivers de vídeo." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostUtilitiesCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Instalar utilitários" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Instalar utilitários" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="7-Zip, HWiNFO, LatencyMon e Notepad++." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <TextBlock Text="Ajustar o Windows" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock Text="Os ajustes desta parte também estão nas telas indicadas, onde cada um pode ser revisto e desfeito." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostGraphicsCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Ativar o agendamento de GPU por hardware e desativar a Game Bar" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Ativar o agendamento de GPU por hardware e desativar a Game Bar" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Os dois ajustes de Otimizações. O agendamento de GPU passa a valer depois de reiniciar." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostStartMenuCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Tirar resultados da web e aplicativos sugeridos do menu Iniciar" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Tirar resultados da web e aplicativos sugeridos do menu Iniciar" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Os dois ajustes de Otimizações, aba Personalização: a pesquisa mostra só o que está neste PC e o Windows para de sugerir aplicativos." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostStorageCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Ajustar o armazenamento" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Ajustar o armazenamento" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Liga o TRIM, desliga o registro de último acesso, os nomes curtos 8.3 e a reserva de armazenamento, e otimiza a unidade do sistema. São os ajustes de Componentes, Armazenamento." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostPowerPlanCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Ativar o plano de energia Alto desempenho" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Ativar o plano de energia Alto desempenho" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Troca o plano ativo e desliga a suspensão seletiva de USB com o computador na tomada. Em notebook, a bateria dura menos. Os planos ficam em Otimizações, aba Energia." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="PostExplorerCheckBox" IsChecked="True" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="Ajustar o Explorador de Arquivos" Click="PostInstallStep_Changed" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Ajustar o Explorador de Arquivos" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Mostra as extensões dos arquivos, abre o Explorador em Este Computador e desliga as animações da barra de tarefas." Style="{StaticResource RowDetail}" />
+                                    </StackPanel>
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <TextBlock Text="Depois de aplicar" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <Button Content="Continuar em Otimizações" Tag="OptimizationPage" Style="{StaticResource ActionRow}" Click="OpenOptimizationFromPostInstall_Click" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="2" Style="{StaticResource ActionBar}">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Configuração do sistema" Style="{StaticResource SmallLabel}" />
-                                <TextBlock Text="Revise as etapas selecionadas antes de continuar." FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,6,0,0" />
-                                <TextBlock x:Name="PostInstallSelectionStatus" Text="Selecione as etapas que deseja aplicar." Style="{StaticResource SmallLabel}" Margin="0,4,0,0" />
+                            <StackPanel Grid.Column="0" Margin="4,0,16,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="PostInstallSummaryText" Text="8 etapas marcadas" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="PostInstallSummaryDetail" Text="A confirmação mostra a lista antes de qualquer alteração." Style="{StaticResource RowDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                             </StackPanel>
-                            <Border Grid.Column="1" Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="12,9" VerticalAlignment="Center">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="{StaticResource SuccessBrush}" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Pronto para aplicar" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextMid}" /></StackPanel>
-                                    <Button Content="Aplicar etapas" Style="{StaticResource PrimaryButton}" Padding="12,7" Margin="0,8,0,0" Click="ApplyPostInstall_Click" />
-                                </StackPanel>
-                            </Border>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="PostInstallToggleAllButton" Content="Desmarcar todas" Style="{StaticResource QuietButton}" Margin="0,0,8,0" Click="TogglePostInstallSteps_Click" />
+                                <Button x:Name="PostInstallApplyButton" Content="Aplicar etapas" Style="{StaticResource PrimaryButton}" Click="ApplyPostInstall_Click" />
+                            </StackPanel>
                         </Grid>
                     </Border>
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <UniformGrid Columns="2" Margin="0,0,4,0">
-                            <Border Style="{StaticResource Card}" Margin="0,0,6,12" Padding="16">
-                                <StackPanel>
-                                    <TextBlock Text="1  sistema e componentes base" Style="{StaticResource SmallLabel}" />
-                                    <TextBlock Text="Dependências essenciais" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,9,0,0" />
-                                    <CheckBox x:Name="PostRestorePointCheckBox" Content="Criar ponto de restauração" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,8,0,0" />
-                                    <CheckBox x:Name="PostRuntimesCheckBox" Content="Instalar runtimes e dependências" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,4,0,0" />
-                                    <TextBlock Text="Visual C++, DirectX e .NET Desktop. Não instala nem atualiza drivers de vídeo." Style="{StaticResource SmallLabel}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                    <CheckBox x:Name="PostDriversCheckBox" Content="Configurar aceleração gráfica" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,4,0,0" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}" Margin="6,0,0,12" Padding="16">
-                                <StackPanel>
-                                    <TextBlock Text="2  limpeza e armazenamento" Style="{StaticResource SmallLabel}" />
-                                    <TextBlock Text="Manutenção do sistema" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,9,0,0" />
-                                    <CheckBox x:Name="PostDebloatCheckBox" Content="Remover aplicativos pré-instalados" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,8,0,0" />
-                                    <CheckBox x:Name="PostStorageCheckBox" Content="Otimizar armazenamento e TRIM" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,4,0,0" />
-                                    <TextBlock Text="Remove pacotes redundantes e mantém o armazenamento preparado para uso diário." Style="{StaticResource SmallLabel}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}" Margin="0,0,6,12" Padding="16">
-                                <StackPanel>
-                                    <TextBlock Text="3  serviços e utilitários" Style="{StaticResource SmallLabel}" />
-                                    <TextBlock Text="Latência e ferramentas" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,9,0,0" />
-                                    <CheckBox x:Name="PostLatencyCheckBox" Content="Ajustar serviços em segundo plano" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,8,0,0" />
-                                    <CheckBox x:Name="PostUtilitiesCheckBox" Content="Instalar ferramentas essenciais" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,4,0,0" />
-                                    <TextBlock Text="Reduz tarefas dispensáveis e instala utilitários selecionados pelo gerenciador oficial do Windows." Style="{StaticResource SmallLabel}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}" Margin="6,0,0,12" Padding="16">
-                                <StackPanel>
-                                    <TextBlock Text="4  desempenho e explorer" Style="{StaticResource SmallLabel}" />
-                                    <TextBlock Text="Ajustes de Sistema e Interface" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,9,0,0" />
-                                    <CheckBox x:Name="PostPerformancePlanCheckBox" Content="Plano de Alto Desempenho e Energia" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,8,0,0" />
-                                    <CheckBox x:Name="PostExplorerCleanCheckBox" Content="Otimizar Explorer (extensões, modo rápido)" IsChecked="True" Foreground="{StaticResource ThemeTextMid}" Margin="0,4,0,0" />
-                                    <TextBlock Text="Ativa plano de alto desempenho, exibe extensões de arquivos (.exe/.dll) e reduz latência do Explorer." Style="{StaticResource SmallLabel}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                    <Button Content="Avançar para otimização" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Padding="12,7" Margin="0,14,0,0" Click="OpenOptimizationFromPostInstall_Click" />
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
-                    </ScrollViewer>
                 </Grid>
                 <Grid x:Name="NetworkPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
@@ -2470,7 +2516,7 @@
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
                                             <TextBlock Text="Exportar o relatório" Style="{StaticResource RowTitle}" />
-                                            <TextBlock Text="Um arquivo de texto com o Windows, o hardware, o estado de cada ajuste e as últimas alterações feitas pelo Aetheris. Traz o nome do computador e o do usuário." Style="{StaticResource RowDetail}" />
+                                            <TextBlock Text="Um arquivo de texto com o Windows, o hardware, o estado dos ajustes de Otimizações e as últimas alterações do Aetheris no Registro. Traz o nome do computador e o do usuário." Style="{StaticResource RowDetail}" />
                                         </StackPanel>
                                         <Button x:Name="DiagExportButton" Grid.Column="1" Content="Exportar" Style="{StaticResource PrimaryButton}" MinWidth="96" VerticalAlignment="Center" AutomationProperties.Name="Exportar o relatório de diagnóstico" Click="ExportDiagnosticReport_Click" />
                                     </Grid>

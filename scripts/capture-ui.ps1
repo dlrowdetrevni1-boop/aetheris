@@ -98,6 +98,48 @@ function Scroll-ToEnd([string]$AutomationId) {
     Write-Host "Aviso: a rolagem de $AutomationId não chegou ao fim."
 }
 
+# Registra onde uma área de rolagem está, para dizer em que momento a tela se mexeu sozinha.
+function Write-ScrollPosition([string]$AutomationId, [string]$Moment) {
+    $scroll = Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $AutomationId
+    if (-not $scroll) { return }
+    $pattern = $scroll.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    Write-Host ("Rolagem {0} {1}: {2:0.#}%." -f $AutomationId, $Moment, $pattern.Current.VerticalScrollPercent)
+}
+
+# Acompanha um texto da tela e registra cada mudança com o tempo decorrido. Volta quando o texto
+# satisfaz a condição ou quando o prazo acaba, sem falhar: o registro é que conta o que houve.
+function Watch-Text([string]$AutomationId, [scriptblock]$Until, [int]$TimeoutSeconds) {
+    $started = Get-Date
+    $deadline = $started.AddSeconds($TimeoutSeconds)
+    $last = $null
+    do {
+        $element = Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $AutomationId
+        $text = if ($element) { $element.Current.Name } else { '' }
+        if ($text -ne $last) {
+            Write-Host ("Texto {0} aos {1:0.0} s: {2}" -f $AutomationId, ((Get-Date) - $started).TotalSeconds, $text)
+            $last = $text
+        }
+        if (& $Until $text) { return }
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+    Write-Host "Aviso: o texto de $AutomationId não chegou ao estado esperado em $TimeoutSeconds s."
+}
+
+# Uma janela de diálogo do Aetheris: fica no nível da área de trabalho, não dentro da janela principal.
+function Find-Dialog([string]$Title, [int]$TimeoutSeconds) {
+    $byProcess = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+    $byName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Title)
+    $condition = New-Object System.Windows.Automation.AndCondition($byProcess, $byName)
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        $dialog = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
+        if (-not $dialog) { $dialog = $window.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition) }
+        if ($dialog) { return $dialog }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    return $null
+}
+
 function Save-Capture([string]$Name) {
     if ($process.HasExited) { throw "O Aetheris encerrou antes da captura '$Name' (código $($process.ExitCode))." }
     $bounds = $window.Current.BoundingRectangle
@@ -188,15 +230,20 @@ try {
     # Rede: o teste de conexão escreve o resultado na própria linha (quatro envios de até 2 s cada);
     # o fim da tela traz as ferramentas do Windows.
     Open-Step 'Rede' 2500
+    Write-ScrollPosition 'NetworkScroll' 'ao abrir a tela'
     Open-Step '#NetworkPingButton' 500
+    Write-ScrollPosition 'NetworkScroll' 'com o teste em andamento'
     Wait-Enabled '#NetworkPingButton' 30
+    Write-ScrollPosition 'NetworkScroll' 'depois do teste'
     Scroll-ToEnd 'NetworkScroll'
     Save-Capture '07a-rede-teste'
 
     # Reparo: uma verificação longa mostra o andamento e aceita cancelar; uma correção curta escreve
     # o resultado na própria linha. Enquanto uma tarefa roda, os botões das outras ficam desligados.
+    # O SFC demora a escrever a primeira porcentagem; a captura espera por ela, até 60 s.
     Open-Step 'Reparo' 2500
-    Open-Step '#RepairSfcButton' 12000
+    Open-Step '#RepairSfcButton' 300
+    Watch-Text 'RepairSfcStatusText' { param($text) $text -match '\d\s*%' } 60
     Save-Capture '08a-reparo-andamento'
     $sfc = Find-Step '#RepairSfcButton'
     if ($sfc -and $sfc.Current.Name -like 'Cancelar*') { Invoke-Element $sfc }
@@ -219,6 +266,20 @@ try {
         Get-Content $report.FullName -Encoding UTF8 | Select-Object -First 90 | ForEach-Object { Write-Host "  | $_" }
     }
     else { Write-Host 'Aviso: nenhum relatório de diagnóstico foi encontrado na pasta de dados.' }
+
+    # Pós-formatação: o fim da lista e a janela que confirma as etapas, fechada sem aplicar nada.
+    Open-Step 'Pós-formatação' 2000
+    Scroll-ToEnd 'PostInstallScroll'
+    Save-Capture '10a-pos-formatacao-fim'
+    Open-Step '#PostInstallApplyButton' 1500
+    $dialog = Find-Dialog 'Pós-formatação' 10
+    if (-not $dialog) { throw 'A janela de confirmação da pós-formatação não abriu.' }
+    Save-Capture '10b-pos-formatacao-confirmar'
+    $cancel = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CancelButton')))
+    if (-not $cancel) { throw 'O botão Cancelar da confirmação não foi encontrado.' }
+    Invoke-Element $cancel
+    Wait-Enabled '#PostInstallApplyButton' 15
 
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
     Open-Step 'Início' 600
