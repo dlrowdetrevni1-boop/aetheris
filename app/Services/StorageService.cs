@@ -43,11 +43,14 @@ public sealed class StorageService
                 if (trimVal is int tv) trimEnabled = (tv == 0);
                 else if (trimVal is long tlv) trimEnabled = (tlv == 0);
 
+                // Desde o Windows 10 1803 o valor traz o modo nos bits altos (0x80000000 | n);
+                // em qualquer formato, é o bit 0 que diz se o registro de acesso está desativado.
                 var lastAccessVal = fsKey.GetValue("NtfsDisableLastAccessUpdate");
-                if (lastAccessVal is int lav) disableLastAccess = (lav != 0);
+                if (lastAccessVal is int lav) disableLastAccess = (lav & 1) == 1;
 
+                // 1 desativa em todos os volumes. 2, o padrão, e 3 deixam a decisão por volume.
                 var dot3Val = fsKey.GetValue("NtfsDisable8dot3NameCreation");
-                if (dot3Val is int d3v) disable8dot3 = (d3v == 1 || d3v == 2);
+                if (dot3Val is int d3v) disable8dot3 = d3v == 1;
             }
 
             using var reserveKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager");
@@ -93,25 +96,16 @@ public sealed class StorageService
                     trimEnabled = trimQuery.Combined.Contains("= 0") || trimQuery.Combined.Contains("DisableDeleteNotify = 0");
                 }
 
-                // Query DisableLastAccess
-                var lastAccessQuery = await ProcessRunner.RunCommandAsync("fsutil.exe", "behavior query disablelastaccess", elevated: false, timeoutMs: 1500, cancellationToken: cancellationToken);
-                if (lastAccessQuery.Started && !string.IsNullOrWhiteSpace(lastAccessQuery.Combined))
-                {
-                    disableLastAccess = lastAccessQuery.Combined.Contains("= 1") || lastAccessQuery.Combined.Contains("disablelastaccess = 1");
-                }
+                // Último acesso e nomes 8.3 ficam com a leitura do Registro, que é onde o fsutil
+                // grava: o texto que ele imprime muda entre versões e idiomas do Windows.
 
-                // Query Disable8dot3
-                var dot3Query = await ProcessRunner.RunCommandAsync("fsutil.exe", "behavior query disable8dot3", elevated: false, timeoutMs: 1500, cancellationToken: cancellationToken);
-                if (dot3Query.Started && !string.IsNullOrWhiteSpace(dot3Query.Combined))
+                // Reserva de armazenamento: o DISM é a ferramenta documentada e /English fixa o
+                // idioma da resposta. Sem resposta a tempo, vale o valor do Registro.
+                var reserveQuery = await ProcessRunner.RunCommandAsync("DISM.exe", "/Online /English /Get-ReservedStorageState", elevated: false, timeoutMs: 8000, cancellationToken: cancellationToken);
+                if (reserveQuery.Success)
                 {
-                    disable8dot3 = dot3Query.Combined.Contains("= 1") || dot3Query.Combined.Contains("disable8dot3 = 1");
-                }
-
-                // Query Storage Reserve
-                var reserveQuery = await ProcessRunner.RunCommandAsync("fsutil.exe", "storagereserve query", elevated: false, timeoutMs: 1500, cancellationToken: cancellationToken);
-                if (reserveQuery.Started && !string.IsNullOrWhiteSpace(reserveQuery.Combined))
-                {
-                    storageReserveDisabled = reserveQuery.Combined.Contains("disabled", StringComparison.OrdinalIgnoreCase) || reserveQuery.Combined.Contains("desativad", StringComparison.OrdinalIgnoreCase);
+                    if (reserveQuery.Combined.Contains("Reserved storage is disabled", StringComparison.OrdinalIgnoreCase)) storageReserveDisabled = true;
+                    else if (reserveQuery.Combined.Contains("Reserved storage is enabled", StringComparison.OrdinalIgnoreCase)) storageReserveDisabled = false;
                 }
             }
             catch (Exception ex)
@@ -177,7 +171,7 @@ public sealed class StorageService
                     if (!ready) continue;
 
                     var letter = drive.Name.TrimEnd('\\');
-                    string label = "Disco Local";
+                    string label = "Disco local";
                     try
                     {
                         if (!string.IsNullOrWhiteSpace(drive.VolumeLabel))
@@ -185,7 +179,7 @@ public sealed class StorageService
                     }
                     catch
                     {
-                        label = "Disco Local";
+                        label = "Disco local";
                     }
 
                     string format = "NTFS";
@@ -262,7 +256,7 @@ public sealed class StorageService
                 return new TweakResult(false, $"A verificação do TRIM falhou: DisableDeleteNotify={verified?.ToString() ?? "ausente"}.");
             }
 
-            return new TweakResult(true, "TRIM ativado e valor DisableDeleteNotify=0 verificado.");
+            return new TweakResult(true, "TRIM ativado e conferido no Windows.");
         }
         catch (Exception ex)
         {
@@ -280,9 +274,9 @@ public sealed class StorageService
 
             // defrag /L executa re-TRIM no SSD
             var res = await ProcessRunner.RunCommandAsync("defrag.exe", $"{target} /L /O /U", elevated: true, timeoutMs: 60_000);
-            return res.Success || res.ExitCode == 0
-                ? new TweakResult(true, $"Re-TRIM e otimização executados com sucesso na unidade {target}.")
-                : new TweakResult(false, $"Otimização falhou: {res.FriendlyMessage}");
+            return res.Success
+                ? new TweakResult(true, $"TRIM concluído na unidade {target}.")
+                : new TweakResult(false, $"O TRIM não foi concluído: {res.FriendlyMessage}");
         }
         catch (Exception ex)
         {
@@ -309,15 +303,17 @@ public sealed class StorageService
                 return new TweakResult(false, $"O Windows recusou a configuração de LastAccess: {command.FriendlyMessage}");
             }
 
-            if (RegistryService.ReadDword(Registry.LocalMachine, path, valueName) != value)
+            // O fsutil regrava o valor com o modo nos bits altos; a conferência olha só o bit 0.
+            var verified = RegistryService.ReadDword(Registry.LocalMachine, path, valueName);
+            if (verified is null || (verified.Value & 1) != value)
             {
                 RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
                 return new TweakResult(false, $"A verificação de {valueName} falhou; o valor original foi restaurado.");
             }
 
             return new TweakResult(true, disable
-                ? "LastAccess desativado; valor do Registro verificado. O efeito pode depender da versão do Windows."
-                : "LastAccess atualizado para o valor solicitado e verificado.");
+                ? "Registro de último acesso desativado e conferido no Windows."
+                : "Registro de último acesso reativado e conferido no Windows.");
         }
         catch (Exception ex)
         {
@@ -332,7 +328,9 @@ public sealed class StorageService
         try
         {
             ProcessRunner.EnsureAdministrator();
-            var value = disable ? 1 : 0;
+            // 1 desativa em todos os volumes. Ao desfazer volta o padrão do Windows, 2, em que
+            // cada volume decide; 0 forçaria os nomes curtos até onde o Windows não os cria.
+            var value = disable ? 1 : 2;
             var original = RegistryService.ReadDword(Registry.LocalMachine, path, valueName);
             var write = RegistryService.SetDword(Registry.LocalMachine, path, valueName, value);
             if (!write.Success) return new TweakResult(false, $"Não foi possível gravar {valueName}: {write.Message}");
@@ -351,8 +349,8 @@ public sealed class StorageService
             }
 
             return new TweakResult(true, disable
-                ? "Configuração 8.3 atualizada e verificada. O impacto de desempenho depende do uso e do sistema."
-                : "Configuração 8.3 restaurada para o valor solicitado e verificada.");
+                ? "Nomes curtos 8.3 desativados e conferidos no Windows."
+                : "Nomes curtos 8.3 de volta ao padrão do Windows.");
         }
         catch (Exception ex)
         {
@@ -372,12 +370,15 @@ public sealed class StorageService
             var write = RegistryService.SetDword(Registry.LocalMachine, path, valueName, value);
             if (!write.Success) return new TweakResult(false, $"Não foi possível gravar {valueName}: {write.Message}");
 
-            var commandName = disable ? "disable" : "enable";
-            var command = await ProcessRunner.RunCommandAsync("fsutil.exe", $"storagereserve {commandName}", elevated: true, timeoutMs: 3000);
+            // O DISM é o caminho documentado pela Microsoft, do Windows 10 2004 em diante.
+            var state = disable ? "Disabled" : "Enabled";
+            var command = await ProcessRunner.RunCommandAsync("DISM.exe", $"/Online /English /Set-ReservedStorageState /State:{state}", elevated: true, timeoutMs: 120_000);
             if (!command.Success)
             {
                 RegistryService.RestoreDword(Registry.LocalMachine, path, valueName, original);
-                return new TweakResult(false, $"O Windows recusou a alteração da reserva de armazenamento: {command.FriendlyMessage}");
+                return new TweakResult(false, command.Combined.Contains("reserved storage is in use", StringComparison.OrdinalIgnoreCase)
+                    ? "O Windows está usando a reserva agora, em geral por causa de uma atualização. Tente de novo depois de reiniciar."
+                    : $"O Windows recusou a alteração da reserva de armazenamento: {command.FriendlyMessage}");
             }
 
             if (RegistryService.ReadDword(Registry.LocalMachine, path, valueName) != value)
@@ -387,8 +388,8 @@ public sealed class StorageService
             }
 
             return new TweakResult(true, disable
-                ? "Reserva de armazenamento configurada e valor do Registro verificado; o espaço liberado depende do estado do Windows."
-                : "Reserva de armazenamento atualizada e valor do Registro verificado.");
+                ? "Reserva de armazenamento desativada e conferida no Windows."
+                : "Reserva de armazenamento reativada e conferida no Windows.");
         }
         catch (Exception ex)
         {

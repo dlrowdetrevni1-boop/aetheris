@@ -1,217 +1,92 @@
-using System.ComponentModel;
-using System.Diagnostics;
+using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace DlrowOptimizer;
 
 /// <summary>
-/// Hardware: mouse, teclado, polling rate, interrupções e ajustes avançados de CPU.
-/// Parte de <see cref="MainWindow"/> extraída do monólito original de 2.841 linhas.
+/// Telas de hardware em que os interruptores só são gravados quando o usuário aplica:
+/// Processador e Entrada (mouse e teclado). Inclui a visão geral de Componentes.
 /// </summary>
 public partial class MainWindow
 {
     private HardwareProfile? _hardwareProfile;
 
-    private AdvancedHardwareState? _advancedHardwareState;
-
-    private bool _synchronizingAdvancedHardwareUi;
-
     private HardwareOptimizationState? _hardwareState;
 
     private KernelHardwareState? _kernelHardwareState;
 
+    private AdvancedHardwareState? _advancedHardwareState;
+
+    private string? _hardwareReadError;
+
+    private int _hardwareReadVersion;
+
     private bool _synchronizingHardwareUi;
 
-    // Compatibilidade interna: a UI atual usa as páginas dedicadas, sem um painel Hardware duplicado.
-    private ToggleButton HardwareMouseToggle => DedicatedMouseToggle;
+    private bool _hardwareApplying;
 
-    private ToggleButton HardwareMouseCurveToggle => DedicatedMouseToggle;
+    /// <summary>Interruptores que o usuário mexeu e ainda não aplicou.</summary>
+    private readonly HashSet<ToggleButton> _editedHardwareToggles = new();
 
-    private ToggleButton HardwareKeyboardToggle => DedicatedKeyboardToggle;
+    private PendingRow[]? _inputRows;
 
-    private ToggleButton HardwareAccessibilityToggle => DedicatedKeyboardToggle;
-
-    private ToggleButton HardwareCoreParkingToggle => DedicatedProcessorToggle;
-
-    private TextBlock HardwareMouseTag => OptimizationStateDetail;
-
-    private TextBlock HardwareMouseCurveTag => OptimizationStateDetail;
-
-    private TextBlock HardwareKeyboardTag => OptimizationStateDetail;
-
-    private TextBlock HardwareAccessibilityTag => OptimizationStateDetail;
-
-    private TextBlock HardwareCoreParkingTag => OptimizationStateDetail;
-
-    private TextBlock HardwareCapabilityText => OptimizationStateDetail;
-
-    private Button ApplyHardwareButton => ApplyOptimizationButton;
-
-    private async Task RefreshAdvancedHardwareStateAsync()
-    {
-        try
-        {
-            _advancedHardwareState = await _advancedHardwareService.ReadAsync();
-            _synchronizingAdvancedHardwareUi = true;
-            ProcessorMmcssToggle.IsChecked = _advancedHardwareState.Mmcss;
-            ProcessorBackgroundToggle.IsChecked = _advancedHardwareState.DisableBackgroundApps;
-            ProcessorUltimateToggle.IsChecked = _advancedHardwareState.UltimatePerformance;
-            ProcessorPriorityToggle.IsChecked = _advancedHardwareState.GamePriority;
-            ProcessorPowerThrottleToggle.IsChecked = _advancedHardwareState.PowerThrottlingOff;
-            ProcessorCStatesToggle.IsChecked = false;
-            _synchronizingAdvancedHardwareUi = false;
-        }
-        catch (Exception ex)
-        {
-            _synchronizingAdvancedHardwareUi = false;
-            SetStatus($"Não foi possível ler os ajustes avançados de CPU: {ex.Message}");
-        }
-    }
-
-    private void AdvancedHardwareToggle_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_synchronizingAdvancedHardwareUi || sender is not ToggleButton toggle || !IsLoaded) return;
-        SetStatus($"Ajuste avançado selecionado: {(toggle.IsChecked == true ? "ativar" : "restaurar")}. Clique em aplicar.");
-    }
-
-    private async void ApplyAdvancedHardware_Click(object sender, RoutedEventArgs e)
-    {
-        (string Id, ToggleButton Toggle)[] controls =
-        {
-            ("Mmcss", ProcessorMmcssToggle), ("DisableBackgroundApps", ProcessorBackgroundToggle),
-            ("UltimatePerformance", ProcessorUltimateToggle), ("GamePriority", ProcessorPriorityToggle),
-            ("PowerThrottling", ProcessorPowerThrottleToggle), ("CStates", ProcessorCStatesToggle)
-        };
-        var selected = controls
-            .Where(c => c.Toggle.IsEnabled)
-            .Where(c => _advancedHardwareState is null || c.Toggle.IsChecked == true != IsAdvancedHardwareItemActive(c.Id))
-            .ToList();
-        if (selected.Count == 0) { SetStatus("Nenhum ajuste avançado compatível está disponível."); return; }
-        _toastManager.Show($"Aplicando {selected.Count} ajuste(s) avançado(s) compatível(is) com o hardware detectado.");
-        BeginOperationProgress("Processador", "Aplicando e verificando cada ajuste...");
-        var messages = new List<string>();
-        var verifiedCount = 0;
-        for (var index = 0; index < selected.Count; index++)
-        {
-            var item = selected[index];
-            var requested = item.Toggle.IsChecked == true;
-            var basePercent = index * 100d / selected.Count;
-            UpdateOperationProgress(basePercent + 10, $"Aplicando {item.Id}...");
-            var result = await _advancedHardwareService.ApplyAsync(item.Id, requested);
-            await RefreshAdvancedHardwareStateAsync();
-            var verified = IsAdvancedHardwareItemActive(item.Id) == requested;
-
-            if (!verified)
-            {
-                UpdateOperationProgress(basePercent + 45, $"Verificação falhou para {item.Id}; tentando novamente...");
-                await Task.Delay(120);
-                result = await _advancedHardwareService.ApplyAsync(item.Id, requested);
-                await RefreshAdvancedHardwareStateAsync();
-                verified = IsAdvancedHardwareItemActive(item.Id) == requested;
-            }
-
-            if (verified) verifiedCount++;
-            messages.Add(verified ? result.Message : $"{item.Id}: o Windows não confirmou o estado solicitado após duas tentativas.");
-            UpdateOperationProgress((index + 1) * 100d / selected.Count, verified ? $"{item.Id}: confirmado." : $"{item.Id}: não confirmado.");
-        }
-        await RefreshAdvancedHardwareStateAsync();
-        await CompleteOperationProgressAsync("Processador", $"{verifiedCount}/{selected.Count} ajustes confirmados pelo Windows.", verifiedCount == selected.Count);
-        SetBusy(false, "CPU atualizada");
-        var summary = string.Join(" ", messages);
-        SetStatus(summary);
-        _toastManager.Show(summary, messages.Any(m => m.Contains("não", StringComparison.OrdinalIgnoreCase) || m.Contains("erro", StringComparison.OrdinalIgnoreCase)));
-    }
+    private PendingRow[]? _processorRows;
 
     /// <summary>
-    /// Aplica de forma unificada todas as otimizações de CPU selecionadas (Core Parking, Energia, MMCSS e Prioridades).
+    /// Um interruptor que espera o botão de aplicar. <see cref="IsApplied"/> responde com o
+    /// estado lido do Windows; <see cref="ApplyAsync"/> grava e devolve a mensagem do serviço.
     /// </summary>
-    private async void ApplyProcessorUnified_Click(object sender, RoutedEventArgs e)
+    private sealed record PendingRow(
+        ToggleButton Toggle,
+        TextBlock State,
+        Func<bool> IsApplied,
+        Func<bool, Task<(bool Success, string Message)>> ApplyAsync)
     {
-        SetBusy(true, "Aplicando otimizações do processador...");
-        var messages = new List<string>();
+        public string Title => AutomationProperties.GetName(Toggle);
 
-        try
-        {
-            // 1. Aplica Core Parking via HardwareService se aplicável
-            if (DedicatedProcessorToggle.IsChecked != (_hardwareState?.CoreParkingDisabled == true))
-            {
-                var coreResult = await _hardwareService.ApplyAsync(HardwareOptimizationItem.CoreParking, DedicatedProcessorToggle.IsChecked == true);
-                messages.Add(coreResult.Message);
-            }
+        public bool Requested => Toggle.IsChecked == true;
 
-            // 2. Aplica ajustes avançados (MMCSS, Ultimate Performance, Prioridade, PowerThrottling, Background)
-            (string Id, ToggleButton Toggle)[] controls =
-            {
-                ("Mmcss", ProcessorMmcssToggle),
-                ("DisableBackgroundApps", ProcessorBackgroundToggle),
-                ("UltimatePerformance", ProcessorUltimateToggle),
-                ("GamePriority", ProcessorPriorityToggle),
-                ("PowerThrottling", ProcessorPowerThrottleToggle),
-                ("CStates", ProcessorCStatesToggle)
-            };
-
-            foreach (var item in controls)
-            {
-                if (!item.Toggle.IsEnabled) continue;
-                bool isCurrentlyActive = IsAdvancedHardwareItemActive(item.Id);
-                bool requested = item.Toggle.IsChecked == true;
-                if (_advancedHardwareState is null || requested != isCurrentlyActive)
-                {
-                    var advResult = await _advancedHardwareService.ApplyAsync(item.Id, requested);
-                    messages.Add(advResult.Message);
-                }
-            }
-
-            await RefreshHardwareStateAsync();
-            await RefreshAdvancedHardwareStateAsync();
-
-            if (messages.Count == 0)
-            {
-                SetStatus("Otimizações de CPU já sincronizadas com o hardware.");
-                _toastManager.Show("Nenhuma alteração pendente nas categorias do processador.");
-            }
-            else
-            {
-                var summary = string.Join(" | ", messages);
-                SetStatus($"CPU configurada: {messages.Count} ajuste(s) aplicados.");
-                LastActionText.Text = "Otimizações de CPU aplicadas";
-                LastActionDetail.Text = summary;
-                _toastManager.Show($"Processador otimizado com sucesso ({messages.Count} categoria(s) sincronizadas).");
-            }
-        }
-        catch (Exception ex)
-        {
-            SetStatus($"Erro ao aplicar otimizações de processador: {ex.Message}");
-            _toastManager.Show($"Falha na aplicação de CPU: {ex.Message}", true);
-        }
-        finally
-        {
-            SetBusy(false, "Processador pronto");
-        }
+        public bool IsPending => Requested != IsApplied();
     }
 
-    private bool IsAdvancedHardwareItemActive(string id) => id switch
+    private PendingRow[] InputRows => _inputRows ??= new[]
     {
-        "Mmcss" => _advancedHardwareState?.Mmcss == true,
-        "DisableBackgroundApps" => _advancedHardwareState?.DisableBackgroundApps == true,
-        "UltimatePerformance" => _advancedHardwareState?.UltimatePerformance == true,
-        "GamePriority" => _advancedHardwareState?.GamePriority == true,
-        "PowerThrottling" => _advancedHardwareState?.PowerThrottlingOff == true,
-        "CStates" => false,
-        _ => false
+        HardwareRow(MouseAccelerationToggle, MouseAccelerationState, HardwareOptimizationItem.MouseAcceleration, () => _hardwareState?.MouseAccelerationOff == true),
+        HardwareRow(MousePointerSpeedToggle, MousePointerSpeedState, HardwareOptimizationItem.MousePointerSpeed, () => _hardwareState?.MousePointerSpeedNeutral == true),
+        HardwareRow(MouseIrqToggle, MouseIrqState, HardwareOptimizationItem.MouseIrqPriority, () => _kernelHardwareState?.IrqPriority == true),
+        HardwareRow(MouseUsbSuspendToggle, MouseUsbSuspendState, HardwareOptimizationItem.UsbSelectiveSuspend, () => _kernelHardwareState?.UsbSelectiveSuspendDisabled == true),
+        HardwareRow(KeyboardRepeatToggle, KeyboardRepeatState, HardwareOptimizationItem.KeyboardResponse, () => _hardwareState?.KeyboardResponseOptimized == true),
+        HardwareRow(KeyboardAccessibilityToggle, KeyboardAccessibilityState, HardwareOptimizationItem.AccessibilityFilters, () => _hardwareState?.AccessibilityFiltersOff == true),
+        HardwareRow(KeyboardBufferToggle, KeyboardBufferState, HardwareOptimizationItem.KeyboardBufferSize, () => _kernelHardwareState?.KeyboardBufferOptimized == true)
     };
+
+    private PendingRow[] ProcessorRows => _processorRows ??= new[]
+    {
+        HardwareRow(ProcessorCoreParkingToggle, ProcessorCoreParkingState, HardwareOptimizationItem.CoreParking, () => _hardwareState?.CoreParkingDisabled == true),
+        AdvancedRow(ProcessorUltimateToggle, ProcessorUltimateState, "UltimatePerformance", () => _advancedHardwareState?.UltimatePerformance == true),
+        AdvancedRow(ProcessorPowerThrottleToggle, ProcessorPowerThrottleState, "PowerThrottling", () => _advancedHardwareState?.PowerThrottlingOff == true),
+        AdvancedRow(ProcessorMmcssToggle, ProcessorMmcssState, "Mmcss", () => _advancedHardwareState?.Mmcss == true),
+        AdvancedRow(ProcessorPriorityToggle, ProcessorPriorityState, "GamePriority", () => _advancedHardwareState?.GamePriority == true),
+        AdvancedRow(ProcessorBackgroundToggle, ProcessorBackgroundState, "DisableBackgroundApps", () => _advancedHardwareState?.DisableBackgroundApps == true)
+    };
+
+    private PendingRow HardwareRow(ToggleButton toggle, TextBlock state, HardwareOptimizationItem item, Func<bool> isApplied) =>
+        new(toggle, state, isApplied, async enable =>
+        {
+            var result = await _hardwareService.ApplyAsync(item, enable);
+            return (result.Success, result.Message);
+        });
+
+    private PendingRow AdvancedRow(ToggleButton toggle, TextBlock state, string id, Func<bool> isApplied) =>
+        new(toggle, state, isApplied, async enable =>
+        {
+            var result = await _advancedHardwareService.ApplyAsync(id, enable);
+            return (result.Success, result.Message);
+        });
 
     private async Task LoadHardwareProfileAsync()
     {
@@ -221,200 +96,190 @@ public partial class MainWindow
             _hardwareTelemetryService.SetProfile(_hardwareProfile);
             UpdateGpuDetectionUi(_hardwareProfile);
             await RefreshGpuStateAsync();
-            var amdCpuAllowed = _hardwareProfile.IsAmdCpu;
-            ProcessorSpeedStepToggle.IsEnabled = amdCpuAllowed;
-            ProcessorSpeedStepToggle.ToolTip = amdCpuAllowed ? "Compatível com processador AMD." : "Incompatível: requer Processador AMD.";
         }
         catch (Exception exception)
         {
-            SetStatus($"Hardware Guard indisponível: {exception.Message}");
+            AppLogger.Warning("Falha ao detectar o hardware", exception.Message);
+            SetStatus($"O hardware não foi detectado: {exception.Message}");
         }
     }
 
+    /// <summary>
+    /// Relê o Windows e alinha os interruptores das duas telas; o que o usuário mexeu e ainda
+    /// não aplicou continua como ele deixou. Durante uma aplicação a chamada é ignorada: quem
+    /// aplica faz as próprias leituras e alinha tudo ao terminar.
+    /// </summary>
     private async Task RefreshHardwareStateAsync()
     {
+        if (_hardwareApplying) return;
+        await ReadHardwareStateAsync();
+        if (_hardwareApplying) return;
+        SyncHardwareRows();
+    }
+
+    /// <summary>
+    /// Lê mouse, teclado, núcleos e ajustes de agendamento. Quando duas leituras se cruzam,
+    /// vale a que começou por último; o resultado da anterior é descartado.
+    /// </summary>
+    private async Task ReadHardwareStateAsync()
+    {
+        var version = ++_hardwareReadVersion;
         try
         {
-            _hardwareState = await _hardwareService.ReadAsync();
-            var kernelState = await _hardwareService.ReadKernelStateAsync();
-            _kernelHardwareState = kernelState;
-            _synchronizingHardwareUi = true;
-            HardwareMouseToggle.IsChecked = _hardwareState.MouseAccelerationOff;
-            MousePointerSpeedToggle.IsChecked = _hardwareState.MousePointerSpeedNeutral;
-            // A curva MarkC não tem controle próprio na UI e não deve sobrescrever o toggle de aceleração.
-            HardwareKeyboardToggle.IsChecked = _hardwareState.KeyboardResponseOptimized;
-            HardwareAccessibilityToggle.IsChecked = _hardwareState.AccessibilityFiltersOff;
-            HardwareCoreParkingToggle.IsChecked = _hardwareState.CoreParkingDisabled;
-            DedicatedMouseToggle.IsChecked = _hardwareState.MouseAccelerationOff;
-            DedicatedKeyboardToggle.IsChecked = _hardwareState.KeyboardResponseOptimized;
-            DedicatedProcessorToggle.IsChecked = _hardwareState.CoreParkingDisabled;
-            MouseIrqToggle.IsChecked = kernelState.IrqPriority;
-            MouseUsbSuspendToggle.IsChecked = kernelState.UsbSelectiveSuspendDisabled;
-            KeyboardBufferToggle.IsChecked = kernelState.KeyboardBufferOptimized;
-            ProcessorCStatesToggle.IsChecked = kernelState.CStatesUnlocked;
-            _synchronizingHardwareUi = false;
-            HardwareMouseTag.Text = _hardwareState.MouseAccelerationOff ? "Já ativado no Windows" : "Não aplicado";
-            HardwareMouseCurveTag.Text = _hardwareState.MouseLinearCurveApplied ? "Detectado no Windows" : "Não aplicado / requer validação";
-            HardwareKeyboardTag.Text = _hardwareState.KeyboardResponseOptimized ? "Já ativado no Windows" : "Não aplicado";
-            HardwareAccessibilityTag.Text = _hardwareState.AccessibilityFiltersOff ? "Já desativado no Windows" : "Filtros no padrão";
-            HardwareCoreParkingTag.Text = _hardwareState.CoreParkingDisabled ? "Já aplicado no plano atual" : "Padrão do Windows";
-            HardwareCapabilityText.Text = "Mouse, teclado e CPU consultados no Windows · ajustes de BIOS/firmware permanecem intocados.";
+            var advancedRead = _advancedHardwareService.ReadAsync();
+            var hardware = await _hardwareService.ReadAsync();
+            var kernel = await _hardwareService.ReadKernelStateAsync();
+            var advanced = await advancedRead;
+            if (version != _hardwareReadVersion) return;
+            _hardwareState = hardware;
+            _kernelHardwareState = kernel;
+            _advancedHardwareState = advanced;
+            _hardwareReadError = null;
         }
         catch (Exception exception)
         {
-            _synchronizingHardwareUi = false;
-            HardwareCapabilityText.Text = $"Não foi possível consultar hardware: {exception.Message}";
+            AppLogger.Warning("Falha ao ler o estado de hardware", exception.Message);
+            if (version == _hardwareReadVersion) _hardwareReadError = exception.Message;
         }
+    }
+
+    private void SyncHardwareRows()
+    {
+        if (_hardwareReadError is null && _hardwareState is not null)
+        {
+            _synchronizingHardwareUi = true;
+            foreach (var row in InputRows.Concat(ProcessorRows))
+            {
+                // Uma escolha ainda não aplicada continua de pé; o resto espelha o Windows.
+                if (_editedHardwareToggles.Contains(row.Toggle) && row.IsPending) continue;
+                _editedHardwareToggles.Remove(row.Toggle);
+                row.Toggle.IsChecked = row.IsApplied();
+            }
+            _synchronizingHardwareUi = false;
+        }
+        UpdateHardwareSummaries();
+    }
+
+    private void UpdateHardwareSummaries()
+    {
+        UpdatePendingSummary(InputRows, InputSummaryText, InputSummaryDetail, ApplyInputButton);
+        UpdatePendingSummary(ProcessorRows, ProcessorSummaryText, ProcessorSummaryDetail, ApplyProcessorButton);
+    }
+
+    /// <summary>Estado de cada linha e o resumo da barra de ação de uma tela.</summary>
+    private void UpdatePendingSummary(PendingRow[] rows, TextBlock headline, TextBlock detail, Button apply)
+    {
+        if (_hardwareReadError is not null || _hardwareState is null)
+        {
+            apply.IsEnabled = false;
+            if (_hardwareReadError is null) return;
+            headline.Text = "O estado do Windows não foi lido";
+            detail.Text = _hardwareReadError;
+            return;
+        }
+
+        var active = 0;
+        var pending = 0;
+        foreach (var row in rows)
+        {
+            var applied = row.IsApplied();
+            if (applied) active++;
+            if (row.IsPending) pending++;
+            SetRowState(row.State, applied, row.IsPending);
+        }
+
+        apply.IsEnabled = pending > 0 && !_hardwareApplying;
+        if (_hardwareApplying) return;
+
+        headline.Text = pending switch
+        {
+            0 => $"{active} de {rows.Length} ajustes ativos",
+            1 => "1 alteração pendente",
+            _ => $"{pending} alterações pendentes"
+        };
+        detail.Text = pending == 0
+            ? "Os interruptores mostram o que vale no Windows agora."
+            : "Nada foi gravado ainda.";
     }
 
     private void HardwareToggle_Changed(object sender, RoutedEventArgs e)
     {
-        if (_synchronizingHardwareUi || sender is not ToggleButton toggle) return;
-        SetStatus($"Seleção de hardware alterada: {(toggle.IsChecked == true ? "ativar" : "restaurar")}. Clique em Aplicar hardware para confirmar.");
+        if (_synchronizingHardwareUi || !IsLoaded) return;
+        if (sender is ToggleButton toggle) _editedHardwareToggles.Add(toggle);
+        UpdateHardwareSummaries();
     }
 
-    private void DedicatedToggle_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_synchronizingHardwareUi || sender is not ToggleButton toggle) return;
-        _synchronizingHardwareUi = true;
-        switch (toggle.Tag?.ToString())
-        {
-            case "UnsupportedHags":
-                _synchronizingControllerUi = true;
-                Opt24HagsToggle.IsChecked = toggle.IsChecked;
-                _synchronizingControllerUi = false;
-                SetStatus("HAGS selecionado. Abra Optimization e clique em Aplicar alterações para confirmar.");
-                _toastManager.Show("HAGS pertence à aba Optimization; nada foi aplicado ainda.");
-                _synchronizingHardwareUi = false;
-                return;
-            case "UnsupportedIrq":
-            case "UnsupportedUsbSuspend":
-            case "UnsupportedBuffer":
-                _synchronizingHardwareUi = false;
-                SetStatus($"{toggle.Tag}: seleção preservada. Clique em Aplicar para gravar no Windows.");
-                _toastManager.Show("Alteração pendente; nada foi escrito ainda.");
-                return;
-            case "UnsupportedPolling":
-            case "UnsupportedSpeedStep":
-            case "UnsupportedCStates":
-            case "UnsupportedTimer":
-                _synchronizingHardwareUi = false;
-                SetStatus("A seleção foi preservada, mas este recurso depende do BIOS/driver e será apenas informativo.");
-                return;
-            case "Mouse": HardwareMouseToggle.IsChecked = toggle.IsChecked; break;
-            case "Keyboard": HardwareKeyboardToggle.IsChecked = toggle.IsChecked; break;
-            case "Processor": HardwareCoreParkingToggle.IsChecked = toggle.IsChecked; break;
-        }
-        _synchronizingHardwareUi = false;
-        SetStatus($"Seleção de hardware alterada: {(toggle.IsChecked == true ? "ativar" : "restaurar")}. Clique em aplicar para confirmar.");
-    }
+    private async void ApplyInput_Click(object sender, RoutedEventArgs e) =>
+        await ApplyPendingRowsAsync("Mouse e teclado", InputRows);
 
-    private async void ApplyDedicatedHardware_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button button && button.Tag?.ToString() is string target)
-        {
-            _synchronizingHardwareUi = true;
-            if (target == "Mouse") HardwareMouseToggle.IsChecked = DedicatedMouseToggle.IsChecked;
-            if (target == "Keyboard") HardwareKeyboardToggle.IsChecked = DedicatedKeyboardToggle.IsChecked;
-            if (target == "Processor") HardwareCoreParkingToggle.IsChecked = DedicatedProcessorToggle.IsChecked;
-            _synchronizingHardwareUi = false;
-        }
-        await Task.Yield();
-        ApplyHardware_Click(sender, e);
-    }
+    private async void ApplyProcessor_Click(object sender, RoutedEventArgs e) =>
+        await ApplyPendingRowsAsync("Processador", ProcessorRows);
 
-    private async void ApplyHardware_Click(object sender, RoutedEventArgs e)
+    private async Task ApplyPendingRowsAsync(string title, PendingRow[] rows)
     {
-        var actions = new (HardwareOptimizationItem Item, bool Enabled)[]
-        {
-            (HardwareOptimizationItem.MouseAcceleration, HardwareMouseToggle.IsChecked == true),
-            (HardwareOptimizationItem.MousePointerSpeed, MousePointerSpeedToggle.IsChecked == true),
-            (HardwareOptimizationItem.MouseLinearCurve, HardwareMouseCurveToggle.IsChecked == true),
-            (HardwareOptimizationItem.MouseIrqPriority, MouseIrqToggle.IsChecked == true),
-            (HardwareOptimizationItem.UsbSelectiveSuspend, MouseUsbSuspendToggle.IsChecked == true),
-            (HardwareOptimizationItem.KeyboardBufferSize, KeyboardBufferToggle.IsChecked == true),
-            (HardwareOptimizationItem.KeyboardResponse, HardwareKeyboardToggle.IsChecked == true),
-            (HardwareOptimizationItem.AccessibilityFilters, HardwareAccessibilityToggle.IsChecked == true),
-            (HardwareOptimizationItem.CStatesControl, ProcessorCStatesToggle.IsChecked == true),
-            (HardwareOptimizationItem.CoreParking, HardwareCoreParkingToggle.IsChecked == true)
-        };
-        var selected = actions
-        .Where(action => action.Item != HardwareOptimizationItem.MouseLinearCurve)
-        .Where(action => _hardwareState is null || action.Enabled != IsHardwareItemActive(action.Item))
-        .ToList();
-        if (selected.Count == 0) { SetStatus("Nenhuma alteração de hardware selecionada"); return; }
-        _toastManager.Show("Aplicando as alterações selecionadas de mouse, teclado e CPU compatíveis com o sistema.");
-        BeginOperationProgress("Hardware", "Aplicando e verificando cada função...");
-        ApplyHardwareButton.IsEnabled = false;
-        var messages = new List<string>();
-        var verifiedCount = 0;
+        if (_hardwareApplying) return;
+        var changes = rows.Where(row => row.IsPending).Select(row => (Row: row, Enable: row.Requested)).ToList();
+        if (changes.Count == 0) return;
+
+        _hardwareApplying = true;
+        ApplyInputButton.IsEnabled = false;
+        ApplyProcessorButton.IsEnabled = false;
+        BeginOperationProgress(title, "Gravando e conferindo cada ajuste");
+        var failures = new List<string>();
+        var confirmed = 0;
         try
         {
-            for (var index = 0; index < selected.Count; index++)
+            for (var index = 0; index < changes.Count; index++)
             {
-                var action = selected[index];
-                var basePercent = index * 100d / selected.Count;
-                UpdateOperationProgress(basePercent + 10, $"Aplicando {action.Item}...");
-                var result = await _hardwareService.ApplyAsync(action.Item, action.Enabled);
-                await RefreshHardwareStateAsync();
-                var verified = IsHardwareItemActive(action.Item) == action.Enabled;
-
-                if (!verified)
-                {
-                    UpdateOperationProgress(basePercent + 45, $"Verificação falhou para {action.Item}; tentando novamente...");
-                    await Task.Delay(120);
-                    result = await _hardwareService.ApplyAsync(action.Item, action.Enabled);
-                    await RefreshHardwareStateAsync();
-                    verified = IsHardwareItemActive(action.Item) == action.Enabled;
-                }
-
-                if (verified) verifiedCount++;
-                messages.Add(verified
-                    ? result.Message
-                    : $"{action.Item}: o Windows não confirmou o estado solicitado após duas tentativas.");
-                UpdateOperationProgress((index + 1) * 100d / selected.Count, verified ? $"{action.Item}: confirmado." : $"{action.Item}: não confirmado.");
+                var (row, enable) = changes[index];
+                SetRowBusy(row.State, enable);
+                UpdateOperationProgress(index * 100d / changes.Count, row.Title);
+                var outcome = await ApplyAndVerifyAsync(row, enable);
+                if (outcome.Success) confirmed++;
+                else failures.Add($"{row.Title}: {outcome.Message}");
             }
-
-            await RefreshHardwareStateAsync();
-            var allVerified = verifiedCount == selected.Count;
-            await CompleteOperationProgressAsync("Hardware", $"{verifiedCount}/{selected.Count} funções confirmadas pelo Windows.", allVerified);
         }
         catch (Exception exception)
         {
-            try { await RefreshHardwareStateAsync(); }
-            catch (Exception refreshException) { Trace.WriteLine($"[dlrow] Falha ao atualizar estado após erro de hardware: {refreshException.Message}"); }
-
-            var detail = $"A aplicação foi interrompida após {verifiedCount}/{selected.Count} funções confirmadas. Algumas alterações podem ter sido aplicadas; confira o estado antes de tentar novamente. Detalhe: {exception.Message}";
-            SetStatus(detail);
-            _toastManager.Show("Falha durante a aplicação de hardware. O estado foi relido quando possível; confira os detalhes.", true);
-            await CompleteOperationProgressAsync("Hardware — verificação necessária", detail, false);
-            return;
+            AppLogger.Error($"Falha ao aplicar ajustes de {title}.", exception);
+            failures.Add(exception.Message);
         }
         finally
         {
-            ApplyHardwareButton.IsEnabled = true;
-            SetBusy(false, "Hardware atualizado");
+            _hardwareApplying = false;
         }
-        LastActionText.Text = "Hardware consultado e atualizado";
-        var hardwareSummary = string.Join(" ", messages);
-        LastActionDetail.Text = hardwareSummary;
-        _toastManager.Show(hardwareSummary, messages.Any(message => message.Contains("não", StringComparison.OrdinalIgnoreCase) || message.Contains("erro", StringComparison.OrdinalIgnoreCase) || message.Contains("permissão", StringComparison.OrdinalIgnoreCase)));
+
+        // O que acabou de ser tentado volta a espelhar o Windows, tenha dado certo ou não.
+        foreach (var (row, _) in changes) _editedHardwareToggles.Remove(row.Toggle);
+        await ReadHardwareStateAsync();
+        SyncHardwareRows();
+
+        var summary = failures.Count == 0
+            ? confirmed == 1 ? "1 ajuste aplicado e confirmado pelo Windows" : $"{confirmed} ajustes aplicados e confirmados pelo Windows"
+            : $"{confirmed} de {changes.Count} ajustes confirmados pelo Windows";
+        await CompleteOperationProgressAsync(title, summary, failures.Count == 0);
+        SetStatus(summary);
+        _toastManager.Show(failures.Count == 0 ? $"{summary}." : $"{summary}. {string.Join(" ", failures)}", failures.Count > 0);
     }
 
-    private bool IsHardwareItemActive(HardwareOptimizationItem item) => item switch
+    /// <summary>
+    /// Grava, relê e confere. O Windows às vezes só aceita na segunda gravação, por isso
+    /// há uma nova tentativa antes de a linha ser dada como não confirmada.
+    /// </summary>
+    private async Task<(bool Success, string Message)> ApplyAndVerifyAsync(PendingRow row, bool enable)
     {
-        HardwareOptimizationItem.MouseAcceleration => _hardwareState?.MouseAccelerationOff == true,
-        HardwareOptimizationItem.MousePointerSpeed => _hardwareState?.MousePointerSpeedNeutral == true,
-        HardwareOptimizationItem.MouseLinearCurve => _hardwareState?.MouseLinearCurveApplied == true,
-        HardwareOptimizationItem.MouseIrqPriority => _kernelHardwareState?.IrqPriority == true,
-        HardwareOptimizationItem.UsbSelectiveSuspend => _kernelHardwareState?.UsbSelectiveSuspendDisabled == true,
-        HardwareOptimizationItem.KeyboardBufferSize => _kernelHardwareState?.KeyboardBufferOptimized == true,
-        HardwareOptimizationItem.KeyboardResponse => _hardwareState?.KeyboardResponseOptimized == true,
-        HardwareOptimizationItem.AccessibilityFilters => _hardwareState?.AccessibilityFiltersOff == true,
-        HardwareOptimizationItem.CStatesControl => _kernelHardwareState?.CStatesUnlocked == true,
-        HardwareOptimizationItem.CoreParking => _hardwareState?.CoreParkingDisabled == true,
-        _ => false
-    };
+        var message = string.Empty;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(120);
+            var result = await row.ApplyAsync(enable);
+            message = result.Message;
+            await ReadHardwareStateAsync();
+            if (_hardwareReadError is null && row.IsApplied() == enable) return (true, message);
+        }
+
+        return (false, string.IsNullOrWhiteSpace(message) ? "o Windows não confirmou o estado pedido." : message);
+    }
 
     private async Task RefreshComponentsOverviewAsync()
     {
@@ -425,24 +290,24 @@ public partial class MainWindow
 
             ComponentsCpuNameText.Text = profile.CpuName;
             ComponentsCpuStatusText.Text = profile.CpuName.Contains("não identificado", StringComparison.OrdinalIgnoreCase)
-                ? "Estado: não confirmado"
-                : "Estado: detectado pelo Windows";
+                ? "Não confirmado"
+                : "Detectado pelo Windows";
 
             ComponentsGpuNameText.Text = profile.GpuName;
             ComponentsGpuStatusText.Text = profile.GpuName.Contains("não identificada", StringComparison.OrdinalIgnoreCase)
-                ? "Estado: não confirmado"
-                : "Estado: detectado pelo Windows";
+                ? "Não confirmada"
+                : "Detectada pelo Windows";
 
             var memory = await _memoryService.ReadStateAsync();
             if (memory.TotalMb > 0)
             {
-                ComponentsMemoryText.Text = $"{memory.TotalMb:N0} MB";
-                ComponentsMemoryStatusText.Text = $"Estado: {memory.UsagePercent:N0}% em uso";
+                ComponentsMemoryText.Text = FormatGigabytes(memory.TotalMb);
+                ComponentsMemoryStatusText.Text = $"{memory.UsagePercent:N0}% em uso";
             }
             else
             {
                 ComponentsMemoryText.Text = "Não disponível";
-                ComponentsMemoryStatusText.Text = "Estado: não confirmado";
+                ComponentsMemoryStatusText.Text = "Não confirmada";
             }
 
             var drives = DriveInfo.GetDrives()
@@ -457,43 +322,48 @@ public partial class MainWindow
             if (systemDrive is not null)
             {
                 var freePercent = systemDrive.AvailableFreeSpace * 100d / systemDrive.TotalSize;
-                ComponentsStorageText.Text = $"{systemDrive.Name.TrimEnd('\\')} · {freePercent:N0}% livre";
-                ComponentsStorageStatusText.Text = freePercent < 10
-                    ? "Estado: pouco espaço livre"
-                    : "Estado: espaço disponível";
+                ComponentsStorageText.Text = $"{systemDrive.Name.TrimEnd('\\')} com {freePercent:N0}% livre";
+                ComponentsStorageStatusText.Text = freePercent < 10 ? "Pouco espaço livre" : "Espaço disponível";
             }
             else
             {
                 ComponentsStorageText.Text = "Nenhum volume";
-                ComponentsStorageStatusText.Text = "Estado: não confirmado";
+                ComponentsStorageStatusText.Text = "Não confirmado";
             }
         }
         catch (Exception exception)
         {
-            ComponentsCpuStatusText.Text = "Estado: leitura indisponível";
-            ComponentsGpuStatusText.Text = "Estado: leitura indisponível";
-            ComponentsMemoryStatusText.Text = "Estado: leitura indisponível";
-            ComponentsStorageStatusText.Text = "Estado: leitura indisponível";
-            SetStatus($"Diagnóstico de componentes indisponível: {exception.Message}");
+            ComponentsCpuStatusText.Text = "Leitura indisponível";
+            ComponentsGpuStatusText.Text = "Leitura indisponível";
+            ComponentsMemoryStatusText.Text = "Leitura indisponível";
+            ComponentsStorageStatusText.Text = "Leitura indisponível";
+            SetStatus($"Os componentes não foram lidos: {exception.Message}");
         }
     }
 
     private async void RefreshComponents_Click(object sender, RoutedEventArgs e)
     {
-        SetBusy(true, "Atualizando diagnóstico dos componentes...");
+        SetStatus("Lendo os componentes");
         try
         {
             _hardwareDetector.Invalidate();
             _hardwareProfile = await _hardwareDetector.DetectAsync();
             _hardwareTelemetryService.SetProfile(_hardwareProfile);
+            UpdateGpuDetectionUi(_hardwareProfile);
             await RefreshHardwareStateAsync();
-            await RefreshAdvancedHardwareStateAsync();
             await RefreshComponentsOverviewAsync();
-            SetStatus("Diagnóstico dos componentes atualizado. Nenhuma configuração foi alterada.");
+            SetStatus("Componentes lidos de novo. Nada foi alterado.");
         }
-        finally
+        catch (Exception exception)
         {
-            SetBusy(false, "Componentes atualizados");
+            AppLogger.Warning("Falha ao reler os componentes", exception.Message);
+            SetStatus($"Os componentes não foram lidos: {exception.Message}");
         }
     }
+
+    /// <summary>Memória em megabytes escrita em GB com uma casa, no formato do português.</summary>
+    private static string FormatGigabytes(double megabytes) =>
+        string.Create(PortugueseCulture, $"{megabytes / 1024d:0.#} GB");
+
+    private static readonly CultureInfo PortugueseCulture = CultureInfo.GetCultureInfo("pt-BR");
 }

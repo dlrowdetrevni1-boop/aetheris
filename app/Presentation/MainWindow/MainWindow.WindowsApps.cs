@@ -71,7 +71,11 @@ public partial class MainWindow
 
     private void DebloatTab_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button button || button.Tag is not string tab) return;
+        if (sender is Button { Tag: string tab }) SetDebloatTab(tab);
+    }
+
+    private void SetDebloatTab(string tab)
+    {
         _activeDebloatTab = tab;
         DebloatAppsPanel.Visibility = tab == "Apps" ? Visibility.Visible : Visibility.Collapsed;
         DebloatStartupPanel.Visibility = tab == "Startup" ? Visibility.Visible : Visibility.Collapsed;

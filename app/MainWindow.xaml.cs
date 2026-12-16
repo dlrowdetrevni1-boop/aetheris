@@ -84,7 +84,6 @@ public partial class MainWindow : Window
             _telemetryService.Dispose();
             _hardwareTelemetryService.Dispose();
         };
-        BuildSearchIndex();
         GameCardsItemsControl.ItemsSource = _gameCards;
         ToastHost.ItemsSource = _toastManager.Items;
     }
@@ -96,7 +95,7 @@ public partial class MainWindow : Window
         _lastCpuSample = DateTime.UtcNow;
         ProfileUserNameText.Text = Environment.UserName;
         ProfileComputerNameText.Text = Environment.MachineName;
-        ProfileInitialText.Text = string.IsNullOrWhiteSpace(Environment.UserName) ? "D" : Environment.UserName[..1].ToUpperInvariant();
+        ProfileInitialText.Text = string.IsNullOrWhiteSpace(Environment.UserName) ? "A" : Environment.UserName[..1].ToUpperInvariant();
         SetSidebarExpanded(false);
         UpdateActiveNavigation(_currentPage);
         UpdateSessionProfileButtons();
@@ -109,7 +108,6 @@ public partial class MainWindow : Window
             await RefreshOptimizationStateAsync();
             await RefreshCustomizationStateAsync();
             await RefreshHardwareStateAsync();
-            await RefreshAdvancedHardwareStateAsync();
         }
         catch (Exception exception)
         {
@@ -521,8 +519,7 @@ public partial class MainWindow : Window
             [nameof(ProEngineeringPage)] = ProEngineeringPage,
             [nameof(OptimizationPage)] = OptimizationPage,
             [nameof(EnergyPage)] = EnergyPage,
-            [nameof(MousePage)] = MousePage,
-            [nameof(KeyboardPage)] = KeyboardPage,
+            [nameof(InputPage)] = InputPage,
             [nameof(ProcessorPage)] = ProcessorPage,
             [nameof(MemoryPage)] = MemoryPage,
             [nameof(NetworkPage)] = NetworkPage,
@@ -555,7 +552,8 @@ public partial class MainWindow : Window
         FindVisualChild<ScrollViewer>(selected)?.ScrollToTop();
         _currentPage = pageName;
         UpdateActiveNavigation(pageName);
-        StatusText.Text = $"Painel local · {PageDisplayName(pageName)}";
+        // O rodapé guarda o resultado da última ação; ao trocar de tela ele deixa de valer.
+        StatusText.Text = string.Empty;
 
         // A consulta do Windows nunca pode bloquear a troca de página ou deixar os controles inutilizáveis.
         if (pageName == nameof(HomePage))
@@ -568,10 +566,10 @@ public partial class MainWindow : Window
             ComponentsGpuNameText.Text = "Consultando...";
             ComponentsMemoryText.Text = "Consultando...";
             ComponentsStorageText.Text = "Consultando...";
-            ComponentsCpuStatusText.Text = "Estado: verificando";
-            ComponentsGpuStatusText.Text = "Estado: verificando";
-            ComponentsMemoryStatusText.Text = "Estado: verificando";
-            ComponentsStorageStatusText.Text = "Estado: verificando";
+            ComponentsCpuStatusText.Text = "Verificando";
+            ComponentsGpuStatusText.Text = "Verificando";
+            ComponentsMemoryStatusText.Text = "Verificando";
+            ComponentsStorageStatusText.Text = "Verificando";
             _ = RefreshComponentsOverviewAsync();
         }
         else if (pageName == nameof(OptimizationPage))
@@ -579,17 +577,18 @@ public partial class MainWindow : Window
             OptimizationStateHeadline.Text = "Atualizando estado do Windows...";
             _ = RefreshOptimizationStateAsync();
             _ = RefreshOptimizationControllerStateAsync();
-            _ = RefreshAdvancedHardwareStateAsync();
-            _ = RefreshHardwareStateAsync();
         }
         else if (pageName == nameof(EnergyPage))
         {
             _ = RefreshPowerPlansAsync();
         }
-        else if (pageName == nameof(ProcessorPage))
+        else if (pageName is nameof(ProcessorPage) or nameof(InputPage))
         {
-            _ = RefreshAdvancedHardwareStateAsync();
             _ = RefreshHardwareStateAsync();
+        }
+        else if (pageName == nameof(GpuPage))
+        {
+            _ = RefreshGpuStateAsync();
         }
         else if (pageName == nameof(GamesPage))
         {
@@ -602,7 +601,6 @@ public partial class MainWindow : Window
         }
         else if (pageName == nameof(MemoryPage))
         {
-            MemoryUsageHeadline.Text = "Consultando a memória física...";
             _ = RefreshMemoryStateAsync();
         }
         else if (pageName == nameof(NetworkPage))
@@ -631,7 +629,7 @@ public partial class MainWindow : Window
         var activeText = ResolveThemeBrush("ThemeTextStrong", Color.FromRgb(238, 239, 243));
         foreach (var nav in FindVisualChildren<Button>(SidebarPanel).Where(b => b.Tag is string tag && tag.EndsWith("Page", StringComparison.Ordinal)))
         {
-            var isComponentPage = pageName is nameof(ComponentsPage) or nameof(GpuPage) or nameof(MemoryPage) or nameof(ProcessorPage) or nameof(NetworkPage) or nameof(MousePage) or nameof(KeyboardPage) or nameof(StoragePage);
+            var isComponentPage = pageName is nameof(ComponentsPage) or nameof(GpuPage) or nameof(MemoryPage) or nameof(ProcessorPage) or nameof(InputPage) or nameof(StoragePage);
             var isActive = Equals(nav.Tag, pageName) || (isComponentPage && Equals(nav.Tag, nameof(ComponentsPage)));
             if (isActive)
             {
@@ -649,27 +647,6 @@ public partial class MainWindow : Window
             nav.HorizontalContentAlignment = _sidebarExpanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         }
     }
-
-    private static string PageDisplayName(string pageName) => pageName switch
-    {
-        nameof(HomePage) => "home",
-        nameof(ComponentsPage) => "componentes",
-        nameof(GpuPage) => "gpu",
-        nameof(GamesPage) => "jogos",
-        nameof(OptimizationPage) => "otimização",
-        nameof(MousePage) => "mouse",
-        nameof(KeyboardPage) => "teclado",
-        nameof(ProcessorPage) => "processador",
-        nameof(MemoryPage) => "memória ram",
-        nameof(StoragePage) => "armazenamento",
-        nameof(NetworkPage) => "rede",
-        nameof(RepairPage) => "reparo",
-        nameof(DiagnosticsPage) => "diagnóstico",
-        nameof(SettingsPage) => "perfil e ajustes",
-        nameof(PostInstallPage) => "pós-formatação",
-        nameof(WindowsAppsPage) => "apps windows",
-        _ => "pronto"
-    };
 
     /// <summary>
     /// Sobe pela árvore lógica. Serve no construtor, quando o conteúdo de um ContentControl
@@ -716,14 +693,14 @@ public partial class MainWindow : Window
 
     private void SetBusy(bool busy, string status)
     {
-        StatusText.Text = $"Painel local · {status}";
+        StatusText.Text = status;
         // O processamento pesado ocorre nos serviços assíncronos; não prendemos a navegação nem exibimos o cursor azul de espera.
         Mouse.OverrideCursor = null;
     }
 
     private void SetStatus(string status)
     {
-        StatusText.Text = $"Painel local · {status}";
+        StatusText.Text = status;
         LastActionDetail.Text = status;
     }
 
@@ -859,9 +836,17 @@ public partial class MainWindow : Window
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.F11) return;
-        ToggleFullScreen();
-        e.Handled = true;
+        if (e.Key == Key.F11)
+        {
+            ToggleFullScreen();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control && !RiskOverlay.IsVisible)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
     }
 
     private void ToggleFullScreen()

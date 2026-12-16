@@ -97,12 +97,6 @@ public partial class MainWindow
         _optimizationHibernateToggle = hibernate;
         var hibernateRow = CreateOptionRow("Hibernação", "Guarda a sessão no disco ao desligar. Desligada, a inicialização rápida do Windows também deixa de funcionar.", hibernate, out _, out var hibernateState);
         hibernateState.Visibility = Visibility.Collapsed;
-        hibernateRow.MouseLeftButtonUp += (_, args) =>
-        {
-            if (args.OriginalSource is ToggleButton) return;
-            hibernate.IsChecked = hibernate.IsChecked != true;
-            args.Handled = true;
-        };
         section.Children.Add(hibernateRow);
 
         var unlock = new Button { Content = "Liberar", Style = (Style)FindResource("SecondaryButton") };

@@ -148,6 +148,22 @@ try {
     [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 44)), ([int]($bounds.Y + 240))
     Start-Sleep -Milliseconds 1500
     Save-Capture '12-barra-lateral-aberta'
+
+    # Busca do topo: o texto digitado abre a lista; Enter leva ao primeiro resultado.
+    [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($bounds.X + 700)), ([int]($bounds.Y + 420))
+    Start-Sleep -Milliseconds 700
+    $search = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Pesquisar no painel'
+    if (-not $search) { throw 'Campo de busca não encontrado.' }
+    $search.SetFocus()
+    $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('memoria')
+    Start-Sleep -Milliseconds 1200
+    Save-Capture '13-busca'
+    try {
+        [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
+        Start-Sleep -Milliseconds 500
+        Save-Capture '13a-busca-destino'
+    }
+    catch { Write-Host "Aviso: não foi possível enviar teclas para a busca: $($_.Exception.Message)" }
 }
 finally {
     if (-not $process.HasExited) { $process.Kill() }

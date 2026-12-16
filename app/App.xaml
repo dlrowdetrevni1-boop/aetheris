@@ -232,6 +232,18 @@
         </Style>
 
         <!-- Rótulo e valor de uma leitura -->
+        <!-- Sinal discreto depois do título de uma linha: recomendado, atenção, requer reinício -->
+        <Style x:Key="RowSignal" TargetType="Run">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
+        </Style>
+        <Style x:Key="RowSignalMid" TargetType="Run" BasedOn="{StaticResource RowSignal}">
+            <Setter Property="Foreground" Value="{StaticResource ThemeTextMid}" />
+        </Style>
+        <Style x:Key="RowSignalWarning" TargetType="Run" BasedOn="{StaticResource RowSignal}">
+            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+        </Style>
+
         <Style x:Key="FieldLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="Foreground" Value="{StaticResource ThemeTextMuted}" />
@@ -792,6 +804,26 @@
                     </Setter>
                 </Trigger>
             </Style.Triggers>
+        </Style>
+
+        <!-- Rolagem de página: a barra fica por cima da margem direita do conteúdo, que assim
+             tem a mesma largura com ou sem barra. A margem negativa dá espaço para o realce
+             das linhas, que passa 12 px da borda do texto. -->
+        <Style x:Key="PageScroll" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Margin" Value="-12,0,0,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Grid Background="Transparent">
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}" Margin="{TemplateBinding Padding}" />
+                            <ScrollBar x:Name="PART_VerticalScrollBar" Orientation="Vertical" HorizontalAlignment="Right" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- ============================ LISTAS ============================ -->

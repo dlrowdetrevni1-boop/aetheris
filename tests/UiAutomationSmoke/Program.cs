@@ -274,9 +274,9 @@ internal static class Program
                 {
                     AssertVisible(window, "Aceleração do mouse", "Mouse acceleration control label");
                     AssertVisible(window, "Velocidade do ponteiro", "Pointer speed control label");
-                    var applyMouse = FindButton(window, "Aplicar mouse");
-                    if (applyMouse is null) Fail("Mouse apply button was not found.");
-                    else Pass("Mouse apply button is present");
+                    var applyInput = FindButton(window, "Aplicar alterações");
+                    if (applyInput is null) Fail("Input apply button was not found.");
+                    else Pass("Input apply button is present");
 
                     var toggleElements = window.FindAllDescendants()
                         .Where(element => element.Patterns.Toggle.IsSupported)
@@ -377,9 +377,9 @@ internal static class Program
                 var names = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
                     .Select(element => element.Name?.Trim() ?? string.Empty)
                     .ToArray();
-                var scorePending = names.Any(name => name.Equals("Calculando...", StringComparison.OrdinalIgnoreCase));
-                var tweaksPending = names.Any(name => name.Equals("Lendo estado do Windows...", StringComparison.OrdinalIgnoreCase));
-                if (!scorePending && !tweaksPending) return true;
+                // A tela inicial mostra este texto até a primeira leitura do Windows terminar.
+                var readPending = names.Any(name => name.Equals("Lendo o estado do Windows", StringComparison.OrdinalIgnoreCase));
+                if (!readPending) return true;
             }
             catch { }
             Thread.Sleep(250);

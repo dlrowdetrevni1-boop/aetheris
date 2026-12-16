@@ -128,19 +128,22 @@ public partial class MainWindow
     /// </summary>
     private void AddRowSignals(TextBlock title, string key, bool controller)
     {
-        void Add(string text, string brushKey, string fallback) =>
-            title.Inlines.Add(new Run("\u2003" + text) { FontSize = 11.5, Foreground = ThemeBrush(brushKey, fallback) });
+        void Add(string text, string styleKey) =>
+            title.Inlines.Add(new Run(RowSignalSeparator + text) { Style = (Style)FindResource(styleKey) });
 
         if (controller ? IsProtectedController(key) : IsProtectedCustomization(key))
         {
-            Add("Protegido", "ThemeTextMuted", "#7D808D");
+            Add("Protegido", "RowSignal");
             return;
         }
         var presentation = GetPresentation(key, controller);
-        if (presentation.Recommended) Add("Recomendado", "ThemeTextMid", "#A9ACB8");
-        if (!IsSafePresentation(key)) Add("Atenção", "WarningBrush", "#E8C177");
-        if (presentation.RestartRequired) Add("Requer reinício", "ThemeTextMuted", "#7D808D");
+        if (presentation.Recommended) Add("Recomendado", "RowSignalMid");
+        if (!IsSafePresentation(key)) Add("Atenção", "RowSignalWarning");
+        if (presentation.RestartRequired) Add("Requer reinício", "RowSignal");
     }
+
+    /// <summary>Espaço largo que separa o nome de um ajuste dos sinais que vêm depois dele.</summary>
+    private const string RowSignalSeparator = "\u2003";
 
     /// <summary>A telemetria do Windows é preservada pelo controlador: a tela só permite restaurá-la.</summary>
     private static bool IsProtectedCustomization(string key) => key is "WindowsTelemetry";
@@ -174,12 +177,6 @@ public partial class MainWindow
         var row = CreateOptionRow(option.Title, option.Detail, toggle, out var title, out var state);
         state.Text = "Verificando";
         AddRowSignals(title, option.Key, controller: false);
-        row.MouseLeftButtonUp += (_, args) =>
-        {
-            if (args.OriginalSource is ToggleButton || !toggle.IsEnabled) return;
-            toggle.IsChecked = !toggle.IsChecked;
-            args.Handled = true;
-        };
         _customizationControls[option.Key] = (toggle, state);
         _customizationRows[option.Key] = row;
         return row;
@@ -359,8 +356,13 @@ public partial class MainWindow
 
     private void OptimizationCategory_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement element || element.Tag is not string key) return;
-        SetActiveOptimizationCategory(key, animate: true);
+        if (sender is FrameworkElement { Tag: string key }) OpenOptimizationCategory(key, animate: true);
+    }
+
+    /// <summary>Mostra uma aba e relê do Windows o que ela exibe.</summary>
+    private void OpenOptimizationCategory(string key, bool animate)
+    {
+        SetActiveOptimizationCategory(key, animate);
         if (key.Equals("Energy", StringComparison.OrdinalIgnoreCase)) _ = RefreshPowerPlansAsync();
         if (key.Equals("Personalization", StringComparison.OrdinalIgnoreCase) || key.Equals("Privacy", StringComparison.OrdinalIgnoreCase) || key.Equals("Tweaks", StringComparison.OrdinalIgnoreCase)) _ = RefreshCustomizationStateAsync();
         if (key.Equals("Cleanup", StringComparison.OrdinalIgnoreCase)) _ = RefreshCleanupSizesAsync();

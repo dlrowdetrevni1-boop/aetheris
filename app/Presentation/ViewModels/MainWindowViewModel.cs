@@ -6,7 +6,7 @@ namespace DlrowOptimizer.Presentation.ViewModels;
 public sealed class MainWindowViewModel : INotifyPropertyChanged
 {
     private string _currentPage = "HomePage";
-    private string _statusText = "Painel local";
+    private string _statusText = string.Empty;
     private bool _isBusy;
     private bool _sidebarExpanded;
     private double _operationProgress;

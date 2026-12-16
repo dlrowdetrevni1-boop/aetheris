@@ -472,16 +472,6 @@ public partial class MainWindow
         if (_controllerRows.TryGetValue(optionKey, out var row)) row.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>A linha inteira aciona o interruptor que ela contém.</summary>
-    private void OptimizationRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not OptionRow row || e.OriginalSource is ToggleButton) return;
-        var toggle = FindVisualChild<ToggleButton>(row);
-        if (toggle is null || !toggle.IsEnabled) return;
-        toggle.IsChecked = !toggle.IsChecked;
-        e.Handled = true;
-    }
-
     private async void ApplyOptimizationController_Click(object sender, RoutedEventArgs e) => await ApplyControllerSelectionsAsync();
 
     private async Task ApplyControllerSelectionsAsync()

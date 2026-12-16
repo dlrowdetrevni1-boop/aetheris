@@ -1,189 +1,172 @@
-using System;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Media;
+using System.Windows.Controls.Primitives;
 
 namespace DlrowOptimizer;
 
 /// <summary>
-/// Controlador parcial da aba dedicada de Armazenamento (StoragePage).
-/// Desacopla o armazenamento da aba genérica de Otimização, garantindo que
-/// ajustes de SSD/NVMe, TRIM, DisableLastAccess e Disable8dot3 tenham uma área exclusiva.
+/// Armazenamento: unidades deste computador, TRIM e os ajustes do NTFS. Cada interruptor
+/// grava na hora e o estado mostrado é sempre o que o Windows devolveu depois.
 /// </summary>
 public partial class MainWindow
 {
     private readonly StorageService _storageService = StorageService.Instance;
 
-    private async void InitializeStorageModule()
-    {
-        await RefreshStorageStatusAsync();
-    }
+    private StorageStatus? _storageStatus;
 
+    private bool _synchronizingStorageUi;
+
+    private bool _storageTrimRunning;
+
+    private int _storageReadVersion;
+
+    private readonly HashSet<string> _storageApplying = new(StringComparer.Ordinal);
+
+    private StorageRow[]? _storageRows;
+
+    /// <summary>Um ajuste do NTFS: como ler do estado do Windows e como gravar.</summary>
+    private sealed record StorageRow(
+        string Id,
+        ToggleButton Toggle,
+        TextBlock State,
+        Func<StorageStatus, bool> IsApplied,
+        Func<bool, Task<TweakResult>> ApplyAsync);
+
+    private StorageRow[] StorageRows => _storageRows ??= new[]
+    {
+        new StorageRow("LastAccess", StorageLastAccessToggle, StorageLastAccessState,
+            status => status.DisableLastAccessEnabled, enable => _storageService.SetNtfsLastAccessAsync(enable)),
+        new StorageRow("ShortNames", StorageShortNamesToggle, StorageShortNamesState,
+            status => status.Disable8dot3Enabled, enable => _storageService.SetNtfs8dot3Async(enable)),
+        new StorageRow("Reserve", StorageReserveToggle, StorageReserveState,
+            status => status.StorageReserveDisabled, enable => _storageService.SetStorageReserveAsync(enable))
+    };
+
+    /// <summary>
+    /// Relê unidades e ajustes. Quando duas leituras se cruzam, vale a que começou por último.
+    /// </summary>
     private async Task RefreshStorageStatusAsync()
     {
+        var version = ++_storageReadVersion;
+        StorageLoadingSpinner.Visibility = Visibility.Visible;
         try
         {
-            if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Visible;
-            if (StorageStatusDetailText != null) StorageStatusDetailText.Text = "Consultando subsistema de armazenamento e TRIM...";
+            // O Registro responde na hora; a consulta completa confirma em seguida.
+            ApplyStorageStatusToUi(_storageService.GetFastStorageStatus());
 
-            // 1. Atualização imediata via Registro nativo (0ms de atraso, elimina o bug de ficar 'VERIFICANDO...')
-            var initialStatus = _storageService.GetFastStorageStatus();
-            ApplyStorageStatusToUi(initialStatus);
-
-            // 2. Consulta assíncrona com timeout de segurança rígido de 2.5s
             var statusTask = _storageService.QueryStorageStatusAsync();
-            var drivesTask = Task.Run(() => _storageService.GetSystemDrives());
+            var drives = await Task.Run(() => _storageService.GetSystemDrives());
+            if (version != _storageReadVersion) return;
+            StorageDrivesItemsControl.ItemsSource = drives;
+            StorageDrivesEmptyText.Visibility = drives.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            var completed = await Task.WhenAny(Task.WhenAll(statusTask, drivesTask), Task.Delay(2500));
-
-            StorageStatus status = statusTask.IsCompletedSuccessfully ? await statusTask : initialStatus;
-            IReadOnlyList<StorageDriveInfo> drives = drivesTask.IsCompletedSuccessfully ? await drivesTask : _storageService.GetSystemDrives();
-
-            await Dispatcher.InvokeAsync(() =>
-            {
-                try
-                {
-                    ApplyStorageStatusToUi(status);
-
-                    if (StorageDrivesItemsControl != null)
-                    {
-                        StorageDrivesItemsControl.ItemsSource = null;
-                        StorageDrivesItemsControl.ItemsSource = drives.ToList();
-                    }
-
-                    if (StorageStatusDetailText != null)
-                    {
-                        StorageStatusDetailText.Text = drives.Count > 0 
-                            ? $"{drives.Count} unidade(s) física(s) pronta(s). Subsistema otimizado."
-                            : "Nenhuma unidade fixa requer intervenção imediata.";
-                    }
-                }
-                catch (Exception uiEx)
-                {
-                    AppLogger.Warning("Falha ao atualizar controles visuais de armazenamento", uiEx.Message);
-                }
-            });
+            var status = await statusTask;
+            if (version == _storageReadVersion) ApplyStorageStatusToUi(status);
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            AppLogger.Warning("Falha ao atualizar status de armazenamento", ex.Message);
-            if (StorageStatusDetailText != null) StorageStatusDetailText.Text = "Subsistema de armazenamento consultado com segurança via Registro.";
+            AppLogger.Warning("Falha ao ler o armazenamento", exception.Message);
+            SetStatus($"O armazenamento não foi lido: {exception.Message}");
         }
         finally
         {
-            if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Collapsed;
+            if (version == _storageReadVersion) StorageLoadingSpinner.Visibility = Visibility.Collapsed;
         }
     }
 
     private void ApplyStorageStatusToUi(StorageStatus status)
     {
-        try
+        _storageStatus = status;
+
+        StorageTrimState.Text = StateWord(status.TrimEnabled);
+        StorageTrimState.Foreground = status.TrimEnabled
+            ? ThemeBrush("ThemeTextMuted", "#7D808D")
+            : ThemeBrush("WarningBrush", "#E8C177");
+        StorageTrimButton.Content = status.TrimEnabled ? "Executar agora" : "Ativar";
+        StorageTrimButton.ToolTip = status.TrimEnabled
+            ? "Pede ao Windows um TRIM completo da unidade do sistema. Pode levar um minuto."
+            : "Liga o TRIM no Windows.";
+
+        _synchronizingStorageUi = true;
+        foreach (var row in StorageRows)
         {
-            if (StorageTrimBadge != null)
-            {
-                StorageTrimBadge.Text = status.TrimEnabled ? "TRIM ATIVADO" : "TRIM DESATIVADO";
-                StorageTrimBadge.Foreground = status.TrimEnabled
-                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
-                    : ResolveThemeBrush("DangerBrush", Color.FromRgb(242, 130, 138));
-            }
-
-            if (StorageLastAccessBadge != null)
-            {
-                StorageLastAccessBadge.Text = status.DisableLastAccessEnabled ? "LASTACCESS DESATIVADO (OTIMIZADO)" : "PADRÃO ATIVO";
-                StorageLastAccessBadge.Foreground = status.DisableLastAccessEnabled
-                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
-                    : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
-            }
-
-            if (Storage8dot3Badge != null)
-            {
-                Storage8dot3Badge.Text = status.Disable8dot3Enabled ? "NOMES 8.3 DESATIVADOS (ALTO DESEMPENHO)" : "PADRÃO ATIVO";
-                Storage8dot3Badge.Foreground = status.Disable8dot3Enabled
-                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
-                    : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
-            }
-
-            if (StorageReserveBadge != null)
-            {
-                StorageReserveBadge.Text = status.StorageReserveDisabled ? "RESERVA DESATIVADA (+7GB LIVRES)" : "RESERVA PADRÃO";
-                StorageReserveBadge.Foreground = status.StorageReserveDisabled
-                    ? ResolveThemeBrush("SuccessBrush", Color.FromRgb(121, 217, 173))
-                    : ResolveThemeBrush("ThemeTextMuted", Color.FromRgb(125, 128, 141));
-            }
+            // Uma linha no meio de uma gravação fica como o usuário pediu até o resultado chegar.
+            if (_storageApplying.Contains(row.Id)) continue;
+            var applied = row.IsApplied(status);
+            row.Toggle.IsChecked = applied;
+            SetRowState(row.State, applied);
         }
-        catch (Exception ex)
-        {
-            AppLogger.Warning("Falha ao aplicar status de armazenamento na UI", ex.Message);
-        }
+        _synchronizingStorageUi = false;
     }
 
     private async void RefreshStorage_Click(object sender, RoutedEventArgs e)
     {
         await RefreshStorageStatusAsync();
-        _toastManager.Show("Status de armazenamento atualizado.");
+        SetStatus("Armazenamento lido de novo");
     }
 
-    private async void EnableTrim_Click(object sender, RoutedEventArgs e)
+    private async void StorageTrim_Click(object sender, RoutedEventArgs e)
     {
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Visible;
-        var result = await _storageService.EnableTrimAsync();
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Collapsed;
+        if (_storageTrimRunning) return;
+        _storageTrimRunning = true;
+        StorageTrimButton.IsEnabled = false;
 
-        _toastManager.Show(result.Message, !result.Success);
+        var enabled = _storageStatus?.TrimEnabled == true;
+        var systemDrive = Environment.GetEnvironmentVariable("SystemDrive")?.TrimEnd(':') ?? "C";
+        SetStatus(enabled ? "Executando o TRIM da unidade do sistema" : "Ativando o TRIM");
+        try
+        {
+            var result = enabled
+                ? await _storageService.OptimizeDrivesTrimAsync(systemDrive)
+                : await _storageService.EnableTrimAsync();
+            SetStatus(result.Message);
+            _toastManager.Show(result.Message, !result.Success);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Error("Falha na ação de TRIM.", exception);
+            SetStatus($"O TRIM não terminou: {exception.Message}");
+            _toastManager.Show($"O TRIM não terminou: {exception.Message}", true);
+        }
+        finally
+        {
+            _storageTrimRunning = false;
+            StorageTrimButton.IsEnabled = true;
+        }
+
         await RefreshStorageStatusAsync();
     }
 
-    private async void OptimizeDrives_Click(object sender, RoutedEventArgs e)
+    private async void StorageToggle_Changed(object sender, RoutedEventArgs e)
     {
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Visible;
-        if (StorageStatusDetailText != null) StorageStatusDetailText.Text = "Executando Re-TRIM nas unidades... Por favor aguarde.";
+        if (_synchronizingStorageUi || !IsLoaded || sender is not ToggleButton { Tag: string id } toggle) return;
+        if (Array.Find(StorageRows, candidate => candidate.Id == id) is not { } row || !_storageApplying.Add(id)) return;
 
-        var drive = Environment.GetEnvironmentVariable("SystemDrive")?.TrimEnd(':') ?? "C";
-        var result = await _storageService.OptimizeDrivesTrimAsync(drive);
+        var enable = toggle.IsChecked == true;
+        var title = AutomationProperties.GetName(toggle);
+        SetRowBusy(row.State, enable);
+        try
+        {
+            var result = await row.ApplyAsync(enable);
+            var message = result.Success
+                ? enable ? $"{title}: aplicado e conferido no Windows." : $"{title}: o padrão do Windows voltou."
+                : $"{title}: {result.Message}";
+            SetStatus(message);
+            _toastManager.Show(message, !result.Success);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Error($"Falha ao aplicar o ajuste de armazenamento {id}.", exception);
+            SetStatus($"{title}: {exception.Message}");
+            _toastManager.Show($"{title}: {exception.Message}", true);
+        }
+        finally
+        {
+            _storageApplying.Remove(id);
+        }
 
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Collapsed;
-        _toastManager.Show(result.Message, !result.Success);
-        await RefreshStorageStatusAsync();
-    }
-
-    private async void ToggleLastAccess_Click(object sender, RoutedEventArgs e)
-    {
-        var status = await _storageService.QueryStorageStatusAsync();
-        var targetState = !status.DisableLastAccessEnabled;
-
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Visible;
-        var result = await _storageService.SetNtfsLastAccessAsync(targetState);
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Collapsed;
-
-        _toastManager.Show(result.Message, !result.Success);
-        await RefreshStorageStatusAsync();
-    }
-
-    private async void Toggle8dot3_Click(object sender, RoutedEventArgs e)
-    {
-        var status = await _storageService.QueryStorageStatusAsync();
-        var targetState = !status.Disable8dot3Enabled;
-
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Visible;
-        var result = await _storageService.SetNtfs8dot3Async(targetState);
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Collapsed;
-
-        _toastManager.Show(result.Message, !result.Success);
-        await RefreshStorageStatusAsync();
-    }
-
-    private async void ToggleStorageReserve_Click(object sender, RoutedEventArgs e)
-    {
-        var status = await _storageService.QueryStorageStatusAsync();
-        var targetState = !status.StorageReserveDisabled;
-
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Visible;
-        var result = await _storageService.SetStorageReserveAsync(targetState);
-        if (StorageLoadingSpinner != null) StorageLoadingSpinner.Visibility = Visibility.Collapsed;
-
-        _toastManager.Show(result.Message, !result.Success);
+        // Sucesso ou falha, a linha volta a mostrar o que o Windows informa.
         await RefreshStorageStatusAsync();
     }
 }
