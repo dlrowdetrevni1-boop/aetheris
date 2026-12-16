@@ -309,6 +309,6 @@ public sealed class CleanupService
         while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
         return unit == 0
             ? $"{value:0} {units[unit]}"
-            : string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "{0:0.##} {1}", value, units[unit]);
+            : DisplayCulture.Format($"{value:0.##} {units[unit]}");
     }
 }

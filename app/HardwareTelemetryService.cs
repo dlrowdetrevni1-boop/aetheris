@@ -56,7 +56,7 @@ public sealed class HardwareTelemetryService : IDisposable
                 using (item)
                 {
                     if (item["CurrentClockSpeed"] is uint mhz && mhz > 0)
-                    { _cpuClock = $"{mhz / 1000d:0.00} GHz"; break; }
+                    { _cpuClock = DisplayCulture.Format($"{mhz / 1000d:0.00} GHz"); break; }
                 }
             }
         }

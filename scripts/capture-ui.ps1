@@ -142,6 +142,15 @@ try {
         Save-Capture $view.Key
     }
 
+    # Filtro de uma lista longa: o texto digitado precisa aparecer no campo e reduzir a lista.
+    Open-Step 'Debloat' 1800
+    $filter = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Filtrar aplicativos'
+    if (-not $filter) { throw 'Filtro de aplicativos não encontrado.' }
+    $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('micro')
+    Start-Sleep -Milliseconds 900
+    Save-Capture '06d-debloat-filtro'
+    $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
+
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
     Open-Step 'Início' 600
     $bounds = $window.Current.BoundingRectangle

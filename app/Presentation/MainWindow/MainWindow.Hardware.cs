@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -363,7 +362,5 @@ public partial class MainWindow
 
     /// <summary>Memória em megabytes escrita em GB com uma casa, no formato do português.</summary>
     private static string FormatGigabytes(double megabytes) =>
-        string.Create(PortugueseCulture, $"{megabytes / 1024d:0.#} GB");
-
-    private static readonly CultureInfo PortugueseCulture = CultureInfo.GetCultureInfo("pt-BR");
+        DisplayCulture.Format($"{megabytes / 1024d:0.#} GB");
 }

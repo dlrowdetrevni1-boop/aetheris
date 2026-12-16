@@ -1277,7 +1277,7 @@
                     <StackPanel Margin="0,0,0,22">
                         <Button Content="Componentes" AutomationProperties.Name="Voltar para Componentes" Tag="ComponentsPage" Style="{StaticResource BackButton}" Margin="0,0,0,14" Click="ComponentSubnav_Click" />
                         <TextBlock Text="Entrada" Style="{StaticResource PageTitle}" />
-                        <TextBlock Text="O que o Windows faz com o movimento do mouse e com as teclas antes de entregar ao jogo. Nada é gravado até você aplicar." Style="{StaticResource PageLead}" />
+                        <TextBlock Text="O que o Windows faz com o mouse e o teclado antes de entregar ao jogo. Nada é gravado até você aplicar." Style="{StaticResource PageLead}" />
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" Style="{StaticResource PageScroll}">
                         <StackPanel Margin="12,0,22,16">
@@ -1639,29 +1639,170 @@
                 </Grid>
                 <Grid x:Name="WindowsAppsPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0" Margin="0,0,0,14"><TextBlock Text="Debloat" Style="{StaticResource PageTitle}" /><TextBlock Text="Gerencie aplicativos instalados, inicialização e serviços do Windows com leitura real do sistema e ações reversíveis quando possível." Style="{StaticResource PageLead}" /></StackPanel>
-                    <Grid Grid.Row="1" Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal"><ProgressBar x:Name="DebloatLoadingSpinner" Width="38" Height="4" IsIndeterminate="True" Style="{StaticResource FluidLoader}" Visibility="Collapsed" Margin="0,0,9,0" /><TextBlock x:Name="DebloatStatusText" Text="Aguardando leitura do Windows..." Foreground="{StaticResource ThemeTextStrong}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" /></StackPanel><Button Grid.Column="1" Content="Atualizar estado" Style="{StaticResource SecondaryButton}" Padding="12,7" Click="RefreshDebloat_Click" /><Button Grid.Column="2" Content="Abrir Configurações" Style="{StaticResource SecondaryButton}" Padding="12,7" Margin="8,0,0,0" Click="OpenWindowsAppsSettings_Click" /></Grid>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,12"><Button x:Name="DebloatAppsTabButton" Content="Aplicativos instalados" Tag="Apps" Style="{StaticResource PrimaryButton}" Padding="12,7" Click="DebloatTab_Click" /><Button x:Name="DebloatStartupTabButton" Content="Iniciam com o Windows" Tag="Startup" Style="{StaticResource SecondaryButton}" Padding="12,7" Margin="7,0,0,0" Click="DebloatTab_Click" /><Button x:Name="DebloatServicesTabButton" Content="Serviços" Tag="Services" Style="{StaticResource SecondaryButton}" Padding="12,7" Margin="7,0,0,0" Click="DebloatTab_Click" /><Button x:Name="DebloatDefaultsTabButton" Content="Debloat padrão" Tag="Defaults" Style="{StaticResource SecondaryButton}" Padding="12,7" Margin="7,0,0,0" Click="DebloatTab_Click" /></StackPanel>
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock Text="Debloat" Style="{StaticResource PageTitle}" />
+                            <TextBlock Text="O que está instalado, o que abre junto com o Windows e quais serviços ficam ligados." Style="{StaticResource PageLead}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                            <ProgressBar x:Name="DebloatLoadingSpinner" Width="38" Height="4" IsIndeterminate="True" Style="{StaticResource FluidLoader}" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" />
+                            <Button Content="Atualizar" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Atualizar as listas do Debloat" Click="RefreshDebloat_Click" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel x:Name="DebloatTabs" Grid.Row="1" Orientation="Horizontal" Margin="-12,18,0,20">
+                        <Button x:Name="DebloatAppsTabButton" Content="Aplicativos" Tag="Apps" Style="{StaticResource TabButtonActive}" Click="DebloatTab_Click" />
+                        <Button x:Name="DebloatStartupTabButton" Content="Inicialização" Tag="Startup" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="DebloatTab_Click" />
+                        <Button x:Name="DebloatServicesTabButton" Content="Serviços" Tag="Services" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="DebloatTab_Click" />
+                        <Button x:Name="DebloatDefaultsTabButton" Content="Pacotes do Windows" Tag="Defaults" Style="{StaticResource TabButton}" Margin="2,0,0,0" Click="DebloatTab_Click" />
+                    </StackPanel>
+                    <Border x:Name="DebloatNotice" Grid.Row="2" Style="{StaticResource Notice}" Margin="0,0,0,16" Visibility="Collapsed">
+                        <TextBlock x:Name="DebloatNoticeText" Style="{StaticResource NoticeText}" />
+                    </Border>
                     <Grid Grid.Row="3">
-                        <Grid x:Name="DebloatAppsPanel"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Programas instalados" Style="{StaticResource SectionTitle}" /><TextBlock Text="Usa o desinstalador registrado pelo próprio aplicativo; não usa Win32_Product nem apaga pastas às cegas." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel><StackPanel Grid.Column="1" Width="220"><TextBlock Text="Pesquisar aplicativos" Style="{StaticResource SmallLabel}" /><TextBox x:Name="DebloatAppsSearchBox" Style="{StaticResource CleanSearchTextBox}" Text="" Margin="0,4,0,0" ToolTip="Digite nome, fabricante ou versão" TextChanged="DebloatAppsSearch_TextChanged" /></StackPanel><Button Grid.Column="2" Content="Desinstalar selecionados" Style="{StaticResource PrimaryButton}" Padding="12,8" Margin="8,0,0,0" Click="UninstallInstalledApps_Click" /></Grid></Border>
-                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled"><ItemsControl x:Name="DebloatAppsItemsControl"><ItemsControl.ItemTemplate><DataTemplate><Border Style="{StaticResource ListRow}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,10,0" /><StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="{Binding Detail}" Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,3,0,0" /><TextBlock Text="{Binding InstallLocation}" Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,3,0,0" /></StackPanel><TextBlock Grid.Column="2" Text="{Binding SourceLabel}" Style="{StaticResource SmallLabel}" VerticalAlignment="Top" Margin="10,2,0,0" /></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+                        <Grid x:Name="DebloatAppsPanel">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="DebloatAppsCountText" Text="Lendo o Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="O Windows abre o desinstalador de cada aplicativo. Depois o Aetheris remove as sobras que ele deixou." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="DebloatAppsSearchBox" Width="230" Style="{StaticResource CleanSearchTextBox}" Tag="Filtrar por nome ou fabricante" MaxLength="60" AutomationProperties.Name="Filtrar aplicativos" TextChanged="DebloatAppsSearch_TextChanged" />
+                                    <Button Content="Abrir no Windows" Style="{StaticResource QuietButton}" Margin="8,0,0,0" ToolTip="Abre a lista de aplicativos nas Configurações do Windows" Click="OpenWindowsAppsSettings_Click" />
+                                    <Button x:Name="DebloatUninstallButton" Content="Desinstalar" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" IsEnabled="False" Click="UninstallInstalledApps_Click" />
+                                </StackPanel>
+                            </Grid>
+                            <ItemsControl x:Name="DebloatAppsItemsControl" Grid.Row="1" Style="{StaticResource VirtualList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <dlrow:OptionRow>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanUninstall}" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="{Binding Name}" Click="DebloatSelection_Click" />
+                                                <StackPanel Grid.Column="1" Margin="0,0,24,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Publisher}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource RowDetail}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Publisher}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="{Binding Version}" Style="{StaticResource RowState}" Margin="0" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </dlrow:OptionRow>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="DebloatAppsEmptyText" Grid.Row="1" Style="{StaticResource SectionLead}" VerticalAlignment="Top" Margin="0,12,0,0" Visibility="Collapsed" />
                         </Grid>
-                        <Grid x:Name="DebloatStartupPanel" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Aplicativos que iniciam com o Windows" Style="{StaticResource SectionTitle}" /><TextBlock Text="Desabilitar move entradas Run para um backup do Aetheris; arquivos da pasta Startup também são movidos para backup, sem exclusão definitiva." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel><StackPanel Grid.Column="1" Width="220"><TextBlock Text="Pesquisar inicialização" Style="{StaticResource SmallLabel}" /><TextBox x:Name="StartupSearchBox" Style="{StaticResource CleanSearchTextBox}" Text="" Margin="0,4,0,0" ToolTip="Digite o nome ou comando" TextChanged="StartupSearch_TextChanged" /></StackPanel></Grid></Border>
-                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled"><ItemsControl x:Name="DebloatStartupItemsControl"><ItemsControl.ItemTemplate><DataTemplate><Border Style="{StaticResource ListRow}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="{Binding Location}" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" /><TextBlock Text="{Binding Command}" Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,3,0,0" /><TextBlock Text="{Binding Status}" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" /></StackPanel><ToggleButton Grid.Column="1" IsChecked="{Binding Enabled, Mode=TwoWay}" Style="{StaticResource GameToggleSmall}" Click="StartupToggle_Click" VerticalAlignment="Top" /></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+                        <Grid x:Name="DebloatStartupPanel" Visibility="Collapsed">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="DebloatStartupCountText" Text="Lendo o Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="Desligar um item guarda o comando numa cópia do Aetheris. Ligar de novo devolve ao lugar de onde saiu." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="StartupSearchBox" Width="230" Style="{StaticResource CleanSearchTextBox}" Tag="Filtrar por nome ou comando" MaxLength="60" AutomationProperties.Name="Filtrar itens de inicialização" TextChanged="StartupSearch_TextChanged" />
+                                </StackPanel>
+                            </Grid>
+                            <ItemsControl x:Name="DebloatStartupItemsControl" Grid.Row="1" Style="{StaticResource VirtualList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <dlrow:OptionRow>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding Location, Mode=OneWay, StringFormat='&#x2003;{0}'}" Style="{StaticResource RowSignal}" /></TextBlock>
+                                                    <TextBlock Text="{Binding Command}" ToolTip="{Binding Command}" Style="{StaticResource RowDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding StateLabel}" Style="{StaticResource RowState}" />
+                                                <ToggleButton Grid.Column="2" IsChecked="{Binding Enabled, Mode=TwoWay}" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" Click="StartupToggle_Click" />
+                                            </Grid>
+                                        </dlrow:OptionRow>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="DebloatStartupEmptyText" Grid.Row="1" Style="{StaticResource SectionLead}" VerticalAlignment="Top" Margin="0,12,0,0" Visibility="Collapsed" />
                         </Grid>
-                        <Grid x:Name="DebloatServicesPanel" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Serviços do Windows" Style="{StaticResource SectionTitle}" /><TextBlock Text="Somente o tipo de inicialização é alterado. Serviços essenciais ficam protegidos e os serviços ativos não são encerrados automaticamente." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel><StackPanel Grid.Column="1" Width="220"><TextBlock Text="Pesquisar serviços" Style="{StaticResource SmallLabel}" /><TextBox x:Name="ServiceSearchBox" Style="{StaticResource CleanSearchTextBox}" Text="" Margin="0,4,0,0" ToolTip="Digite o nome ou descrição" TextChanged="ServiceSearch_TextChanged" /></StackPanel></Grid></Border>
-                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled"><ItemsControl x:Name="DebloatServicesItemsControl"><ItemsControl.ItemTemplate><DataTemplate><Border Style="{StaticResource ListRow}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="{Binding Detail}" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" /><TextBlock Text="{Binding Status}" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" /></StackPanel><ToggleButton Grid.Column="1" IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding CanManage}" ToolTip="Serviços protegidos ficam bloqueados" Style="{StaticResource GameToggleSmall}" Click="ServiceToggle_Click" VerticalAlignment="Top" /></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+                        <Grid x:Name="DebloatServicesPanel" Visibility="Collapsed">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="DebloatServicesCountText" Text="Lendo o Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="O interruptor muda só o tipo de inicialização: um serviço em execução continua até reiniciar. Os essenciais ficam protegidos." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="ServiceSearchBox" Width="230" Style="{StaticResource CleanSearchTextBox}" Tag="Filtrar por nome ou estado" MaxLength="60" AutomationProperties.Name="Filtrar serviços" TextChanged="ServiceSearch_TextChanged" />
+                                </StackPanel>
+                            </Grid>
+                            <ItemsControl x:Name="DebloatServicesItemsControl" Grid.Row="1" Style="{StaticResource VirtualList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <dlrow:OptionRow ToolTip="{Binding ProtectionHint}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding ProtectionLabel, Mode=OneWay, StringFormat='&#x2003;{0}'}" Style="{StaticResource RowSignal}" /></TextBlock>
+                                                    <TextBlock Style="{StaticResource RowDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"><Run Text="{Binding StateLabel, Mode=OneWay}" /><Run Text="{Binding ServiceName, Mode=OneWay, StringFormat='&#x2003;{0}'}" /></TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding StartupLabel}" Style="{StaticResource RowState}" />
+                                                <ToggleButton Grid.Column="2" IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding CanManage}" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" Click="ServiceToggle_Click" />
+                                            </Grid>
+                                        </dlrow:OptionRow>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="DebloatServicesEmptyText" Grid.Row="1" Style="{StaticResource SectionLead}" VerticalAlignment="Top" Margin="0,12,0,0" Visibility="Collapsed" />
                         </Grid>
-                        <Grid x:Name="DebloatDefaultsPanel" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Pacotes padrão opcionais" Style="{StaticResource SectionTitle}" /><TextBlock Text="Xbox, OneDrive, sugestões do Edge e outros itens opcionais. Cada item é conferido no Windows antes da remoção." Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel><Button Grid.Column="1" Content="Remover selecionados" Style="{StaticResource PrimaryButton}" Padding="12,8" Click="RemoveDefaultDebloat_Click" /></Grid></Border>
-                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled"><ItemsControl x:Name="DebloatDefaultItemsControl"><ItemsControl.ItemTemplate><DataTemplate><Border Style="{StaticResource ListRow}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,10,0" /><StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" /><TextBlock Text="{Binding Detail}" Style="{StaticResource SmallLabel}" TextWrapping="Wrap" Margin="0,3,0,0" /><TextBlock Text="{Binding Status}" Style="{StaticResource SmallLabel}" Margin="0,3,0,0" /></StackPanel><TextBlock Grid.Column="2" Text="{Binding SourceLabel}" Style="{StaticResource SmallLabel}" VerticalAlignment="Top" Margin="10,2,0,0" /></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+                        <Grid x:Name="DebloatDefaultsPanel" Visibility="Collapsed">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="DebloatDefaultsCountText" Text="Lendo o Windows" Style="{StaticResource RowTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="Aplicativos que vêm com o Windows. A remoção vale para o seu usuário e para as contas criadas depois." Style="{StaticResource RowDetail}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="DebloatRemoveButton" Content="Remover" Style="{StaticResource PrimaryButton}" IsEnabled="False" Click="RemoveDefaultDebloat_Click" />
+                                </StackPanel>
+                            </Grid>
+                            <ItemsControl x:Name="DebloatDefaultItemsControl" Grid.Row="1" Style="{StaticResource VirtualList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <dlrow:OptionRow>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanUninstall}" VerticalAlignment="Center" Margin="0,0,3,0" AutomationProperties.Name="{Binding Name}" Click="DebloatSelection_Click" />
+                                                <StackPanel Grid.Column="1" Margin="0,0,24,0" VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource RowTitle}"><Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding Caution, Mode=OneWay, StringFormat='&#x2003;{0}'}" Style="{StaticResource RowSignalWarning}" /></TextBlock>
+                                                    <TextBlock Text="{Binding Detail}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource RowDetail}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Detail}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="{Binding Status}" Style="{StaticResource RowState}" Margin="0" />
+                                            </Grid>
+                                        </dlrow:OptionRow>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="DebloatDefaultsEmptyText" Grid.Row="1" Style="{StaticResource SectionLead}" VerticalAlignment="Top" Margin="0,12,0,0" Visibility="Collapsed" />
                         </Grid>
                     </Grid>
                 </Grid>
-
                 <Grid x:Name="PostInstallPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                     <StackPanel Grid.Row="0" Margin="0,0,0,16">

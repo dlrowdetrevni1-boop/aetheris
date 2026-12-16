@@ -26,7 +26,7 @@ public partial class MainWindow
     {
         var description = RuntimeInformation.OSDescription.Replace("Microsoft ", "", StringComparison.OrdinalIgnoreCase);
         var descriptions = await Task.Run(() => (Memory: GetMemoryDescription(), Disk: GetDiskDescription()));
-        SystemVersion.Text = $"{description} · {(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")}";
+        SystemVersion.Text = $"{description}, {(Environment.Is64BitOperatingSystem ? "64 bits" : "32 bits")}";
         DiagOs.Text = $"Sistema operacional: {description} · {(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")}";
         DiagRam.Text = $"Memória: {descriptions.Memory}";
         DiagDisk.Text = $"Disco principal: {descriptions.Disk}";
@@ -55,9 +55,9 @@ public partial class MainWindow
             DiskValue.Text = metrics.DiskActiveTime is double active ? $"{active:0}%" : "n/d";
             DiskProgress.Value = metrics.DiskActiveTime ?? 0;
             var storage = metrics.DiskStorageUsage is double used ? $"{used:0}%" : "n/d";
-            var throughput = metrics.DiskReadWriteMBps is double io ? $"{io:0.0} MB/s" : "n/d";
+            var throughput = metrics.DiskReadWriteMBps is double io ? DisplayCulture.Format($"{io:0.0} MB/s") : "n/d";
             DiskStorageDetail.Text = $"Ocupação: {storage} · E/S {throughput}";
-            ProcessValue.Text = snapshot.Processes is int count ? $"{count:N0} processos ativos" : "Processos ativos: n/d";
+            ProcessValue.Text = snapshot.Processes is int count ? DisplayCulture.Format($"{count:N0} processos ativos") : "Processos ativos: n/d";
             UpdateHomeHardwareCards(snapshot.HardwareTelemetry);
             UpdateHomeAppliedTweaksCard();
             UpdateHomePowerCard();
@@ -117,7 +117,7 @@ public partial class MainWindow
         if (!GlobalMemoryStatusEx(ref status) || status.TotalPhysicalMemory == 0) return "indisponível";
         var total = status.TotalPhysicalMemory / 1024d / 1024d / 1024d;
         var available = status.AvailablePhysicalMemory / 1024d / 1024d / 1024d;
-        return $"{available:0.0} GB livres de {total:0.0} GB";
+        return DisplayCulture.Format($"{available:0.0} GB livres de {total:0.0} GB");
     }
 
     private static string GetDiskDescription()
@@ -128,7 +128,7 @@ public partial class MainWindow
             if (drive is null || drive.TotalSize <= 0) return "indisponível";
             var free = drive.AvailableFreeSpace / 1024d / 1024d / 1024d;
             var total = drive.TotalSize / 1024d / 1024d / 1024d;
-            return $"{free:0.0} GB livres de {total:0.0} GB";
+            return DisplayCulture.Format($"{free:0.0} GB livres de {total:0.0} GB");
         }
         catch { return "indisponível"; }
     }

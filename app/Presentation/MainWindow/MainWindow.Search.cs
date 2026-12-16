@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -100,14 +98,14 @@ public partial class MainWindow
     private void AddSearchPage(string pageName, string title, FrameworkElement? content, string parent = "")
     {
         var lead = content is null ? string.Empty : FindSearchLead(content);
-        _searchEntries.Add(new SearchEntry(SearchKind.Place, title, parent, pageName, null, null, Fold(title), Fold($"{title} {parent} {lead}")));
+        _searchEntries.Add(new SearchEntry(SearchKind.Place, title, parent, pageName, null, null, SearchText.Fold(title), SearchText.Fold($"{title} {parent} {lead}")));
         if (content is not null) AddSearchContent(content, pageName, title, reveal: null);
     }
 
     /// <summary>Uma aba de uma tela e o que há dentro dela.</summary>
     private void AddSearchTab(string pageName, string pageTitle, string tabTitle, FrameworkElement? content, Action reveal)
     {
-        _searchEntries.Add(new SearchEntry(SearchKind.Place, tabTitle, $"Aba de {pageTitle}", pageName, reveal, null, Fold(tabTitle), Fold($"{tabTitle} {pageTitle}")));
+        _searchEntries.Add(new SearchEntry(SearchKind.Place, tabTitle, $"Aba de {pageTitle}", pageName, reveal, null, SearchText.Fold(tabTitle), SearchText.Fold($"{tabTitle} {pageTitle}")));
         if (content is not null) AddSearchContent(content, pageName, $"{pageTitle}, aba {tabTitle}", reveal);
     }
 
@@ -143,7 +141,7 @@ public partial class MainWindow
     private void AddSearchTarget(SearchKind kind, string title, string detail, FrameworkElement target, string pageName, string where, Action? reveal)
     {
         if (title.Length == 0) return;
-        _searchEntries.Add(new SearchEntry(kind, title, where, pageName, reveal, target, Fold(title), Fold($"{title} {detail} {where}")));
+        _searchEntries.Add(new SearchEntry(kind, title, where, pageName, reveal, target, SearchText.Fold(title), SearchText.Fold($"{title} {detail} {where}")));
     }
 
     /// <summary>Título e detalhe de uma linha: os dois primeiros textos, quando vizinhos.</summary>
@@ -196,22 +194,9 @@ public partial class MainWindow
         return string.Empty;
     }
 
-    /// <summary>Minúsculas e sem acentos, para "memoria" achar "Memória".</summary>
-    private static string Fold(string text)
-    {
-        var decomposed = text.Normalize(NormalizationForm.FormD);
-        var folded = new StringBuilder(decomposed.Length);
-        foreach (var character in decomposed)
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-                folded.Append(char.ToLowerInvariant(character));
-        }
-        return folded.ToString();
-    }
-
     private List<SearchEntry> FindSearchResults(string query)
     {
-        var tokens = Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var tokens = SearchText.Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var phrase = string.Join(' ', tokens);
         return _searchEntries
             .Select((entry, index) => (Entry: entry, Index: index, Score: ScoreSearchEntry(entry, phrase, tokens)))

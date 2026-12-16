@@ -53,7 +53,7 @@ public sealed class StartupService
                     Id = $"run:{hiveName}:{name}",
                     Name = name,
                     Command = command,
-                    Location = $"{hiveName}\\...\\Run",
+                    Location = DescribeScope(hiveName),
                     Detail = command,
                     Status = "Ativo",
                     Enabled = true,
@@ -84,7 +84,7 @@ public sealed class StartupService
                         Id = $"disabled:{hiveName}:{name}",
                         Name = name,
                         Command = command,
-                        Location = $"Guardado pelo Aetheris ({hiveName})",
+                        Location = DescribeScope(hiveName),
                         Detail = command,
                         Status = "Desativado",
                         Enabled = false,
@@ -113,11 +113,11 @@ public sealed class StartupService
                     Id = $"folder-disabled:{backup}",
                     Name = Path.GetFileName(original),
                     Command = original,
-                    Location = "Guardado pelo Aetheris (pasta Inicializar)",
+                    Location = DescribeFolder(IsCommonStartupPath(original)),
                     Detail = original,
                     Status = "Desativado",
                     Enabled = false,
-                    RequiresAdministrator = original.Contains("Common Start Menu", StringComparison.OrdinalIgnoreCase)
+                    RequiresAdministrator = IsCommonStartupPath(original)
                 });
             }
         }
@@ -142,21 +142,39 @@ public sealed class StartupService
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var info = new FileInfo(file);
+                    // desktop.ini só guarda o nome traduzido da pasta; não é um programa que inicia.
+                    if (info.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                     items.Add(new StartupItem
                     {
                         Id = $"folder:{file}",
                         Name = info.Name,
                         Command = file,
-                        Location = folder.Contains("Common", StringComparison.OrdinalIgnoreCase) ? "Startup comum" : "Startup do usuário",
+                        Location = DescribeFolder(IsCommonStartupPath(file)),
                         Detail = file,
                         Status = "Ativo",
                         Enabled = true,
-                        RequiresAdministrator = folder.Contains("Common", StringComparison.OrdinalIgnoreCase)
+                        RequiresAdministrator = IsCommonStartupPath(file)
                     });
                 }
             }
             catch (Exception exception) { Trace.WriteLine($"[dlrow] StartupService: pasta {folder} indisponível: {exception.Message}"); }
         }
+    }
+
+    /// <summary>De onde o Windows lê a entrada do Registro, dito para quem usa o computador.</summary>
+    private static string DescribeScope(string hiveName) => hiveName == "HKLM" ? "Todos os usuários" : "Seu usuário";
+
+    private static string DescribeFolder(bool common) => common ? "Pasta Inicializar de todos" : "Pasta Inicializar";
+
+    /// <summary>
+    /// Verdadeiro para um caminho dentro da pasta Inicializar de todos os usuários. O nome da pasta
+    /// não traz "Common" (fica em ProgramData), então a comparação é com o caminho que o Windows informa.
+    /// </summary>
+    private static bool IsCommonStartupPath(string path)
+    {
+        var common = Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup);
+        return common.Length > 0
+            && path.Trim().StartsWith(common.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     private static StartupActionResult SetEnabled(StartupItem item, bool enabled, CancellationToken cancellationToken)
@@ -175,7 +193,7 @@ public sealed class StartupService
 
     private static StartupActionResult SetRunValue(StartupItem item, bool enabled, CancellationToken cancellationToken)
     {
-        if (enabled) return new(true, $"{item.Name} já está habilitado.");
+        if (enabled) return new(true, $"{item.Name} já abre com o Windows.");
         var parts = item.Id.Split(':', 3);
         if (parts.Length != 3) return new(false, "Identificador de inicialização inválido.");
         var hiveName = parts[1];
@@ -200,7 +218,7 @@ public sealed class StartupService
             using var writable = root.OpenSubKey(RunPath, writable: true);
             if (writable is null) return new(false, $"{item.Name}: chave Run sem permissão de escrita.");
             writable.DeleteValue(valueName, throwOnMissingValue: false);
-            return new(true, $"{item.Name} desativado e guardado pelo Aetheris.");
+            return new(true, $"{item.Name} não abre mais com o Windows.", "O comando ficou guardado no Aetheris.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível desativar.", exception.Message); }
     }
@@ -231,7 +249,7 @@ public sealed class StartupService
             writable.SetValue(valueName, value, kind);
             using var cleanup = Registry.CurrentUser.OpenSubKey($"{DisabledRoot}\\{hiveName}", writable: true);
             cleanup?.DeleteValue(valueName, throwOnMissingValue: false);
-            return new(true, $"{item.Name} habilitado e restaurado.");
+            return new(true, $"{item.Name} voltou a abrir com o Windows.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível habilitar.", exception.Message); }
     }
@@ -250,14 +268,14 @@ public sealed class StartupService
             Directory.CreateDirectory(Path.GetDirectoryName(original)!);
             File.Move(backup, original);
             File.Delete(metadata);
-            return new(true, $"{item.Name} habilitado e restaurado na pasta Startup.");
+            return new(true, $"{item.Name} voltou a abrir com o Windows.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível restaurar.", exception.Message); }
     }
 
     private static StartupActionResult SetFolderEntry(StartupItem item, bool enabled)
     {
-        if (enabled) return new(true, $"{item.Name} já está habilitado.");
+        if (enabled) return new(true, $"{item.Name} já abre com o Windows.");
         if (item.RequiresAdministrator)
         {
             try { ProcessRunner.EnsureAdministrator(); }
@@ -273,7 +291,7 @@ public sealed class StartupService
             if (File.Exists(destination)) destination = Path.Combine(backupFolder, Guid.NewGuid().ToString("N") + "-" + Path.GetFileName(original));
             File.Move(original, destination);
             File.WriteAllText(destination + ".source", original);
-            return new(true, $"{item.Name} desativado e guardado pelo Aetheris.");
+            return new(true, $"{item.Name} não abre mais com o Windows.", "O comando ficou guardado no Aetheris.");
         }
         catch (Exception exception) { return new(false, $"{item.Name}: não foi possível desativar o arquivo.", exception.Message); }
     }

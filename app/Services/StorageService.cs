@@ -9,8 +9,8 @@ public sealed record StorageDriveInfo(string DriveLetter, string VolumeLabel, st
     public double FreeGigabytes => Math.Round(FreeBytes / (1024.0 * 1024 * 1024), 2);
     public double TotalGigabytes => Math.Round(TotalBytes / (1024.0 * 1024 * 1024), 2);
     public double UsedPercentage => TotalBytes > 0 ? Math.Clamp(Math.Round((1.0 - (double)FreeBytes / TotalBytes) * 100, 1), 0, 100) : 0;
-    public string FreeFormatted => $"{FreeGigabytes:0.0} GB livres";
-    public string TotalFormatted => $"{TotalGigabytes:0.0} GB total";
+    public string FreeFormatted => DisplayCulture.Format($"{FreeGigabytes:0.0} GB livres");
+    public string TotalFormatted => DisplayCulture.Format($"{TotalGigabytes:0.0} GB total");
     public string UsedPercentageFormatted => $"{UsedPercentage:0}%";
 }
 

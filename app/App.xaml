@@ -286,14 +286,17 @@
             <Setter Property="SelectionBrush" Value="{StaticResource ThemeAccent}" />
             <Setter Property="SelectionOpacity" Value="0.3" />
             <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="Padding" Value="10,7" />
+            <!-- O WPF copia o Padding do TextBox para o ScrollViewer do PART_ContentHost; repetir o valor no
+                 template soma os dois e, com altura fixa, esconde o texto digitado. -->
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="32" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
                         <Border x:Name="Field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <ScrollViewer x:Name="PART_ContentHost" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -309,7 +312,7 @@
         </Style>
 
         <Style x:Key="CleanSearchTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-            <Setter Property="Padding" Value="32,7,10,7" />
+            <Setter Property="Padding" Value="32,6,10,6" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
@@ -317,7 +320,7 @@
                             <Grid>
                                 <dlrow:LucideIcon Icon="Search" Width="14" Height="14" StrokeWidth="1.6" Foreground="{StaticResource ThemeTextMuted}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
                                 <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Margin="34,0,10,0" VerticalAlignment="Center" FontSize="{TemplateBinding FontSize}" Foreground="{StaticResource ThemeTextMuted}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
-                                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+                                <ScrollViewer x:Name="PART_ContentHost" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -699,33 +702,36 @@
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Template">
                 <Setter.Value>
+                    <!-- Os estados visuais só animam quando o valor muda com o controle já na tela. Um
+                         interruptor que nasce ligado (lista relida, página aberta) aparece ligado, sem deslizar. -->
                     <ControlTemplate TargetType="ToggleButton">
                         <Grid Background="Transparent">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CheckStates">
+                                    <VisualStateGroup.Transitions>
+                                        <VisualTransition GeneratedDuration="0:0:0.16">
+                                            <VisualTransition.GeneratedEasingFunction><CubicEase EasingMode="EaseOut" /></VisualTransition.GeneratedEasingFunction>
+                                        </VisualTransition>
+                                    </VisualStateGroup.Transitions>
+                                    <VisualState x:Name="Unchecked" />
+                                    <VisualState x:Name="Indeterminate" />
+                                    <VisualState x:Name="Checked">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="16" Duration="0" />
+                                            <DoubleAnimation Storyboard.TargetName="TrackOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
                             <Border x:Name="Track" CornerRadius="11" Background="{StaticResource ToggleOff}" />
                             <Border x:Name="TrackOn" CornerRadius="11" Background="{StaticResource ThemeAccent}" Opacity="0" />
                             <Border x:Name="Thumb" Width="16" Height="16" CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0,0,0" Background="{StaticResource ThemeTextMid}">
-                                <Border.RenderTransform><TranslateTransform x:Name="ThumbShift" X="0" /></Border.RenderTransform>
+                                <Border.RenderTransform><TranslateTransform X="0" /></Border.RenderTransform>
                             </Border>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Thumb" Property="Background" Value="{StaticResource ThemeOnAccent}" />
-                                <Trigger.EnterActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="ThumbShift" Storyboard.TargetProperty="X" To="16" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction></DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="TrackOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.16" />
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.EnterActions>
-                                <Trigger.ExitActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="ThumbShift" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction></DoubleAnimation>
-                                            <DoubleAnimation Storyboard.TargetName="TrackOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16" />
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Track" Property="Background" Value="#FF363946" />
@@ -821,6 +827,31 @@
                             <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}" Margin="{TemplateBinding Padding}" />
                             <ScrollBar x:Name="PART_VerticalScrollBar" Orientation="Vertical" HorizontalAlignment="Right" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
                         </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Lista longa lida do Windows (aplicativos, serviços): só as linhas visíveis existem na
+             árvore, então trocar de aba e filtrar não custa uma linha por item. A margem do conteúdo
+             fica no ItemsPresenter para o painel virtualizado continuar sendo quem rola. -->
+        <Style x:Key="VirtualList" TargetType="ItemsControl">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Standard" />
+            <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer Style="{StaticResource PageScroll}" CanContentScroll="True">
+                            <ItemsPresenter Margin="12,0,22,0" />
+                        </ScrollViewer>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

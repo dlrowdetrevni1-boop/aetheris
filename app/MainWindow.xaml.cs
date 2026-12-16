@@ -535,7 +535,6 @@ public partial class MainWindow : Window
 
         selected.Visibility = Visibility.Visible;
         if (pageName != nameof(GamesPage)) _gamesRefreshTimer.Stop();
-        if (pageName == nameof(WindowsAppsPage)) _ = RefreshDebloatAsync();
         if (SystemParameters.ClientAreaAnimation)
         {
             var transform = selected.RenderTransform as TranslateTransform ?? new TranslateTransform();

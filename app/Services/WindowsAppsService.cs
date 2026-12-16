@@ -20,17 +20,26 @@ public sealed record WindowsAppActionResult(bool Success, string Message);
 /// centenas de milissegundos e a versão anterior fazia isso uma vez por pacote,
 /// deixando a aba parada por vários segundos.
 ///
-/// Itens que não são AppX (OneDrive, sugestões do Edge) são tratados pelo caminho
+/// Itens que não são AppX (OneDrive, sugestões do Windows) são tratados pelo caminho
 /// próprio de cada um, sem inventar chave de Registro.
 /// </summary>
 public sealed class WindowsAppsService
 {
+    /// <summary>
+    /// Item que não é um pacote: desliga os aplicativos sugeridos no menu Iniciar e o conteúdo
+    /// sugerido nas Configurações, para o usuário atual.
+    /// </summary>
+    public const string WindowsSuggestionsId = "WindowsSuggestions";
+
+    private const string ContentDeliveryPath = @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
+    private static readonly string[] SuggestionValues = { "SubscribedContent-338393Enabled", "SystemPaneSuggestionsEnabled" };
+
     /// <summary>Alvos suportados. Os Ids são os mesmos usados pelos toggles da aba.</summary>
     public static IReadOnlyList<WindowsAppDefinition> Definitions { get; } = new List<WindowsAppDefinition>
     {
         new("Xbox", "Xbox Game Bar e apps Xbox", "*Xbox*"),
         new("OneDrive", "OneDrive", "*OneDrive*", IsAppx: false),
-        new("EdgeSuggestions", "Sugestões e conteúdo do Edge", "*MicrosoftEdge*", IsAppx: false),
+        new(WindowsSuggestionsId, "Sugestões do Windows", string.Empty, IsAppx: false),
         new("Maps", "Mapas do Windows", "*WindowsMaps*"),
         new("News", "Notícias e Interesses", "*BingNews*"),
         new("PhoneLink", "Vincular ao Celular", "*YourPhone*"),
@@ -65,7 +74,7 @@ public sealed class WindowsAppsService
             estados.Add(definicao.Id switch
             {
                 "OneDrive" => new WindowsAppState(definicao.Id, OneDriveInstalado(), OneDriveInstalado() ? "OneDrive instalado." : "OneDrive não encontrado."),
-                "EdgeSuggestions" => new WindowsAppState(definicao.Id, true, "Sugestões controladas por política do Edge."),
+                WindowsSuggestionsId => new WindowsAppState(definicao.Id, SugestoesLigadas(), SugestoesLigadas() ? "Sugestões ligadas." : "Sugestões desligadas."),
                 _ => new WindowsAppState(definicao.Id, false, "Alvo não suportado nesta versão.")
             });
         }
@@ -118,7 +127,7 @@ public sealed class WindowsAppsService
         return definicao.Id switch
         {
             "OneDrive" => await RemoverOneDriveAsync(cancellationToken).ConfigureAwait(false),
-            "EdgeSuggestions" => DesativarSugestoesEdge(),
+            WindowsSuggestionsId => DesativarSugestoes(),
             _ => await RemoverAppxAsync(definicao, cancellationToken).ConfigureAwait(false)
         };
     }
@@ -192,18 +201,20 @@ public sealed class WindowsAppsService
             : new WindowsAppActionResult(true, "OneDrive desinstalado e ausência verificada.");
     }
 
-    private static WindowsAppActionResult DesativarSugestoesEdge()
+    /// <summary>Ligadas enquanto algum dos dois valores não estiver gravado como 0; ausente é o padrão do Windows, ligado.</summary>
+    private static bool SugestoesLigadas() =>
+        SuggestionValues.Any(value => RegistryService.ReadDword(Registry.CurrentUser, ContentDeliveryPath, value) != 0);
+
+    private static WindowsAppActionResult DesativarSugestoes()
     {
-        var primeiro = RegistryService.SetDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338393Enabled", 0);
-        var segundo = RegistryService.SetDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SystemPaneSuggestionsEnabled", 0);
+        foreach (var value in SuggestionValues)
+        {
+            var gravacao = RegistryService.SetDword(Registry.CurrentUser, ContentDeliveryPath, value, 0);
+            if (!gravacao.Success) return new WindowsAppActionResult(false, $"Sugestões do Windows: {gravacao.Message}");
+        }
 
-        if (!primeiro.Success || !segundo.Success)
-            return new WindowsAppActionResult(false, $"Sugestões: {(primeiro.Success ? segundo.Message : primeiro.Message)}");
-
-        var verifiedFirst = RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338393Enabled");
-        var verifiedSecond = RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SystemPaneSuggestionsEnabled");
-        return verifiedFirst == 0 && verifiedSecond == 0
-            ? new WindowsAppActionResult(true, "Sugestões de conteúdo desativadas e verificadas para o usuário atual.")
-            : new WindowsAppActionResult(false, "As gravações terminaram, mas o estado final das sugestões não foi confirmado.");
+        return SugestoesLigadas()
+            ? new WindowsAppActionResult(false, "Sugestões do Windows: a gravação terminou, mas o Windows não confirmou o novo estado.")
+            : new WindowsAppActionResult(true, "Sugestões do Windows desligadas para o usuário atual.");
     }
 }
