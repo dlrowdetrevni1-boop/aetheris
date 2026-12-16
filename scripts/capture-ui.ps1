@@ -1392,6 +1392,9 @@ try {
         $typed = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
         # A lista abre logo abaixo do campo. A área dela é lida antes e depois do texto, para
         # registrar quando a lista começa a aparecer e quando para de mudar. A captura espera por isso.
+        # Só conta a mudança que vem depois de a lista existir para a automação: até lá, cada
+        # leitura vira a referência, porque a luz do alto da janela também muda essa área quando a
+        # carga do processador muda muito.
         $box = $search.Current.BoundingRectangle
         $listArea = New-Object System.Drawing.Rectangle ([int]$box.Left), ([int]$box.Bottom + 14), 416, 64
         $before = @(Get-ScreenSample $listArea)
@@ -1402,12 +1405,18 @@ try {
         $steadyMs = $null
         $previous = $before
         $unchanged = 0
+        $listOpen = $false
         do {
             Start-Sleep -Milliseconds 30
             $sample = @(Get-ScreenSample $listArea)
             $at = $clock.ElapsedMilliseconds
             if ($null -eq $appearedMs) {
-                if (Test-SampleChanged $before $sample 8) { $appearedMs = $at }
+                if (-not $listOpen) {
+                    # A leitura foi feita antes desta busca; sem a lista agora, ela não tinha a lista.
+                    $listOpen = $null -ne (Find-Step '#SearchResultsList')
+                    if (-not $listOpen) { $before = $sample }
+                }
+                elseif (Test-SampleChanged $before $sample 8) { $appearedMs = $at }
             }
             elseif (Test-SampleChanged $previous $sample 2) { $unchanged = 0 }
             else {
@@ -1417,7 +1426,8 @@ try {
             }
             $previous = $sample
         } while ($null -eq $steadyMs -and $clock.ElapsedMilliseconds -lt 5000)
-        if ($null -eq $steadyMs) { Write-Host "Aviso: a lista da busca não foi vista parada em 5 s. O texto entrou no campo em $typedMs ms; primeira mudança na tela aos '$appearedMs' ms." }
+        if (-not $listOpen) { Write-Host "Aviso: a lista da busca não apareceu para a automação em 5 s. O texto entrou no campo em $typedMs ms." }
+        elseif ($null -eq $steadyMs) { Write-Host "Aviso: a lista da busca não foi vista parada em 5 s. O texto entrou no campo em $typedMs ms; primeira mudança na tela aos '$appearedMs' ms." }
         else { Write-Host "Busca: o texto entrou no campo em $typedMs ms; a lista começou a aparecer na tela aos $appearedMs ms e parou de mudar aos $steadyMs ms." }
         Save-Capture '13-busca'
         Send-Key 0x28 -Extended
