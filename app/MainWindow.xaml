@@ -321,7 +321,7 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="1.15*" /><ColumnDefinition Width="72" /><ColumnDefinition Width="1*" /></Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <Button x:Name="HomeOptimizationTaskButton" Content="Otimizar agora" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Padding="20,11" Margin="0,0,0,14" Click="OpenOptimizationFromHome_Click" />
-                            <Button x:Name="HomeCleanupTaskButton" Content="Limpeza rápida" Style="{StaticResource ActionRow}" Click="OpenCleanupFromHome_Click" />
+                            <Button x:Name="HomeCleanupTaskButton" Content="Limpeza rápida" CommandParameter="Cleanup" Style="{StaticResource ActionRow}" Click="OpenOptimizationTab_Click" />
                             <Button x:Name="HomeRestoreTaskButton" Content="Criar ponto de restauração" Style="{StaticResource ActionRow}" Click="CreateRestorePoint_Click" />
                             <Button Content="Diagnóstico completo" Tag="DiagnosticsPage" Style="{StaticResource ActionRow}" Click="NavButton_Click" />
                             <Button Content="Biblioteca de jogos" Tag="GamesPage" Style="{StaticResource ActionRow}" Click="NavButton_Click" />
@@ -2214,189 +2214,74 @@
                 </Grid>
                 <!-- ==================== ABA ENGENHARIA PRO (ENTERPRISE & ESPORTS) ==================== -->
                 <Grid x:Name="ProEngineeringPage" Visibility="Collapsed" Margin="34,22,24,14">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <!-- Header da Página -->
-                    <StackPanel Grid.Row="0" Margin="0,0,0,16">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Engenharia vs. Tweaks de TikTok" Style="{StaticResource PageTitle}" />
-                            <Border Background="{StaticResource SuccessSoftBrush}" CornerRadius="6" Padding="6,2" Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Enterprise Esports v1.5.2" Foreground="{StaticResource SuccessBrush}" FontSize="11.5" FontWeight="Medium" />
-                            </Border>
-                        </StackPanel>
-                        <TextBlock Text="Arquitetura de baixa latência em kernel, eliminação cirúrgica de micro-stutters e repúdio estrito a scripts destrutivos amadores." Style="{StaticResource SmallLabel}" Margin="0,4,0,0" />
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,22">
+                        <TextBlock Text="Engenharia Pro" Style="{StaticResource PageTitle}" />
+                        <TextBlock Text="O que só vale enquanto um jogo está aberto, e como a placa de vídeo e a de rede falam com o processador." Style="{StaticResource PageLead}" />
                     </StackPanel>
-
-                    <!-- Conteúdo em ScrollViewer -->
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Margin="0,0,8,16">
-                            
-                            <!-- Card 1: Game Daemon em Segundo Plano (Vigilância Ativa) -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Background="{StaticResource ThemeSurface}">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Game Daemon (Vigilância Dinâmica em Segundo Plano)" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                            <TextBlock Text="Elevação inteligente de prioridade e resolução de timer (0.500 ms) ativadas exclusivamente quando um jogo está em foco." Style="{StaticResource SmallLabel}" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                        <TextBlock x:Name="GameDaemonStatusBadge" Grid.Column="1" Text="Desativado" FontWeight="Medium" FontSize="11.5" Foreground="{StaticResource ThemeTextMuted}" VerticalAlignment="Center" />
-                                    </Grid>
-
-                                    <!-- Grid de Status do Daemon -->
-                                    <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="10" Padding="14,10" Margin="0,0,0,12">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                <TextBlock Text="Status do Timer" FontSize="11.5" Foreground="{StaticResource ThemeTextMuted}" />
-                                                <TextBlock x:Name="GameDaemonTimerBadge" Text="15.6 ms (Windows)" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextMid}" Margin="0,2,0,0" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="1" Margin="0,0,10,0">
-                                                <TextBlock Text="Escalonamento de CPU" FontSize="11.5" Foreground="{StaticResource ThemeTextMuted}" />
-                                                <TextBlock Text="High Priority (P-Cores)" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource SuccessBrush}" Margin="0,2,0,0" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2">
-                                                <TextBlock Text="Monitoramento" FontSize="11.5" Foreground="{StaticResource ThemeTextMuted}" />
-                                                <TextBlock Text="Tray Daemon (&lt; 15MB)" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource ThemeTextMid}" Margin="0,2,0,0" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-
-                                    <TextBlock x:Name="GameDaemonCurrentGameText" Text="Aguardando inicialização de jogos compatíveis (CS2, Valorant, Apex, etc.)..." Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" Margin="2,0,0,12" />
-
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button x:Name="GameDaemonToggleButton" Content="Ativar Game Daemon (System Tray)" Style="{StaticResource PrimaryButton}" Click="ToggleGameDaemon_Click" Margin="0,0,10,0" />
-                                        <Button Content="Minimizar para a Bandeja" Style="{StaticResource SecondaryButton}" Click="MinimizeToTray_Click" />
+                    <ScrollViewer x:Name="ProEngineeringScroll" Grid.Row="1" Style="{StaticResource PageScroll}">
+                        <StackPanel Margin="12,0,22,16">
+                            <TextBlock Text="Enquanto você joga" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
+                            <dlrow:OptionRow>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Usar Alto desempenho só com um jogo aberto" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Quando um jogo da lista abre, o plano de energia muda para Alto desempenho; quando ele fecha, volta o plano de antes. Funciona com o Aetheris aberto." Style="{StaticResource RowDetail}" />
                                     </StackPanel>
-                                </StackPanel>
+                                    <TextBlock x:Name="ProWatcherState" Grid.Column="1" Text="Desativado" Style="{StaticResource RowState}" />
+                                    <ToggleButton x:Name="ProWatcherToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Usar Alto desempenho só com um jogo aberto" Checked="ProWatcher_Changed" Unchecked="ProWatcher_Changed" />
+                                </Grid>
+                            </dlrow:OptionRow>
+                            <Border x:Name="ProWatcherNotice" Style="{StaticResource Notice}" Margin="0,14,0,4" Visibility="Collapsed">
+                                <TextBlock x:Name="ProWatcherNoticeText" Style="{StaticResource NoticeText}" />
                             </Border>
-
-                            <!-- Card 2: Purga Cirúrgica de Shader Cache (GPU) -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Background="{StaticResource ThemeSurface}">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Limpeza Direcionada de Cache de Shaders (GPU)" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                            <TextBlock Text="Elimina caches corrompidos de DirectX (D3DSCache), NVIDIA (DXCache/GLCache) e AMD para acabar com micro-travamentos após updates." Style="{StaticResource SmallLabel}" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <TextBlock x:Name="ShaderCacheProStatusText" Text="Pronto para purgar caches compilados sem afetar jogos salvos ou configurações." Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" Margin="2,0,0,12" />
-
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button x:Name="ShaderCacheProButton" Content="Limpar Shader Cache Agora" Style="{StaticResource PrimaryButton}" Click="PurgeShaderCachePro_Click" />
-                                    </StackPanel>
-                                </StackPanel>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Jogo detectado" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ProWatcherGameText" Grid.Column="1" Text="Acompanhamento desligado" Style="{StaticResource FieldValue}" />
+                                </Grid>
                             </Border>
-
-                            <!-- Card 3: Auditoria de Interrupções e Modo MSI -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Background="{StaticResource ThemeSurface}">
-                                <StackPanel>
-                                    <TextBlock Text="Auditoria de Modo MSI &amp; Latência DPC" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" />
-                                    <TextBlock Text="Verifica se placas de vídeo e adaptadores de rede operam com Message Signaled Interrupts (MSI-X), evitando gargalos de IRQ compartilhados." Style="{StaticResource SmallLabel}" Margin="0,2,0,10" />
-
-                                    <TextBlock x:Name="MsiStatusProText" Text="Clique para auditar as chaves de interrupção PCI de baixa latência." Foreground="{StaticResource ThemeTextMuted}" FontSize="11.5" Margin="2,0,0,12" />
-
-                                    <Button Content="Verificar Dispositivos MSI no Sistema" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="VerifyMsiModePro_Click" />
-                                </StackPanel>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Plano de energia agora" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ProPowerPlanText" Grid.Column="1" Text="Lendo" Style="{StaticResource FieldValue}" />
+                                </Grid>
                             </Border>
-
-                            <!-- Card 4: Matriz de Princípios - Engenharia Real vs Tweak TikTok -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Background="{StaticResource ThemeSurface}">
-                                <StackPanel>
-                                    <TextBlock Text="Matriz de Integridade Técnica (Por que rejeitamos tweaks amadores)" FontSize="16" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" Margin="0,0,0,6" />
-                                    <TextBlock Text="Cada diretriz do Aetheris segue documentação oficial da Microsoft e princípios de arquitetura de hardware:" Style="{StaticResource SmallLabel}" Margin="0,0,0,12" />
-
-                                    <!-- Linha 1 -->
-                                    <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="180" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="Antivírus / Defender" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="❌ Tweak Amador: Forçar desligamento por scripts. Quebra SmartScreen e dispara alerta no Windows Update." TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                            <TextBlock Grid.Column="2" Text=" Engenharia Real: Exclusão cirúrgica de pastas de jogos no Defender para zerar overhead de I/O em tempo real sem expor o PC." TextWrapping="Wrap" Foreground="{StaticResource SuccessBrush}" FontSize="11.5" />
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Linha 2 -->
-                                    <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="180" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="Gerenciamento de RAM" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="❌ Tweak Amador: EmptyWorkingSet contínuo. Limpa a RAM mas força leituras do disco (page faults), causando stutter." TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                            <TextBlock Grid.Column="2" Text=" Engenharia Real: Limpeza segura de Standby List apenas em saturação (&lt;500MB livres), mantendo dados quentes em cache." TextWrapping="Wrap" Foreground="{StaticResource SuccessBrush}" FontSize="11.5" />
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Linha 3 -->
-                                    <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="180" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="Prioridade do Processo" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="❌ Tweak Amador: Prioridade 'Realtime'. Congela mouse e teclado porque impede interrupções de hardware do kernel." TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                            <TextBlock Grid.Column="2" Text=" Engenharia Real: 'High Priority' associada à afinidade de P-Cores, mantendo resposta de periféricos e áudio em 100%." TextWrapping="Wrap" Foreground="{StaticResource SuccessBrush}" FontSize="11.5" />
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Linha 4 -->
-                                    <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="180" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="Serviços Essenciais" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="❌ Tweak Amador: Desativar RpcSs, DcomLaunch e wuauserv. Corrompe Discord, Xbox App, Easy Anti-Cheat e Vanguard." TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                            <TextBlock Grid.Column="2" Text=" Engenharia Real: Preservação total de serviços vitais, focando apenas em desativar telemetria redundante (DiagTrack)." TextWrapping="Wrap" Foreground="{StaticResource SuccessBrush}" FontSize="11.5" />
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Linha 5 -->
-                                    <Border Background="{StaticResource ThemeSurfaceAlt}" CornerRadius="8" Padding="12,10">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="180" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="Segurança &amp; Reversão" FontWeight="Medium" Foreground="{StaticResource ThemeTextStrong}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="❌ Tweak Amador: .bat ou .ps1 com comandos irreversíveis que exigem formatação completa do Windows se falharem." TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                            <TextBlock Grid.Column="2" Text=" Engenharia Real: Ponto de Restauração VSS nativo antes de qualquer alteração estrutural e rollback em 1 clique." TextWrapping="Wrap" Foreground="{StaticResource SuccessBrush}" FontSize="11.5" />
-                                        </Grid>
-                                    </Border>
-                                </StackPanel>
+                            <Border Style="{StaticResource ListRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Jogos da lista" Style="{StaticResource FieldLabel}" VerticalAlignment="Top" Margin="0,1,0,0" />
+                                    <TextBlock Grid.Column="1" Text="Counter-Strike 2 e CS:GO, Valorant, Fortnite, Apex Legends, Call of Duty, Overwatch, League of Legends, Dota 2, Rainbow Six Siege, PUBG, Rocket League, GTA V, FiveM, Battlefield 2042 e Rust." Style="{StaticResource FieldValue}" TextWrapping="Wrap" />
+                                </Grid>
                             </Border>
-
+                            <TextBlock Text="Interrupções por mensagem (MSI)" Style="{StaticResource SectionTitle}" Margin="0,34,0,0" />
+                            <TextBlock Text="Com MSI, o dispositivo avisa o processador por mensagem, sem dividir uma linha de interrupção com outros. O estado é o que está gravado no Registro; o Aetheris só lê." Style="{StaticResource SectionLead}" Margin="0,4,0,6" />
+                            <ItemsControl x:Name="ProMsiItems" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource ListRow}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" Style="{StaticResource RowTitle}" />
+                                                    <TextBlock Text="{Binding Kind}" Style="{StaticResource RowDetail}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding State}" Style="{StaticResource RowState}" Margin="0" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="ProMsiStatusText" Text="Lendo os dispositivos" Style="{StaticResource SectionLead}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="Em outras telas" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
+                            <Button Content="Limpar o cache de shaders" Tag="OptimizationPage" CommandParameter="Cleanup" Style="{StaticResource ActionRow}" Click="OpenOptimizationTab_Click" />
+                            <Button Content="Escolher o plano de energia" Tag="OptimizationPage" CommandParameter="Energy" Style="{StaticResource ActionRow}" Click="OpenOptimizationTab_Click" />
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
-
                 <Grid x:Name="SettingsPage" Visibility="Collapsed" Margin="34,22,24,14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                     <Grid Margin="0,0,0,22">

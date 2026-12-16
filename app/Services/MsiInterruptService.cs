@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Management;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -18,6 +19,12 @@ public sealed record PciMsiDevice(
     string RegistryPath);
 
 /// <summary>
+/// Como um dispositivo PCI presente entrega interrupções, para leitura na tela.
+/// <see cref="State"/> é "Ativado", "Desativado" ou "Definido pelo driver".
+/// </summary>
+public sealed record MsiDeviceReading(string Name, string Kind, string State);
+
+/// <summary>
 /// Serviço de Gerenciamento de Interrupções de Hardware (MSI Mode & IRQ Priority).
 /// Converte placas de vídeo e rede de interrupções clássicas (Line-based IRQ) para MSI-X de baixa latência
 /// e calibra a prioridade de fila de interrupção (DevicePriority: High).
@@ -30,6 +37,59 @@ public sealed class MsiInterruptService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "DlrowOptimizer",
         "msi-interrupt-backup.json");
+
+    /// <summary>
+    /// Lê as placas de vídeo e de rede PCI que estão no computador agora e o que o Registro
+    /// declara sobre MSI em cada uma. O valor MSISupported fica em
+    /// <c>Device Parameters\Interrupt Management\MessageSignaledInterruptProperties</c>; quando
+    /// a chave não existe, quem decide é o arquivo INF do driver. Só leitura.
+    /// </summary>
+    public static IReadOnlyList<MsiDeviceReading> ReadPresentDevices()
+    {
+        var readings = new List<MsiDeviceReading>();
+
+        // O WMI lista só o que está presente; o Registro guarda também o que já foi removido.
+        using var searcher = new ManagementObjectSearcher(
+            "SELECT Name, PNPDeviceID, PNPClass FROM Win32_PnPEntity WHERE PNPClass = 'Display' OR PNPClass = 'Net'");
+        foreach (ManagementObject device in searcher.Get())
+        {
+            using (device)
+            {
+                var id = Convert.ToString(device["PNPDeviceID"]) ?? string.Empty;
+                if (!id.StartsWith(@"PCI\", StringComparison.OrdinalIgnoreCase)) continue;
+
+                var name = Convert.ToString(device["Name"]);
+                var kind = string.Equals(Convert.ToString(device["PNPClass"]), "Display", StringComparison.OrdinalIgnoreCase)
+                    ? "Placa de vídeo"
+                    : "Placa de rede";
+                readings.Add(new MsiDeviceReading(string.IsNullOrWhiteSpace(name) ? id : name.Trim(), kind, ReadMsiState(id)));
+            }
+        }
+
+        return readings
+            .OrderBy(reading => reading.Kind == "Placa de vídeo" ? 0 : 1)
+            .ThenBy(reading => reading.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    private static string ReadMsiState(string pnpDeviceId)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(
+                $@"SYSTEM\CurrentControlSet\Enum\{pnpDeviceId}\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties",
+                writable: false);
+            return key?.GetValue("MSISupported") switch
+            {
+                int value => value == 1 ? "Ativado" : "Desativado",
+                _ => "Definido pelo driver"
+            };
+        }
+        catch (Exception exception) when (exception is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return "Sem acesso à chave";
+        }
+    }
 
     /// <summary>
     /// Enumera dispositivos PCI essenciais para jogos (GPU e Placas de Rede).

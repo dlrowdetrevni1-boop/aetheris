@@ -119,13 +119,6 @@ public partial class MainWindow
         SetActiveOptimizationCategory("Basic", animate: true);
     }
 
-    private async void OpenCleanupFromHome_Click(object sender, RoutedEventArgs e)
-    {
-        await SwitchPageAsync(nameof(OptimizationPage));
-        SetActiveOptimizationCategory("Cleanup", animate: true);
-        _ = RefreshCleanupSizesAsync();
-    }
-
     private void MarkHomeRestorePointCreated(bool success, string message)
     {
         HomeBackupStatusValue.Text = success ? "Criado" : "Não criado";

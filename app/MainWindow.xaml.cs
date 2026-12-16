@@ -66,7 +66,6 @@ public partial class MainWindow : Window
         {
             _gamesRefreshTimer.Stop();
             _gameWatcherService.Stop();
-            SystemLatencyMonitorService.LockTimerResolution(false);
             _telemetryService.Dispose();
             _hardwareTelemetryService.Dispose();
         };
@@ -289,6 +288,10 @@ public partial class MainWindow : Window
         else if (pageName == nameof(SettingsPage))
         {
             _ = ShowSettingsPageAsync();
+        }
+        else if (pageName == nameof(ProEngineeringPage))
+        {
+            _ = RefreshMsiDevicesAsync();
         }
         await Task.CompletedTask;
     }

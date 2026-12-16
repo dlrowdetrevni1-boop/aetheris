@@ -10,6 +10,9 @@ namespace DlrowOptimizer;
 public sealed class DlrowUserPreferences
 {
     public bool ShowNotifications { get; set; } = true;
+
+    /// <summary>Retomar o acompanhamento de jogos (Engenharia Pro) quando o Aetheris abrir.</summary>
+    public bool WatchGames { get; set; }
 }
 
 public static class UserPreferencesStore

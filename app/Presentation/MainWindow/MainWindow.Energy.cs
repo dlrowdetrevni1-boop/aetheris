@@ -34,6 +34,7 @@ public partial class MainWindow
         var plan = await _powerPlanService.ReadActivePlanAsync();
         PowerMode.Text = plan;
         DiagPower.Text = plan;
+        ProPowerPlanText.Text = plan;
         UpdateHomePowerCard();
     }
 
