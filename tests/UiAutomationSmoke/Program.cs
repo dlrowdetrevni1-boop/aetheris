@@ -287,7 +287,7 @@ internal static class Program
 
                 if (page.Button == "Entrada")
                 {
-                    AssertVisible(window, "Aceleração do mouse", "Mouse acceleration control label");
+                    AssertVisible(window, "Repetição de teclas mais rápida", "Key repeat control label");
                     AssertVisible(window, "Velocidade do ponteiro", "Pointer speed control label");
                     var applyInput = FindButton(window, "Aplicar alterações");
                     if (applyInput is null) Fail("Input apply button was not found.");

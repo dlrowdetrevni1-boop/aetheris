@@ -31,9 +31,7 @@ public partial class MainWindow
 
     private PendingPage InputSwitches => _inputSwitches ??= new("Mouse e teclado", new[]
     {
-        HardwareRow(MouseAccelerationToggle, MouseAccelerationState, HardwareOptimizationItem.MouseAcceleration, () => _hardwareState?.MouseAccelerationOff == true),
         HardwareRow(MousePointerSpeedToggle, MousePointerSpeedState, HardwareOptimizationItem.MousePointerSpeed, () => _hardwareState?.MousePointerSpeedNeutral == true),
-        HardwareRow(MouseIrqToggle, MouseIrqState, HardwareOptimizationItem.MouseIrqPriority, () => _kernelHardwareState?.IrqPriority == true),
         HardwareRow(MouseUsbSuspendToggle, MouseUsbSuspendState, HardwareOptimizationItem.UsbSelectiveSuspend, () => _kernelHardwareState?.UsbSelectiveSuspendDisabled == true),
         HardwareRow(KeyboardRepeatToggle, KeyboardRepeatState, HardwareOptimizationItem.KeyboardResponse, () => _hardwareState?.KeyboardResponseOptimized == true),
         HardwareRow(KeyboardAccessibilityToggle, KeyboardAccessibilityState, HardwareOptimizationItem.AccessibilityFilters, () => _hardwareState?.AccessibilityFiltersOff == true),
@@ -44,10 +42,7 @@ public partial class MainWindow
     {
         HardwareRow(ProcessorCoreParkingToggle, ProcessorCoreParkingState, HardwareOptimizationItem.CoreParking, () => _hardwareState?.CoreParkingDisabled == true),
         AdvancedRow(ProcessorUltimateToggle, ProcessorUltimateState, "UltimatePerformance", () => _advancedHardwareState?.UltimatePerformance == true),
-        AdvancedRow(ProcessorPowerThrottleToggle, ProcessorPowerThrottleState, "PowerThrottling", () => _advancedHardwareState?.PowerThrottlingOff == true),
-        AdvancedRow(ProcessorMmcssToggle, ProcessorMmcssState, "Mmcss", () => _advancedHardwareState?.Mmcss == true),
-        AdvancedRow(ProcessorPriorityToggle, ProcessorPriorityState, "GamePriority", () => _advancedHardwareState?.GamePriority == true),
-        AdvancedRow(ProcessorBackgroundToggle, ProcessorBackgroundState, "DisableBackgroundApps", () => _advancedHardwareState?.DisableBackgroundApps == true)
+        AdvancedRow(ProcessorPowerThrottleToggle, ProcessorPowerThrottleState, "PowerThrottling", () => _advancedHardwareState?.PowerThrottlingOff == true)
     }, ProcessorSummaryText, ProcessorSummaryDetail, ApplyProcessorButton);
 
     /// <summary>As duas telas dependem da mesma leitura, então dividem o mesmo controle de pendências.</summary>

@@ -53,8 +53,7 @@ public sealed class CustomizationController
 
     public static IReadOnlyList<CustomizationOption> TweaksOptions { get; } = new CustomizationOption[]
     {
-        new("MmcssGaming", "Priorizar jogos no agendador multimídia", "O Windows deixa de reservar CPU para tarefas de fundo e de limitar a rede enquanto há áudio ou vídeo tocando.", false, true),
-        new("KernelMemoryPaging", "Manter o núcleo do Windows na RAM", "Drivers e o núcleo do sistema ficam sempre na memória, sem ir para o arquivo de paginação.", false, true),
+        new("MmcssGaming", "Priorizar jogos no agendador multimídia", "O Windows deixa de reservar CPU para tarefas de fundo enquanto há áudio ou vídeo tocando.", false, true),
         new("Win32PrioritySeparation", "Priorizar o programa em primeiro plano", "O jogo ou aplicativo em foco recebe mais tempo de CPU que os de fundo.", false, true),
         new("DynamicTick", "Desativar dynamic tick", "O relógio do sistema passa a bater em intervalo fixo. Só vale depois de reiniciar.", false, true)
     };
@@ -106,7 +105,6 @@ public sealed class CustomizationController
                 "TaskView" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, ExplorerAdvancedPath, "ShowTaskViewButton", 1) == 1, true, "ShowTaskViewButton lido de Explorer\\Advanced; ausência usa o padrão ativo."),
                 "Spotlight" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, ContentDeliveryManagerPath, "RotatingLockScreenEnabled", 1) == 0 && RegistryService.ReadDwordOrDefault(Registry.CurrentUser, ContentDeliveryManagerPath, "SubscribedContent-338387Enabled", 1) == 0, true, "ContentDeliveryManager lido de HKCU; ausência usa o padrão ativo."),
                 "MmcssGaming" => Status(option, RegistryService.ReadDword(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness") == 0, true, "MMCSS SystemResponsiveness lido de HKLM."),
-                "KernelMemoryPaging" => Status(option, RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "DisablePagingExecutive") == 1, true, "DisablePagingExecutive lido de HKLM."),
                 "Win32PrioritySeparation" => Status(option, RegistryService.ReadDword(Registry.LocalMachine, PriorityControlPath, "Win32PrioritySeparation") == 38, RegistryService.ValueExists(Registry.LocalMachine, PriorityControlPath, "Win32PrioritySeparation"), "Win32PrioritySeparation lido de HKLM."),
                 "DynamicTick" => ReadDynamicTick(option),
                 "VisualEffects" => Status(option, RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects", "VisualFXSetting") == 2, true, "VisualFXSetting lido de HKCU."),
@@ -137,7 +135,7 @@ public sealed class CustomizationController
             if (before.Available && before.Enabled == enabled && key != "ContextMenuDelay")
                 return new CustomizationResult(true, before, Confirmed(option, before.Enabled));
 
-            if (key is ("WindowsTelemetry" or "MmcssGaming" or "KernelMemoryPaging" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("O Aetheris não está aberto como administrador.");
+            if (key is ("WindowsTelemetry" or "MmcssGaming" or "FastStartup" or "NagleAlgorithm" or "Win32PrioritySeparation" or "DynamicTick") && !IsAdministrator()) throw new UnauthorizedAccessException("O Aetheris não está aberto como administrador.");
             switch (key)
             {
                 case "SecurityNotifications":
@@ -181,11 +179,8 @@ public sealed class CustomizationController
                     ApplySpotlight(enabled);
                     break;
                 case "MmcssGaming":
-                    RegistryService.SetDwordOrThrow(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex", enabled ? unchecked((int)0xFFFFFFFF) : 10);
+                    // O limite de rede durante áudio e vídeo (NetworkThrottlingIndex) é da tela Rede.
                     RegistryService.SetDwordOrThrow(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness", enabled ? 0 : 20);
-                    break;
-                case "KernelMemoryPaging":
-                    RegistryService.SetDwordOrThrow(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "DisablePagingExecutive", enabled ? 1 : 0);
                     break;
                 case "Win32PrioritySeparation":
                     RegistryService.SetDwordOrThrow(Registry.LocalMachine, PriorityControlPath, "Win32PrioritySeparation", enabled ? 38 : 2);

@@ -38,7 +38,7 @@ public partial class MainWindow
 
         _optimizationSections["Personalization"] = BuildCustomizationSection("Personalization", "Barra de tarefas, menu Iniciar e efeitos do Windows. Cada interruptor aplica na hora.", CustomizationController.PersonalizationOptions);
         _optimizationSections["Privacy"] = BuildCustomizationSection("Privacy", "O que o Windows coleta e compartilha deste PC. Cada interruptor aplica na hora.", CustomizationController.PrivacyOptions);
-        _optimizationSections["Tweaks"] = BuildCustomizationSection("Tweaks", "Agendador, memória e relógio do sistema. Mexa só se souber o que cada ajuste faz.", CustomizationController.TweaksOptions);
+        _optimizationSections["Tweaks"] = BuildCustomizationSection("Tweaks", "Agendador e relógio do sistema. Mexa só se souber o que cada ajuste faz.", CustomizationController.TweaksOptions);
         _optimizationSections["Energy"] = BuildEnergySection();
         _optimizationSections["Cleanup"] = BuildCleanupSection();
         foreach (var section in _optimizationSections.Values)

@@ -369,7 +369,7 @@
                                     <dlrow:LucideIcon Icon="Cpu" Width="18" Height="18" StrokeWidth="1.6" Foreground="{StaticResource ThemeTextMid}" HorizontalAlignment="Left" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Margin="0,0,28,0" VerticalAlignment="Center">
                                         <TextBlock Text="Processador" FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" />
-                                        <TextBlock Text="Energia, núcleos e prioridade de processos." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
+                                        <TextBlock Text="Núcleos ociosos, plano de energia e economia de processos." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                         <TextBlock x:Name="ComponentsCpuNameText" Text="Lendo" FontSize="12.5" Foreground="{StaticResource ThemeTextMid}" TextTrimming="CharacterEllipsis" />
@@ -425,7 +425,7 @@
                                     <dlrow:LucideIcon Icon="Mouse" Width="18" Height="18" StrokeWidth="1.6" Foreground="{StaticResource ThemeTextMid}" HorizontalAlignment="Left" VerticalAlignment="Center" />
                                     <StackPanel Grid.Column="1" Margin="0,0,28,0" VerticalAlignment="Center">
                                         <TextBlock Text="Entrada" FontSize="13.5" Foreground="{StaticResource ThemeTextStrong}" />
-                                        <TextBlock Text="Aceleração do mouse, repetição de teclas e portas USB." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
+                                        <TextBlock Text="Velocidade do ponteiro, repetição de teclas e portas USB." Style="{StaticResource SmallLabel}" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Grid>
                             </Button>
@@ -973,22 +973,11 @@
                     <StackPanel Margin="0,0,0,22">
                         <Button Content="Componentes" AutomationProperties.Name="Voltar para Componentes" Tag="ComponentsPage" Style="{StaticResource BackButton}" Margin="0,0,0,14" Click="ComponentSubnav_Click" />
                         <TextBlock Text="Entrada" Style="{StaticResource PageTitle}" />
-                        <TextBlock Text="O que o Windows faz com o mouse e o teclado antes de entregar ao jogo. Nada é gravado até você aplicar." Style="{StaticResource PageLead}" />
+                        <TextBlock Text="O que o Windows faz com o mouse e o teclado antes de entregar ao jogo. A aceleração do mouse fica em Otimizações. Nada é gravado até você aplicar." Style="{StaticResource PageLead}" />
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" Style="{StaticResource PageScroll}">
                         <StackPanel Margin="12,0,22,16">
                             <TextBlock Text="Mouse" Style="{StaticResource SectionTitle}" Margin="0,0,0,4" />
-                            <dlrow:OptionRow>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource RowTitle}"><Run Text="Desativar aceleração do mouse" /><Run Text="&#x2003;Recomendado" Style="{StaticResource RowSignalMid}" /></TextBlock>
-                                        <TextBlock Text="O ponteiro percorre sempre a mesma distância para o mesmo movimento da mão." Style="{StaticResource RowDetail}" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="MouseAccelerationState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
-                                    <ToggleButton x:Name="MouseAccelerationToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Desativar aceleração do mouse" Checked="HardwareToggle_Changed" Unchecked="HardwareToggle_Changed" />
-                                </Grid>
-                            </dlrow:OptionRow>
                             <dlrow:OptionRow>
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -1009,17 +998,6 @@
                                     </StackPanel>
                                     <TextBlock x:Name="MouseUsbSuspendState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
                                     <ToggleButton x:Name="MouseUsbSuspendToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Impedir a suspensão de portas USB" Checked="HardwareToggle_Changed" Unchecked="HardwareToggle_Changed" />
-                                </Grid>
-                            </dlrow:OptionRow>
-                            <dlrow:OptionRow>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource RowTitle}"><Run Text="Priorizar as interrupções IRQ 8 e IRQ 12" /><Run Text="&#x2003;Requer reinício" Style="{StaticResource RowSignal}" /></TextBlock>
-                                        <TextBlock Text="Relógio do sistema e porta PS/2. Não muda nada para mouse USB." Style="{StaticResource RowDetail}" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="MouseIrqState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
-                                    <ToggleButton x:Name="MouseIrqToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Priorizar as interrupções IRQ 8 e IRQ 12" Checked="HardwareToggle_Changed" Unchecked="HardwareToggle_Changed" />
                                 </Grid>
                             </dlrow:OptionRow>
                             <TextBlock Text="Teclado" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
@@ -1074,7 +1052,7 @@
                     <StackPanel Margin="0,0,0,22">
                         <Button Content="Componentes" AutomationProperties.Name="Voltar para Componentes" Tag="ComponentsPage" Style="{StaticResource BackButton}" Margin="0,0,0,14" Click="ComponentSubnav_Click" />
                         <TextBlock Text="Processador" Style="{StaticResource PageTitle}" />
-                        <TextBlock Text="Energia, núcleos e prioridade de processos. Nada é gravado até você aplicar." Style="{StaticResource PageLead}" />
+                        <TextBlock Text="Quanto o Windows economiza energia no processador. A prioridade dos programas e os apps em segundo plano ficam em Otimizações. Nada é gravado até você aplicar." Style="{StaticResource PageLead}" />
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" Style="{StaticResource PageScroll}">
                         <StackPanel Margin="12,0,22,16">
@@ -1110,40 +1088,6 @@
                                     </StackPanel>
                                     <TextBlock x:Name="ProcessorPowerThrottleState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
                                     <ToggleButton x:Name="ProcessorPowerThrottleToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Desativar a economia de energia de processos" Checked="HardwareToggle_Changed" Unchecked="HardwareToggle_Changed" />
-                                </Grid>
-                            </dlrow:OptionRow>
-                            <TextBlock Text="Prioridade" Style="{StaticResource SectionTitle}" Margin="0,34,0,4" />
-                            <dlrow:OptionRow>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Priorizar jogos no agendador multimídia" Style="{StaticResource RowTitle}" />
-                                        <TextBlock Text="O Windows deixa de reservar parte da CPU para tarefas de fundo enquanto há áudio ou vídeo tocando." Style="{StaticResource RowDetail}" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="ProcessorMmcssState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
-                                    <ToggleButton x:Name="ProcessorMmcssToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Priorizar jogos no agendador multimídia" Checked="HardwareToggle_Changed" Unchecked="HardwareToggle_Changed" />
-                                </Grid>
-                            </dlrow:OptionRow>
-                            <dlrow:OptionRow>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource RowTitle}"><Run Text="Priorizar o programa em primeiro plano" /><Run Text="&#x2003;Requer reinício" Style="{StaticResource RowSignal}" /></TextBlock>
-                                        <TextBlock Text="O jogo ou aplicativo em foco recebe mais tempo de CPU que os de fundo." Style="{StaticResource RowDetail}" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="ProcessorPriorityState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
-                                    <ToggleButton x:Name="ProcessorPriorityToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Priorizar o programa em primeiro plano" Checked="HardwareToggle_Changed" Unchecked="HardwareToggle_Changed" />
-                                </Grid>
-                            </dlrow:OptionRow>
-                            <dlrow:OptionRow>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Impedir apps em segundo plano" Style="{StaticResource RowTitle}" />
-                                        <TextBlock Text="Aplicativos da Microsoft Store param de rodar quando estão fechados." Style="{StaticResource RowDetail}" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="ProcessorBackgroundState" Grid.Column="1" Text="Verificando" Style="{StaticResource RowState}" />
-                                    <ToggleButton x:Name="ProcessorBackgroundToggle" Grid.Column="2" Style="{StaticResource GameToggleSmall}" VerticalAlignment="Center" AutomationProperties.Name="Impedir apps em segundo plano" Checked="HardwareToggle_Changed" Unchecked="HardwareToggle_Changed" />
                                 </Grid>
                             </dlrow:OptionRow>
                         </StackPanel>

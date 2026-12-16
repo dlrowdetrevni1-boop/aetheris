@@ -6,12 +6,8 @@ namespace DlrowOptimizer;
 
 /// <summary>Estado dos ajustes avançados de hardware.</summary>
 public sealed record AdvancedHardwareState(
-    bool Mmcss,
-    bool DisableBackgroundApps,
     bool UltimatePerformance,
-    bool GamePriority,
-    bool PowerThrottlingOff,
-    bool Hags);
+    bool PowerThrottlingOff);
 
 /// <summary>Resultado de um ajuste avançado de hardware.</summary>
 public sealed record AdvancedHardwareActionResult(bool Success, string Message);
@@ -37,11 +33,7 @@ public sealed class AdvancedHardwareService
 
     private static AdvancedHardwareState Read()
     {
-        var mmcss = RegistryService.ReadDword(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness") == 0;
-        var background = RegistryService.ReadDword(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled") == 1;
-        var priority = RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation") == 38;
         var power = RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff") == 1;
-        var hags = RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode") == 2;
         // O nome "Desempenho Máximo" é ambíguo no Windows localizado e pode ser um plano customizado.
         // Identificamos o plano oficial pelo GUID ou pelo GUID que o próprio Aetheris criou.
         var activeScheme = ProcessRunner.RunCommand("powercfg.exe", "/getactivescheme", timeoutMs: 3000).Combined;
@@ -51,7 +43,7 @@ public sealed class AdvancedHardwareService
             || (!string.IsNullOrWhiteSpace(managedGuid) && activeGuid?.Equals(managedGuid, StringComparison.OrdinalIgnoreCase) == true)
             || activeScheme.Contains("Ultimate Performance", StringComparison.OrdinalIgnoreCase);
 
-        return new AdvancedHardwareState(mmcss, background, ultimate, priority, power, hags);
+        return new AdvancedHardwareState(ultimate, power);
     }
 
     private static AdvancedHardwareActionResult Apply(string id, bool enabled)
@@ -60,20 +52,12 @@ public sealed class AdvancedHardwareService
         {
             var current = id switch
             {
-                "Mmcss" => RegistryService.ReadDword(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness"),
-                "DisableBackgroundApps" => RegistryService.ReadDword(Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled"),
-                "GamePriority" => RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation"),
                 "PowerThrottling" => RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff"),
-                "Hags" => RegistryService.ReadDword(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode"),
                 _ => null
             };
             var expected = id switch
             {
-                "Mmcss" => enabled ? 0u : 20u,
-                "DisableBackgroundApps" => enabled ? 1u : 0u,
-                "GamePriority" => enabled ? 38u : 2u,
                 "PowerThrottling" => enabled ? 1u : 0u,
-                "Hags" => enabled ? 2u : 1u,
                 _ => uint.MaxValue
             };
             if (current.HasValue && current.Value == expected)
@@ -81,33 +65,12 @@ public sealed class AdvancedHardwareService
 
             return id switch
             {
-                "Mmcss" => SetDword(
-                    @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
-                    "SystemResponsiveness",
-                    enabled ? 0 : 20,
-                    "MMCSS SystemResponsiveness atualizado."),
-                "DisableBackgroundApps" => SetDword(
-                    @"SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications",
-                    "GlobalUserDisabled",
-                    enabled ? 1 : 0,
-                    "Execução de apps em segundo plano atualizada."),
-                "GamePriority" => SetDword(
-                    @"SYSTEM\CurrentControlSet\Control\PriorityControl",
-                    "Win32PrioritySeparation",
-                    enabled ? 38 : 2,
-                    "Win32PrioritySeparation atualizado."),
                 "PowerThrottling" => SetDword(
                     @"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling",
                     "PowerThrottlingOff",
                     enabled ? 1 : 0,
                     "Power Throttling atualizado."),
-                "Hags" => SetDword(
-                    @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-                    "HwSchMode",
-                    enabled ? 2 : 1,
-                    "HAGS atualizado; o Windows pode exigir reinicialização."),
                 "UltimatePerformance" => SetUltimate(enabled),
-                "CStates" => new(false, "C-States dependem do firmware/BIOS e não foram forçados por chave de driver."),
                 _ => new(false, "Ajuste avançado não reconhecido.")
             };
         }
