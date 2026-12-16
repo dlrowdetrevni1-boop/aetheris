@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -6,7 +7,11 @@ using Microsoft.Win32;
 namespace DlrowOptimizer;
 
 public sealed record CustomizationOption(string Key, string Title, string Detail, bool IsSecurity, bool IsSupported);
-public sealed record CustomizationStatus(string Key, bool Enabled, bool Available, string Detail);
+/// <summary>
+/// O estado de um ajuste lido do Windows. <paramref name="Value"/> só existe nos ajustes que são um
+/// número e não um liga e desliga: hoje, o atraso dos menus em milissegundos.
+/// </summary>
+public sealed record CustomizationStatus(string Key, bool Enabled, bool Available, string Detail, int? Value = null);
 public sealed record CustomizationResult(bool Success, CustomizationStatus Status, string Message);
 
 /// <summary>Controla as opções de personalização expostas pela interface.</summary>
@@ -30,6 +35,11 @@ public sealed class CustomizationController
     private const string TcpAckFrequencyValue = "TcpAckFrequency";
     private const string TcpNoDelayValue = "TCPNoDelay";
     private const string PriorityControlPath = @"SYSTEM\CurrentControlSet\Control\PriorityControl";
+    private const string DesktopPath = @"Control Panel\Desktop";
+    private const string MenuDelayValue = "MenuShowDelay";
+
+    /// <summary>O atraso que o Windows usa quando o valor não está no Registro.</summary>
+    public const int DefaultMenuDelay = 400;
 
     // O título diz o que acontece ao ligar o interruptor; o detalhe, o que muda para quem usa o PC.
     // A chave de Registro ou o serviço lido aparece no estado devolvido por ReadCore.
@@ -97,7 +107,7 @@ public sealed class CustomizationController
                 "Transparency" => Status(option, RegistryService.ReadDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency") == 0, true, "EnableTransparency lido de HKCU."),
                 "WebSearch" => Status(option, RegistryService.ReadDwordOrDefault(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 1) == 0, true, "BingSearchEnabled lido de HKCU; valor ausente usa o padrão do Windows."),
                 "RecentItems" => Status(option, RegistryService.ReadString(Registry.CurrentUser, ExplorerAdvancedPath, "Start_TrackDocs") != "0", true, "Start_TrackDocs lido de Explorer\\Advanced."),
-                "ContextMenuDelay" => Status(option, RegistryService.ReadString(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay") == "0", true, "MenuShowDelay lido de HKCU."),
+                "ContextMenuDelay" => ReadMenuDelay(option),
                 _ => new CustomizationStatus(option.Key, false, option.IsSupported, option.Detail + (option.IsSupported ? " Estado não exposto nesta edição." : " Não suportado com segurança."))
             };
         }
@@ -191,7 +201,7 @@ public sealed class CustomizationController
                     RegistryService.SetDwordOrThrow(Registry.CurrentUser, ExplorerAdvancedPath, "Start_TrackDocs", enabled ? 1 : 0);
                     break;
                 case "ContextMenuDelay":
-                    RegistryService.SetStringOrThrow(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay", Math.Max(0, contextMenuDelay ?? (enabled ? 0 : 400)).ToString());
+                    RegistryService.SetStringOrThrow(Registry.CurrentUser, DesktopPath, MenuDelayValue, Math.Max(0, contextMenuDelay ?? (enabled ? 0 : DefaultMenuDelay)).ToString(CultureInfo.InvariantCulture));
                     break;
                 default:
                     return Result(key, false, false, false, "Nenhuma alteração foi feita.");
@@ -203,8 +213,8 @@ public sealed class CustomizationController
 
             if (key.Equals("ContextMenuDelay", StringComparison.OrdinalIgnoreCase))
             {
-                var expectedDelay = Math.Max(0, contextMenuDelay ?? (enabled ? 0 : 400)).ToString();
-                var actualDelay = RegistryService.ReadString(Registry.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay");
+                var expectedDelay = Math.Max(0, contextMenuDelay ?? (enabled ? 0 : DefaultMenuDelay)).ToString(CultureInfo.InvariantCulture);
+                var actualDelay = RegistryService.ReadString(Registry.CurrentUser, DesktopPath, MenuDelayValue);
                 return string.Equals(actualDelay, expectedDelay, StringComparison.Ordinal)
                     ? new CustomizationResult(true, status, $"{option.Title}: {expectedDelay} ms, confirmado pelo Windows.")
                     : new CustomizationResult(false, status, $"O valor pedido, {expectedDelay} ms, não ficou gravado. O Windows mostra {(actualDelay is null ? "nenhum valor" : actualDelay + " ms")}.");
@@ -374,6 +384,19 @@ public sealed class CustomizationController
     {
         if (result.Success) return;
         throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error) ? result.Output.Trim() : result.Error.Trim());
+    }
+
+    /// <summary>
+    /// O atraso dos menus em vigor. Sem o valor no Registro vale o padrão do Windows; um valor que
+    /// não é um número fica sem leitura, para a tela não afirmar um tempo que ninguém leu.
+    /// </summary>
+    private static CustomizationStatus ReadMenuDelay(CustomizationOption option)
+    {
+        var text = RegistryService.ReadString(Registry.CurrentUser, DesktopPath, MenuDelayValue);
+        int? delay = text is null
+            ? DefaultMenuDelay
+            : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+        return Status(option, delay == 0, true, "MenuShowDelay lido de HKCU.") with { Value = delay };
     }
 
     /// <summary>A frase de um ajuste que ficou como pedido, com a palavra de estado que a linha mostra na tela.</summary>

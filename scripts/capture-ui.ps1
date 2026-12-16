@@ -23,7 +23,8 @@
     Aplica de verdade dois ajustes da aba Essenciais de Otimizações, a aceleração do mouse e as
     notificações de aplicativos, pelo botão de aplicar em lote, e desfaz cada um em seguida no
     próprio interruptor. Os dois moram no Registro do usuário; desfazer grava o padrão do Windows,
-    não o valor que havia antes. Feito para a máquina descartável do CI.
+    não o valor que havia antes. Também troca o atraso dos menus, no Registro e pelo seletor de
+    Personalização, e devolve o valor que havia. Feito para a máquina descartável do CI.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -335,6 +336,49 @@ function Switch-Toggle([string]$Step) {
 function Select-Step([string]$Step) {
     $element = Find-Step $Step
     if (-not $element) { throw "Elemento não encontrado: $Step" }
+    $element.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}
+
+function Find-Combo([string]$Name) {
+    $byName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $isCombo = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
+    return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition($byName, $isCombo)))
+}
+
+# O texto que um seletor mostra como escolhido; vazio quando nada está escolhido.
+function Read-Combo($Combo) {
+    $selected = $Combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+    if (-not $selected -or $selected.Count -eq 0) { return '' }
+    return $selected[0].Current.Name
+}
+
+function Wait-Combo($Combo, [string]$Expected, [int]$TimeoutSeconds) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        $shown = Read-Combo $Combo
+        if ($shown -ceq $Expected) { return }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    throw "O seletor '$($Combo.Current.Name)' mostra '$shown'; esperado '$Expected'."
+}
+
+# Escolhe um item de um seletor. O WPF só põe os itens na árvore de automação, e só deixa
+# escolher um deles, depois de a lista ter montado as linhas: abre a lista, espera o item
+# aparecer e fecha. A escolha é feita com ela fechada, como a de quem usa as setas.
+function Select-ComboItem($Combo, [string]$Item) {
+    $list = $Combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $byName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Item)
+    $isItem = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $condition = New-Object System.Windows.Automation.AndCondition($byName, $isItem)
+    $list.Expand()
+    $deadline = (Get-Date).AddSeconds(5)
+    do {
+        Start-Sleep -Milliseconds 250
+        $element = $Combo.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    } while (-not $element -and (Get-Date) -lt $deadline)
+    $list.Collapse()
+    Start-Sleep -Milliseconds 300
+    if (-not $element) { throw "O seletor '$($Combo.Current.Name)' não tem o item '$Item'." }
     $element.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
 }
 
@@ -806,6 +850,37 @@ try {
             }
         }
         catch { Add-Failure 'otimizacoes-aplicar' $_ }
+
+        # O atraso dos menus é um número, não um interruptor. O seletor precisa mostrar o que o
+        # Windows tem, mesmo um valor fora das quatro opções, e uma escolha é gravada e confirmada.
+        $desktopKey = 'HKCU:\Control Panel\Desktop'
+        $delayBefore = (Get-ItemProperty $desktopKey).MenuShowDelay
+        try {
+            Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '250'
+            # Abrir a aba relê o Windows.
+            Open-Step 'Início' 600
+            Open-Step 'Otimizações' 1500
+            Open-Step 'Personalização' 800
+            $combo = Find-Combo 'Atraso dos menus'
+            if (-not $combo) { throw 'Seletor do atraso dos menus não encontrado.' }
+            Wait-Combo $combo '250 ms' 20
+            # A linha é a última da aba.
+            Scroll-ToEnd 'OptimizationExtendedScrollViewer'
+            Save-Capture '05l-otimizacoes-atraso-lido'
+            Select-ComboItem $combo '100 ms'
+            Wait-Text 'StatusText' 'Atraso dos menus: 100 ms, confirmado pelo Windows.'
+            $written = (Get-ItemProperty $desktopKey).MenuShowDelay
+            Write-Host "Atraso dos menus: havia '$delayBefore' no Registro; posto em 250, o seletor mostrou 250 ms; escolhido 100 ms, o Registro ficou com '$written'."
+            if ($written -ne '100') { throw "A tela confirmou 100 ms, e MenuShowDelay está em '$written'." }
+            Wait-Combo $combo '100 ms' 10
+            Save-Capture '05m-otimizacoes-atraso-gravado'
+        }
+        catch { Add-Failure 'atraso-dos-menus' $_ }
+        finally {
+            # O valor de antes volta pelo Registro, aconteça o que acontecer acima.
+            if ($null -eq $delayBefore) { Remove-ItemProperty $desktopKey -Name MenuShowDelay -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty $desktopKey -Name MenuShowDelay -Value $delayBefore }
+        }
     }
 
     # Filtro de uma lista longa: o texto digitado precisa aparecer no campo e reduzir a lista.

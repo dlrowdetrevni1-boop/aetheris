@@ -176,11 +176,7 @@ public partial class MainWindow
     {
         var selector = new ComboBox { Width = 120, Tag = option.Key };
         AutomationProperties.SetName(selector, option.Title);
-        foreach (var value in new[] { "0 ms", "100 ms", "200 ms", "400 ms" })
-        {
-            selector.Items.Add(value);
-        }
-        selector.SelectedIndex = 0;
+        foreach (var value in MenuDelayChoices) selector.Items.Add(MenuDelayLabel(value));
         selector.SelectionChanged += ContextMenuDelay_Changed;
 
         var row = CreateOptionRow(option.Title, option.Detail, selector, out var title, out var state);
@@ -194,6 +190,29 @@ public partial class MainWindow
 
     private ComboBox? _contextMenuDelaySelector;
 
+    private static readonly int[] MenuDelayChoices = { 0, 100, 200, 400 };
+
+    private static string MenuDelayLabel(int milliseconds) => $"{milliseconds} ms";
+
+    /// <summary>
+    /// Põe no seletor o atraso que o Windows tem. Um valor fora das quatro opções entra na lista,
+    /// para o seletor não afirmar outro; sem leitura, nada fica escolhido. Quem chama segura
+    /// <see cref="_synchronizingCustomizationUi"/>, porque a troca não é uma escolha da pessoa.
+    /// </summary>
+    private void ShowMenuDelay(int? delay)
+    {
+        if (_contextMenuDelaySelector is not { } selector) return;
+        var values = delay is { } current && !MenuDelayChoices.Contains(current)
+            ? MenuDelayChoices.Append(current).Order().ToArray()
+            : MenuDelayChoices;
+        if (!values.Select(MenuDelayLabel).SequenceEqual(selector.Items.Cast<string>()))
+        {
+            selector.Items.Clear();
+            foreach (var value in values) selector.Items.Add(MenuDelayLabel(value));
+        }
+        selector.SelectedIndex = delay is { } shown ? Array.IndexOf(values, shown) : -1;
+    }
+
     private async void ContextMenuDelay_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_synchronizingCustomizationUi || sender is not ComboBox selector || selector.SelectedItem is not string value || !_customizationStatuses.TryGetValue("ContextMenuDelay", out var previous)) return;
@@ -204,20 +223,24 @@ public partial class MainWindow
             var result = await _customizationController.ApplyAsync("ContextMenuDelay", delay == 0, delay);
             if (!result.Success)
             {
+                // O seletor volta ao que o Windows tem: o valor relido depois da falha, ou o de antes quando não houve releitura.
                 _synchronizingCustomizationUi = true;
-                selector.SelectedIndex = previous.Enabled ? 0 : 3;
+                ShowMenuDelay(result.Status.Value ?? previous.Value);
                 _synchronizingCustomizationUi = false;
                 Notify($"O atraso dos menus não mudou. {result.Message}", failed: true);
                 return;
             }
             _customizationStatuses = new Dictionary<string, CustomizationStatus>(_customizationStatuses, StringComparer.OrdinalIgnoreCase) { ["ContextMenuDelay"] = result.Status };
+            _synchronizingCustomizationUi = true;
+            ShowMenuDelay(result.Status.Value);
+            _synchronizingCustomizationUi = false;
             UpdateHomeHeadline();
             Notify(result.Message);
         }
         catch (Exception exception)
         {
             _synchronizingCustomizationUi = true;
-            selector.SelectedIndex = previous.Enabled ? 0 : 3;
+            ShowMenuDelay(previous.Value);
             _synchronizingCustomizationUi = false;
             Notify($"O atraso dos menus não mudou. {exception.Message}", failed: true);
         }
@@ -251,7 +274,7 @@ public partial class MainWindow
             }
             if (_contextMenuDelaySelector is not null && _customizationStatuses.TryGetValue("ContextMenuDelay", out var menuDelay))
             {
-                _contextMenuDelaySelector.SelectedIndex = menuDelay.Enabled ? 0 : 3;
+                ShowMenuDelay(menuDelay.Value);
                 _contextMenuDelaySelector.IsEnabled = menuDelay.Available;
                 _contextMenuDelaySelector.ToolTip = menuDelay.Detail;
             }
