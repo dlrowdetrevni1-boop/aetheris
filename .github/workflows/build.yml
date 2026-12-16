@@ -34,6 +34,13 @@ jobs:
         shell: pwsh
         run: dotnet run --project tests/TelemetryFailureTests/TelemetryFailureTests.csproj -c Release
 
+      # Runs real console programs through the pseudoconsole on this machine: output arrives while
+      # the process runs, in-place repaints resolve to the last value, cancelling ends the process,
+      # and sfc.exe, chkdsk.exe and DISM report a percentage while they scan (stopped right after).
+      - name: Console capture tests
+        shell: pwsh
+        run: dotnet run --project tests/ConsoleCaptureTests/ConsoleCaptureTests.csproj -c Release
+
       # These are not executed here (the UI smoke test needs the published app and an
       # interactive desktop), but they must keep compiling.
       - name: Compile UI automation tests and setup bootstrapper

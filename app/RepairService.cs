@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace DlrowOptimizer;
 
@@ -17,8 +16,12 @@ public sealed record RepairResult(bool Success, int ExitCode, string Message);
 /// e as redefinições do Windows Update, da Microsoft Store e do spooler de impressão.
 ///
 /// Regras:
-/// * o <see cref="CancellationToken"/> encerra o processo e os filhos dele pelo ProcessRunner;
-/// * o <c>sfc.exe</c> escreve em UTF-16LE e o DISM e o CHKDSK no code page OEM do console;
+/// * SFC, DISM e CHKDSK rodam ligados a um pseudoconsole, porque o <c>sfc.exe</c> só informa a
+///   porcentagem quando escreve num console. Onde o pseudoconsole não existe (antes do
+///   Windows 10 1809) a saída é lida por pipe: aí o <c>sfc.exe</c> escreve em UTF-16LE, e o
+///   DISM e o CHKDSK no code page OEM do console;
+/// * as ferramentas são chamadas pelo caminho completo em System32, e não pelo nome;
+/// * o <see cref="CancellationToken"/> encerra o processo e os filhos dele;
 /// * o veredito vem do código de saída. A frase mostrada é a que a ferramenta imprimiu, no
 ///   idioma do Windows, e não uma tradução adivinhada a partir de trechos do texto.
 /// </summary>
@@ -134,6 +137,7 @@ public sealed class RepairService
     private static RepairResult NeedsAdministrator() =>
         new(false, -1, "Este reparo precisa do Aetheris aberto como administrador.");
 
+    /// <param name="encoding">Como a ferramenta codifica a saída quando lida por pipe.</param>
     private static async Task<RepairResult> RunToolAsync(
         string fileName,
         string arguments,
@@ -146,15 +150,17 @@ public sealed class RepairService
         if (!ProcessRunner.IsAdministrator()) return NeedsAdministrator();
 
         progress.Report(new RepairProgressUpdate($"Iniciando o {label}", null));
-        var tracker = new ProgressTracker(progress);
+        var tracker = new RepairProgressTracker(progress);
+        var path = Path.Combine(Environment.SystemDirectory, fileName);
 
-        var result = await ProcessRunner.RunStreamingAsync(
-            fileName,
-            arguments,
-            tracker.Report,
-            timeoutMs: Timeout.Infinite,
-            encoding: encoding,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var result = await PseudoConsoleRunner.RunAsync(path, arguments, tracker.ReportScreen, cancellationToken).ConfigureAwait(false)
+            ?? await ProcessRunner.RunStreamingAsync(
+                path,
+                arguments,
+                tracker.ReportLine,
+                timeoutMs: Timeout.Infinite,
+                encoding: encoding,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (!result.Started)
             return new RepairResult(false, -1, $"O Windows não iniciou o {label}.");
@@ -183,89 +189,4 @@ public sealed class RepairService
     /// <summary>Códigos HRESULT (negativos como inteiro) saem em hexadecimal, como o Windows os documenta.</summary>
     private static string FormatExitCode(int exitCode) =>
         exitCode < 0 ? $"0x{exitCode:X8}" : exitCode.ToString(CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// Lê cada linha do processo: as que trazem porcentagem movem a barra, as demais viram a
-    /// mensagem do momento. É thread-safe porque stdout e stderr chegam em threads diferentes.
-    /// </summary>
-    private sealed class ProgressTracker(IProgress<RepairProgressUpdate> progress)
-    {
-        // Cobre "23%", "[  45,2% ]" e "[==== 45.2% ]".
-        private static readonly Regex PercentPattern = new(
-            @"(?<!\d)(\d{1,3}(?:[.,]\d+)?)\s*%",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-        private const int SummaryMaxLength = 260;
-
-        private readonly object _gate = new();
-        private readonly StringBuilder _afterProgress = new();
-        private double _lastPercent;
-        private int _lastReported = -1;
-        private bool _sawPercent;
-
-        /// <summary>
-        /// A primeira frase que a ferramenta escreveu depois da última linha de andamento: é o
-        /// veredito dela. Nulo quando ela terminou sem informar andamento, porque aí o que há
-        /// no começo da saída é o cabeçalho, não o resultado.
-        /// </summary>
-        public string? Summary
-        {
-            get
-            {
-                string text;
-                lock (_gate)
-                {
-                    if (!_sawPercent) return null;
-                    text = _afterProgress.ToString().Trim();
-                }
-
-                if (text.Length == 0) return null;
-                var end = text.IndexOf(". ", StringComparison.Ordinal);
-                var sentence = end < 0 ? text : text[..(end + 1)];
-                return sentence.Length <= SummaryMaxLength ? sentence : sentence[..SummaryMaxLength].TrimEnd() + "…";
-            }
-        }
-
-        public void Report(string? line)
-        {
-            if (string.IsNullOrWhiteSpace(line)) return;
-
-            // O sfc.exe repinta a barra na mesma linha com \b.
-            var text = line.Replace("\b", string.Empty).Replace("\r", string.Empty).Trim();
-            if (text.Length == 0) return;
-
-            // O CHKDSK escreve "Estágio: 32%; Total: 11%": o total é a última porcentagem da linha.
-            var matches = PercentPattern.Matches(text);
-            if (matches.Count > 0 &&
-                double.TryParse(matches[^1].Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-            {
-                int whole;
-                lock (_gate)
-                {
-                    // A barra não volta: o DISM recomeça a contagem a cada fase.
-                    _lastPercent = Math.Max(_lastPercent, Math.Clamp(value, 0, 100));
-                    _sawPercent = true;
-                    _afterProgress.Clear();
-
-                    // O CHKDSK escreve várias linhas por segundo; a tela só precisa de um aviso por ponto percentual.
-                    whole = (int)Math.Floor(_lastPercent);
-                    if (whole == _lastReported) return;
-                    _lastReported = whole;
-                }
-
-                progress.Report(new RepairProgressUpdate(DisplayCulture.Format($"{whole}%"), whole));
-                return;
-            }
-
-            bool running;
-            lock (_gate)
-            {
-                running = _sawPercent;
-                if (running) _afterProgress.Append(text).Append(' ');
-            }
-
-            // Depois de 100% as linhas são o resultado, que a tela mostra quando o processo sai.
-            if (!running) progress.Report(new RepairProgressUpdate(text, null));
-        }
-    }
 }
