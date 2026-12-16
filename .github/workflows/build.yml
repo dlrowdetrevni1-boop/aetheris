@@ -50,7 +50,8 @@ jobs:
       # waits. The script then checks, on the real page, detection, launch, priority, the profile
       # written to the config file and its undo, and removes everything it staged.
       # -ApplyOptimizations makes it write two per-user tweaks through the batch button of
-      # Otimizações and undo each through its own switch, checking the registry both times.
+      # Otimizações and undo each through its own switch, checking the registry both times, and
+      # change the menu delay through its selector, putting the previous value back.
       # Without it the script only opens and cancels the confirmation questions.
       - name: Open every page and capture the interface
         shell: pwsh

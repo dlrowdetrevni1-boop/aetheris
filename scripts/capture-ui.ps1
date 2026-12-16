@@ -9,8 +9,9 @@
 
     O roteiro aciona o Aetheris de verdade: pede um ponto de restauração ao Windows, inicia e
     cancela o SFC, reinicia o spooler, religa serviços, cria e remove a tarefa de abrir com o
-    Windows. Sem -ApplyOptimizations não aplica nenhum ajuste de Otimizações: as perguntas de
-    confirmação são canceladas.
+    Windows (pela automação e depois pela barra de espaço) e troca o plano de energia ativo, que
+    volta em seguida. Sem -ApplyOptimizations não aplica nenhum ajuste de Otimizações: as
+    perguntas de confirmação são canceladas.
 
 .PARAMETER StageGames
     Monta jogos de mentira antes de abrir o Aetheris, para a tela Jogos ter o que mostrar numa
@@ -249,12 +250,26 @@ function Scroll-ToEnd([string]$AutomationId) {
     Write-Host "Aviso: a rolagem de $AutomationId não chegou ao fim."
 }
 
-# Registra onde uma área de rolagem está, para dizer em que momento a tela se mexeu sozinha.
+# O elemento com o foco do teclado, como o Windows o informa: tipo, nome e identificador.
+function Get-FocusName {
+    try {
+        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+        if (-not $focused) { return 'nenhum elemento' }
+        $current = $focused.Current
+        $type = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+        $id = if ($current.AutomationId) { " (#$($current.AutomationId))" } else { '' }
+        return "$type '$($current.Name)'$id"
+    }
+    catch { return "sem leitura ($($_.Exception.Message))" }
+}
+
+# Registra onde uma área de rolagem está e quem tem o foco, para dizer em que momento a tela se
+# mexeu sozinha: o WPF rola até o controle que recebe o foco do teclado.
 function Write-ScrollPosition([string]$AutomationId, [string]$Moment) {
     $scroll = Find-Element ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $AutomationId
     if (-not $scroll) { return }
     $pattern = $scroll.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
-    Write-Host ("Rolagem {0} {1}: {2:0.#}%." -f $AutomationId, $Moment, $pattern.Current.VerticalScrollPercent)
+    Write-Host ("Rolagem {0} {1}: {2:0.#}%. Foco: {3}. Na frente: {4}." -f $AutomationId, $Moment, $pattern.Current.VerticalScrollPercent, (Get-FocusName), (Get-FrontName))
 }
 
 # Acompanha um texto da tela e registra cada mudança com o tempo decorrido. Volta quando o texto
@@ -388,6 +403,16 @@ function Select-ListItem([string]$Name) {
     $item = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition($byName, $isItem)))
     if (-not $item) { throw "Item de lista não encontrado: $Name" }
     $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}
+
+# Os planos de energia do Windows: identificador, nome e qual está ativo. O começo da linha muda
+# com o idioma; o identificador, o nome entre parênteses e o asterisco do plano ativo, não.
+function Get-PowerPlans {
+    foreach ($line in (powercfg /list)) {
+        if ($line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})\s+\(([^)]*)\)\s*(\*?)') {
+            [pscustomobject]@{ Guid = $Matches[1].ToLowerInvariant(); Name = $Matches[2].Trim(); Active = $Matches[3] -eq '*' }
+        }
+    }
 }
 
 # O plano de energia ativo, pelo identificador: o nome muda com o idioma do Windows.
@@ -851,31 +876,50 @@ try {
         }
         catch { Add-Failure 'otimizacoes-aplicar' $_ }
 
-        # O atraso dos menus é um número, não um interruptor. O seletor precisa mostrar o que o
-        # Windows tem, mesmo um valor fora das quatro opções, e uma escolha é gravada e confirmada.
         $desktopKey = 'HKCU:\Control Panel\Desktop'
         $delayBefore = (Get-ItemProperty $desktopKey).MenuShowDelay
         try {
-            Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '250'
-            # Abrir a aba relê o Windows.
-            Open-Step 'Início' 600
-            Open-Step 'Otimizações' 1500
-            Open-Step 'Personalização' 800
-            $combo = Find-Combo 'Atraso dos menus'
-            if (-not $combo) { throw 'Seletor do atraso dos menus não encontrado.' }
-            Wait-Combo $combo '250 ms' 20
-            # A linha é a última da aba.
-            Scroll-ToEnd 'OptimizationExtendedScrollViewer'
-            Save-Capture '05l-otimizacoes-atraso-lido'
-            Select-ComboItem $combo '100 ms'
-            Wait-Text 'StatusText' 'Atraso dos menus: 100 ms, confirmado pelo Windows.'
-            $written = (Get-ItemProperty $desktopKey).MenuShowDelay
-            Write-Host "Atraso dos menus: havia '$delayBefore' no Registro; posto em 250, o seletor mostrou 250 ms; escolhido 100 ms, o Registro ficou com '$written'."
-            if ($written -ne '100') { throw "A tela confirmou 100 ms, e MenuShowDelay está em '$written'." }
-            Wait-Combo $combo '100 ms' 10
-            Save-Capture '05m-otimizacoes-atraso-gravado'
+            # O atraso dos menus é um número, não um interruptor. O seletor precisa mostrar o que o
+            # Windows tem, mesmo um valor fora das quatro opções, e uma escolha é gravada e confirmada.
+            try {
+                Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '250'
+                # Abrir a aba relê o Windows.
+                Open-Step 'Início' 600
+                Open-Step 'Otimizações' 1500
+                Open-Step 'Personalização' 800
+                $combo = Find-Combo 'Atraso dos menus'
+                if (-not $combo) { throw 'Seletor do atraso dos menus não encontrado.' }
+                Wait-Combo $combo '250 ms' 20
+                # A linha fica no fim da aba.
+                Scroll-ToEnd 'OptimizationExtendedScrollViewer'
+                Write-ScrollPosition 'OptimizationExtendedScrollViewer' 'antes da captura'
+                Save-Capture '05l-otimizacoes-atraso-lido'
+                Write-ScrollPosition 'OptimizationExtendedScrollViewer' 'depois da captura'
+                Select-ComboItem $combo '100 ms'
+                Wait-Text 'StatusText' 'Atraso dos menus: 100 ms, confirmado pelo Windows.'
+                $written = (Get-ItemProperty $desktopKey).MenuShowDelay
+                Write-Host "Atraso dos menus: havia '$delayBefore' no Registro; posto em 250, o seletor mostrou 250 ms; escolhido 100 ms, o Registro ficou com '$written'."
+                if ($written -ne '100') { throw "A tela confirmou 100 ms, e MenuShowDelay está em '$written'." }
+                Wait-Combo $combo '100 ms' 10
+                Save-Capture '05m-otimizacoes-atraso-gravado'
+            }
+            catch { Add-Failure 'atraso-dos-menus' $_ }
+
+            # Voltar para Otimizações relê a aba que ficou aberta. O valor muda por fora com outra
+            # tela na frente, e a volta pela barra lateral, sem clique na aba, precisa mostrá-lo.
+            try {
+                Open-Step 'Otimizações' 1500
+                Open-Step 'Personalização' 800
+                Open-Step 'Início' 600
+                Set-ItemProperty $desktopKey -Name MenuShowDelay -Value '200'
+                Open-Step 'Otimizações' 1500
+                $combo = Find-Combo 'Atraso dos menus'
+                if (-not $combo) { throw 'A aba Personalização não estava aberta na volta para Otimizações.' }
+                Wait-Combo $combo '200 ms' 20
+                Write-Host 'Otimizações, volta para a tela: o seletor mostrou os 200 ms postos no Registro, sem clique na aba.'
+            }
+            catch { Add-Failure 'otimizacoes-volta' $_ }
         }
-        catch { Add-Failure 'atraso-dos-menus' $_ }
         finally {
             # O valor de antes volta pelo Registro, aconteça o que acontecer acima.
             if ($null -eq $delayBefore) { Remove-ItemProperty $desktopKey -Name MenuShowDelay -ErrorAction SilentlyContinue }
@@ -1017,6 +1061,39 @@ try {
     catch { Add-Failure 'engenharia-pro' $_ }
     finally { Stop-StandIn }
 
+    # Atalho da Engenharia Pro para a aba Energia: a lista de planos precisa ser a daquele momento.
+    # O plano ativo é trocado por fora antes do atalho; uma lista lida antes ofereceria o plano que
+    # já está em uso e não ofereceria o anterior.
+    $planBeforeShortcut = Get-ActivePowerPlan
+    try {
+        $plans = @(Get-PowerPlans)
+        $inUse = $plans | Where-Object Active | Select-Object -First 1
+        $other = $plans | Where-Object { -not $_.Active } | Select-Object -First 1
+        if (-not $inUse -or -not $other) {
+            Write-Host "Atalho para a aba Energia: o Windows listou $($plans.Count) plano(s) de energia; sem um segundo plano não há troca para conferir."
+        }
+        else {
+            Open-Step 'Engenharia Pro' 1500
+            powercfg /setactive $other.Guid
+            if ((Get-ActivePowerPlan) -ne $other.Guid) { throw "O Windows não ativou o plano '$($other.Name)' para o teste." }
+            Open-Step 'Escolher o plano de energia' 1500
+            $deadline = (Get-Date).AddSeconds(15)
+            do {
+                Start-Sleep -Milliseconds 300
+                $offersPrevious = [bool](Find-Step "Usar o plano $($inUse.Name)")
+                $offersCurrent = [bool](Find-Step "Usar o plano $($other.Name)")
+                $fresh = $offersPrevious -and -not $offersCurrent
+            } while (-not $fresh -and (Get-Date) -lt $deadline)
+            Write-Host "Atalho para a aba Energia: plano trocado por fora de '$($inUse.Name)' para '$($other.Name)'. A tela oferece o anterior: $offersPrevious. Oferece o que está em uso: $offersCurrent."
+            if (-not $fresh) { throw "O atalho abriu a aba Energia sem reler os planos: o Windows está em '$($other.Name)', e a tela ainda trata '$($inUse.Name)' como o plano em uso." }
+            Save-Capture '04c-engenharia-pro-atalho-energia'
+        }
+    }
+    catch { Add-Failure 'engenharia-pro-atalho' $_ }
+    finally {
+        if ($planBeforeShortcut) { powercfg /setactive $planBeforeShortcut }
+    }
+
     # Pós-formatação: o fim da lista e a janela que confirma as etapas, fechada sem aplicar nada.
     try {
         Open-Step 'Pós-formatação' 2000
@@ -1056,6 +1133,41 @@ try {
     }
     catch { Add-Failure 'ajustes' $_ }
 
+    # Teclado: o interruptor se desliga enquanto o Agendador de Tarefas trabalha, e o WPF tira o
+    # foco de um controle desligado. Quem usa o teclado precisa continuar no interruptor quando ele
+    # volta. A barra de espaço de verdade liga e desliga "abrir com o Windows"; se o teste parar no
+    # meio, a tarefa sai pelo Agendador.
+    $logonPressed = $false
+    try {
+        Open-Step 'Perfil e ajustes' 2500
+        Watch-Text 'SettingsLogonState' { param($text) $text -in 'Ativado', 'Desativado' } 40
+        $logon = Find-Step '#SettingsLogonToggle'
+        if (-not $logon) { throw 'Interruptor de abrir com o Windows não encontrado.' }
+        $logonState = Read-Text 'SettingsLogonState'
+        if ($logonState -cne 'Desativado') { throw "O teste parte do interruptor desligado, e ele está em '$logonState'." }
+        Set-AppForeground
+        $logon.SetFocus()
+        Start-Sleep -Milliseconds 400
+        if (-not $logon.Current.HasKeyboardFocus) { throw "O interruptor não recebeu o foco do teclado. Foco: $(Get-FocusName). Na frente: $(Get-FrontName)." }
+        foreach ($state in 'Ativado', 'Desativado') {
+            $logonPressed = $true
+            Send-Key 0x20
+            Wait-Text 'SettingsLogonState' $state 60
+            # O foco volta junto com o interruptor; a espera cobre só o intervalo entre as leituras.
+            $deadline = (Get-Date).AddSeconds(5)
+            do {
+                Start-Sleep -Milliseconds 200
+                $kept = $logon.Current.HasKeyboardFocus
+            } while (-not $kept -and (Get-Date) -lt $deadline)
+            Write-Host "Teclado: barra de espaço, interruptor em $state. Foco: $(Get-FocusName)."
+            if (-not $kept) { throw "Depois da barra de espaço o interruptor ficou em $state e o foco do teclado não voltou para ele. Foco: $(Get-FocusName)." }
+        }
+    }
+    catch { Add-Failure 'teclado' $_ }
+    finally {
+        if ($logonPressed) { cmd /c 'schtasks /Delete /TN "Aetheris - Abrir ao entrar" /F >nul 2>&1' }
+    }
+
     # Barra lateral expandida: o ponteiro sobre o trilho abre os rótulos.
     try {
         Open-Step 'Início' 600
@@ -1091,6 +1203,30 @@ try {
         Save-Capture '13a-busca-destino'
     }
     catch { Add-Failure 'barra-lateral-e-busca' $_ }
+
+    # Busca até uma aba: "energia" tem a aba Energia de Otimizações como primeiro resultado, e o
+    # Enter precisa abrir a tela já nela, com os planos lidos do Windows.
+    try {
+        $search = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Pesquisar no painel'
+        if (-not $search) { throw 'Campo de busca não encontrado.' }
+        Set-AppForeground
+        $search.SetFocus()
+        $typed = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $typed.SetValue('energia')
+        Start-Sleep -Milliseconds 1200
+        Send-Key 0x0D
+        # O botão de atualizar os planos só existe na aba Energia; "Em uso" marca o plano ativo na lista lida.
+        $deadline = (Get-Date).AddSeconds(15)
+        do {
+            Start-Sleep -Milliseconds 300
+            $onTab = $typed.Current.Value -eq '' -and [bool](Find-Step 'Atualizar planos de energia')
+            $loaded = $onTab -and [bool](Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Em uso')
+        } while (-not $loaded -and (Get-Date) -lt $deadline)
+        if (-not $onTab) { throw "O Enter em 'energia' não abriu a aba Energia de Otimizações. Campo de busca: '$($typed.Current.Value)'. Na frente: $(Get-FrontName)." }
+        if (-not $loaded) { throw 'A busca abriu a aba Energia, e a lista de planos não mostrou o plano em uso.' }
+        Save-Capture '13b-busca-aba'
+    }
+    catch { Add-Failure 'busca-aba' $_ }
 
     # A consulta ao Agendador falha de propósito no caminho normal. Sem zerar o código, o passo
     # do CI terminaria com ele mesmo quando tudo deu certo.
