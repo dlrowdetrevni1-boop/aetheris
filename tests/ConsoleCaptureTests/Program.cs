@@ -113,7 +113,39 @@ internal static class ConsoleTests
         await run.CheckAsync("SFC informa a porcentagem enquanto verifica", () => ExpectLiveProgress("sfc.exe", "/scannow", 150));
         await run.CheckAsync("CHKDSK informa a porcentagem enquanto verifica", () => ExpectLiveProgress("chkdsk.exe", $"{SystemDrive} /scan", 90));
         await run.CheckAsync("DISM informa a porcentagem enquanto verifica", () => ExpectLiveProgress("DISM.exe", "/Online /Cleanup-Image /ScanHealth", 150));
+
+        // Medida, não teste: interromper o DISM deixa o serviço de reparo do Windows ocupado, e o
+        // SFC iniciado em seguida pode ficar à espera sem escrever nenhuma porcentagem.
+        WriteServicingProcesses("depois de interromper o DISM");
+        var afterDism = await MeasureLiveProgress("sfc.exe", "/scannow", 75);
+        Console.WriteLine($"      medida: SFC logo depois do DISM interrompido: primeira porcentagem aos {Seconds(afterDism.FirstPercent)}");
+        Console.WriteLine($"      tela ao encerrar: {Visible(afterDism.Screen, 700)}");
+        WriteServicingProcesses("no fim da medida");
     }
+
+    /// <summary>Os processos do serviço de reparo do Windows e o tempo de processador de cada um.</summary>
+    private static void WriteServicingProcesses(string moment)
+    {
+        var found = new List<string>();
+        foreach (var name in new[] { "TiWorker", "TrustedInstaller", "DismHost" })
+        {
+            foreach (var process in Process.GetProcessesByName(name))
+            {
+                using (process)
+                {
+                    try { found.Add($"{name} ({process.Id}, {process.TotalProcessorTime.TotalSeconds:0.0} s de processador)"); }
+                    catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+                    {
+                        found.Add($"{name} ({process.Id})");
+                    }
+                }
+            }
+        }
+
+        Console.WriteLine($"      serviço de reparo {moment}: {(found.Count == 0 ? "nenhum processo" : string.Join("; ", found))}");
+    }
+
+    private static string Seconds(TimeSpan? elapsed) => elapsed is null ? "nunca" : $"{elapsed.Value.TotalSeconds:0.0} s";
 
     private static string SystemDrive => Environment.GetEnvironmentVariable("SystemDrive") ?? "C:";
 
@@ -122,6 +154,18 @@ internal static class ConsoleTests
     /// quanto tempo o andamento chegou e o começo do fluxo que o console entregou.
     /// </summary>
     private static async Task ExpectLiveProgress(string tool, string arguments, int limitSeconds)
+    {
+        var measured = await MeasureLiveProgress(tool, arguments, limitSeconds);
+        Console.WriteLine($"      {tool}: primeira porcentagem aos {Seconds(measured.FirstPercent)}; avisos: {string.Join(", ", measured.Percents)}");
+        Console.WriteLine($"      tela ao encerrar: {Visible(measured.Screen, 700)}");
+        Console.WriteLine($"      fluxo do console: {Visible(measured.Stream, 700)}");
+
+        Expect.True(measured.FirstPercent is not null, $"nenhuma porcentagem em {limitSeconds} s");
+    }
+
+    private sealed record LiveProgress(TimeSpan? FirstPercent, IReadOnlyList<string> Percents, string Screen, string Stream);
+
+    private static async Task<LiveProgress> MeasureLiveProgress(string tool, string arguments, int limitSeconds)
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(limitSeconds));
         var updates = new List<RepairProgressUpdate>();
@@ -146,11 +190,7 @@ internal static class ConsoleTests
 
         string head;
         lock (raw) head = raw.ToString();
-        Console.WriteLine($"      {tool}: primeira porcentagem aos {(firstPercent is null ? "nunca" : $"{firstPercent.Value.TotalSeconds:0.0} s")}; avisos: {string.Join(", ", Percents(updates))}");
-        Console.WriteLine($"      tela ao encerrar: {Visible(result.Output, 700)}");
-        Console.WriteLine($"      fluxo do console: {Visible(head, 700)}");
-
-        Expect.True(firstPercent is not null, $"nenhuma porcentagem em {limitSeconds} s");
+        return new LiveProgress(firstPercent, Percents(updates), result.Output, head);
     }
 
     private static async Task<ProcessRunResult> Run(

@@ -140,6 +140,23 @@ function Find-Dialog([string]$Title, [int]$TimeoutSeconds) {
     return $null
 }
 
+# Os processos do serviço de reparo do Windows: com eles ocupados, o SFC espera sem informar andamento.
+function Write-ServicingProcesses([string]$Moment) {
+    $found = Get-Process -Name TiWorker, TrustedInstaller, DismHost -ErrorAction SilentlyContinue |
+        ForEach-Object { '{0} ({1}, {2:0.0} s de processador)' -f $_.ProcessName, $_.Id, $_.CPU }
+    $list = if ($found) { $found -join '; ' } else { 'nenhum processo' }
+    Write-Host "Serviço de reparo ${Moment}: $list"
+}
+
+# As últimas linhas do registro do Aetheris que citam um termo.
+function Write-AppLog([string]$Term, [int]$Last) {
+    $log = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Aetheris\logs') -Filter 'app-*.jsonl' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime | Select-Object -Last 1
+    if (-not $log) { Write-Host 'Aviso: o registro do Aetheris não foi encontrado.'; return }
+    Get-Content $log.FullName -Encoding UTF8 | Where-Object { $_ -like "*$Term*" } | Select-Object -Last $Last |
+        ForEach-Object { Write-Host "  | $_" }
+}
+
 function Save-Capture([string]$Name) {
     if ($process.HasExited) { throw "O Aetheris encerrou antes da captura '$Name' (código $($process.ExitCode))." }
     $bounds = $window.Current.BoundingRectangle
@@ -242,12 +259,15 @@ try {
     # o resultado na própria linha. Enquanto uma tarefa roda, os botões das outras ficam desligados.
     # O SFC demora a escrever a primeira porcentagem; a captura espera por ela, até 60 s.
     Open-Step 'Reparo' 2500
+    Write-ServicingProcesses 'antes do SFC'
     Open-Step '#RepairSfcButton' 300
     Watch-Text 'RepairSfcStatusText' { param($text) $text -match '\d\s*%' } 120
+    Write-ServicingProcesses 'com o SFC em andamento'
     Save-Capture '08a-reparo-andamento'
     $sfc = Find-Step '#RepairSfcButton'
     if ($sfc -and $sfc.Current.Name -like 'Cancelar*') { Invoke-Element $sfc }
     Wait-Enabled '#RepairSpoolerButton' 60
+    Write-AppLog 'SFC encerrado' 1
     Save-Capture '08b-reparo-cancelado'
     Open-Step '#RepairSpoolerButton' 500
     Wait-Enabled '#RepairSfcButton' 150

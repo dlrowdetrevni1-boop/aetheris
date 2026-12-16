@@ -153,14 +153,30 @@ public sealed class RepairService
         var tracker = new RepairProgressTracker(progress);
         var path = Path.Combine(Environment.SystemDirectory, fileName);
 
-        var result = await PseudoConsoleRunner.RunAsync(path, arguments, tracker.ReportScreen, cancellationToken).ConfigureAwait(false)
-            ?? await ProcessRunner.RunStreamingAsync(
+        var reading = "pseudoconsole";
+        var result = await PseudoConsoleRunner.RunAsync(path, arguments, tracker.ReportScreen, cancellationToken).ConfigureAwait(false);
+        if (result is null)
+        {
+            reading = "pipe";
+            result = await ProcessRunner.RunStreamingAsync(
                 path,
                 arguments,
                 tracker.ReportLine,
                 timeoutMs: Timeout.Infinite,
                 encoding: encoding,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        // O que a ferramenta escreveu fica no registro: é o que explica uma verificação que
+        // terminou, ou foi cancelada, sem ter informado andamento.
+        AppLogger.Info($"{label} encerrado", new
+        {
+            leitura = reading,
+            iniciou = result.Started,
+            codigo = result.ExitCode,
+            cancelado = cancellationToken.IsCancellationRequested,
+            saida = Tail(result.Combined)
+        });
 
         if (!result.Started)
             return new RepairResult(false, -1, $"O Windows não iniciou o {label}.");
@@ -168,6 +184,14 @@ public sealed class RepairService
             return new RepairResult(false, -1, $"{label} cancelado antes de terminar.");
 
         return new RepairResult(result.ExitCode == 0, result.ExitCode, describe(label, result.ExitCode, tracker.Summary));
+    }
+
+    /// <summary>O fim da saída de uma ferramenta, no tamanho que cabe numa linha do registro.</summary>
+    private static string Tail(string text)
+    {
+        const int limit = 1500;
+        var trimmed = text.Trim();
+        return trimmed.Length <= limit ? trimmed : trimmed[^limit..];
     }
 
     /// <summary>SFC e DISM: a frase final da própria ferramenta, com o código quando ela falhou.</summary>
