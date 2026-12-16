@@ -942,7 +942,9 @@ try {
     catch { Add-Failure 'debloat-filtro' $_ }
 
     # Rede: o teste de conexão escreve o resultado na própria linha (quatro envios de até 2 s cada);
-    # o fim da tela traz as ferramentas do Windows.
+    # o fim da tela traz as ferramentas do Windows. Acionar o botão pela automação deixa o foco do
+    # teclado nele, e o WPF rola a tela até o controle que recebe o foco: a tela já está rolada
+    # quando o teste começa, e as três linhas de rolagem registram isso.
     try {
         Open-Step 'Rede' 2500
         Write-ScrollPosition 'NetworkScroll' 'ao abrir a tela'
