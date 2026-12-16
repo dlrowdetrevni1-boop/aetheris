@@ -222,6 +222,8 @@ public partial class MainWindow : Window
         }
         else if (pageName == nameof(OptimizationPage))
         {
+            // Abrir a tela mostra o Windows: a seleção que ficou sem aplicar sai antes de a leitura nova começar.
+            DiscardControllerSelection();
             _ = RefreshOptimizationControllerStateAsync();
             // A aba que ficou aberta relê o Windows junto com a tela, como num clique nela.
             OpenOptimizationCategory(_activeOptimizationCategory, animate: false);

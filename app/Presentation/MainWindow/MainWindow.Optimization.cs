@@ -229,12 +229,30 @@ public partial class MainWindow
         ApplyOptimizationControllerButton.IsEnabled = pending.Count > 0;
     }
 
+    /// <summary>
+    /// Desfaz o que estava marcado e não foi aplicado: cada interruptor volta ao último estado lido
+    /// do Windows. É o que abrir a tela faz, na hora, sem esperar a leitura nova. O que a pessoa
+    /// marcar depois disso fica, mesmo com a leitura a caminho.
+    /// </summary>
+    private void DiscardControllerSelection()
+    {
+        // Durante um lote a seleção é o que foi confirmado, e trocar de tela não a desfaz.
+        if (_controllerBatchApplying) return;
+        var marked = PendingControllerChanges();
+        if (marked.Count == 0) return;
+        _synchronizingControllerUi = true;
+        foreach (var change in marked) change.Value.Toggle.IsChecked = _controllerStatuses[change.Key].Enabled;
+        _synchronizingControllerUi = false;
+        UpdateControllerSummary();
+    }
+
     private Task? _controllerRefresh;
 
     /// <summary>
-    /// Relê do Windows o estado das otimizações e sincroniza os interruptores com ele.
-    /// Chamadas simultâneas compartilham a mesma leitura, para que quem espera por ela
-    /// (como o atalho da tela inicial) só continue depois que a tela estiver sincronizada.
+    /// Relê do Windows o estado das otimizações e leva os interruptores a ele, menos os que a
+    /// pessoa marcou e ainda não aplicou. Chamadas simultâneas compartilham a mesma leitura, para
+    /// que quem espera por ela (como o atalho da tela inicial) só continue depois que a tela
+    /// estiver sincronizada.
     /// </summary>
     private Task RefreshOptimizationControllerStateAsync() =>
         _controllerRefresh is { IsCompleted: false } running ? running : _controllerRefresh = ReadOptimizationControllerStateAsync();
@@ -245,22 +263,28 @@ public partial class MainWindow
         try
         {
             var statuses = await _optimizationController.GetAllOptimizationStatusAsync();
+            var known = _controllerStatuses;
             _controllerStatuses = statuses.ToDictionary(status => status.OptionKey, StringComparer.OrdinalIgnoreCase);
             _synchronizingControllerUi = true;
             foreach (var pair in _controllerControls)
             {
                 // A linha que está sendo gravada fica com quem a grava: o fim da gravação mostra o que o Windows respondeu.
                 if (_controllerApplying.Contains(pair.Key) || !_controllerStatuses.TryGetValue(pair.Key, out var status)) continue;
+                var toggle = pair.Value.Toggle;
                 var shown = status.Available && !_unavailableOptimizationOptions.Contains(pair.Key);
                 if (_controllerRows.TryGetValue(pair.Key, out var row)) row.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
                 if (!shown)
                 {
-                    // Uma linha escondida não pode entrar num perfil nem num lote.
-                    pair.Value.Toggle.IsEnabled = false;
+                    // Uma linha escondida não entra num perfil nem num lote, e o interruptor dela acompanha o Windows.
+                    toggle.IsEnabled = false;
+                    toggle.IsChecked = status.Enabled;
                     continue;
                 }
-                pair.Value.Toggle.IsChecked = status.Enabled;
-                SyncControllerToggle(pair.Key, pair.Value.Toggle, status);
+                // A leitura só move o interruptor que mostrava o Windows. O que a pessoa marcou e ainda
+                // não aplicou fica como ela deixou, mesmo marcado com a leitura a caminho.
+                var marked = known.TryGetValue(pair.Key, out var previous) && toggle.IsChecked == true != previous.Enabled;
+                if (!marked) toggle.IsChecked = status.Enabled;
+                SyncControllerToggle(pair.Key, toggle, status);
             }
             _synchronizingControllerUi = false;
             UpdateControllerSummary();
