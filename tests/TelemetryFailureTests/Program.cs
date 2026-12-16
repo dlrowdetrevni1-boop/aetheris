@@ -13,6 +13,7 @@ Check("CPU acima de 100% é limitada",()=>{using var s=new SystemTelemetryServic
 Check("PDH: o curinga no fim do nome pega um processo aberto depois da consulta",()=>{
     using var counter=PdhWildcardCounter.Open(@"\Process(*ing)\ID Process",out var status)??throw new InvalidOperationException($"o Windows recusou a consulta (0x{status:X8})");
     var before=counter.Collect(out status)??throw new InvalidOperationException($"a primeira coleta falhou (0x{status:X8})");
+    Console.WriteLine($"  Antes do ping: {before.Count} processo(s) terminados em \"ing\" (0x{status:X8}).");
     Assert(before.All(x=>!x.Instance.Equals("ping",StringComparison.OrdinalIgnoreCase)),"já havia um ping aberto, e o teste não provaria nada");
     using var ping=Process.Start(new ProcessStartInfo("ping","-n 30 127.0.0.1"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})??throw new InvalidOperationException("o ping não abriu");
     try{
@@ -27,6 +28,30 @@ Check("PDH: o curinga no fim do nome pega um processo aberto depois da consulta"
         Console.WriteLine($"  O ping {ping.Id} apareceu na consulta aberta antes dele.");
     }finally{try{ping.Kill();}catch{}}
 });
+// Num contador de taxa, como o da placa de vídeo, a instância nova não tem valor na primeira coleta em
+// que aparece. As outras precisam continuar com valor nessa coleta, senão a tela piscaria n/d a cada
+// programa que começa a usar a placa; na coleta seguinte, a nova também tem valor.
+Check("PDH: num contador de taxa, um processo novo não tira o valor dos outros",()=>{
+    using var counter=PdhWildcardCounter.Open(@"\Process(*)\% Processor Time",out var status)??throw new InvalidOperationException($"o Windows recusou a consulta (0x{status:X8})");
+    var first=counter.Collect(out status)??throw new InvalidOperationException($"a primeira coleta falhou (0x{status:X8})");
+    Console.WriteLine($"  Primeira coleta: {first.Count} instância(s), {first.Count(x=>x.Value is not null)} com valor (0x{status:X8}).");
+    Thread.Sleep(300);
+    var baseline=counter.Collect(out status)??throw new InvalidOperationException($"a segunda coleta falhou (0x{status:X8})");
+    Assert(baseline.Any(x=>x.Value is not null),"a segunda coleta não trouxe valor nenhum");
+    Assert(baseline.All(x=>!x.Instance.Equals("ping",StringComparison.OrdinalIgnoreCase)),"já havia um ping aberto, e o teste não provaria nada");
+    using var ping=Process.Start(new ProcessStartInfo("ping","-n 30 127.0.0.1"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})??throw new InvalidOperationException("o ping não abriu");
+    try{
+        Thread.Sleep(300);
+        var withNew=counter.Collect(out status)??throw new InvalidOperationException($"a coleta com o processo novo falhou (0x{status:X8})");
+        var newItem=withNew.Where(x=>x.Instance.Equals("ping",StringComparison.OrdinalIgnoreCase)).ToList();
+        var valued=withNew.Count(x=>x.Value is not null);
+        Console.WriteLine($"  Coleta com o ping novo: {withNew.Count} instância(s), {valued} com valor; ping {(newItem.Count==0?"ausente":newItem[0].Value is null?"sem valor ainda":"já com valor")} (0x{status:X8}).");
+        Assert(valued>0,"o processo novo deixou a coleta inteira sem valor");
+        Thread.Sleep(300);
+        var next=counter.Collect(out status)??throw new InvalidOperationException($"a coleta seguinte falhou (0x{status:X8})");
+        Assert(next.Any(x=>x.Instance.Equals("ping",StringComparison.OrdinalIgnoreCase)&&x.Value is not null),"o ping continua sem valor na coleta seguinte");
+    }finally{try{ping.Kill();}catch{}}
+});
 // A leitura da tela inicial ao lado de uma consulta de controle aberta um pouco antes e coletada um pouco
 // depois. Um motor com valor na segunda coleta de controle existia nas duas coletas do Aetheris também.
 Check("Placa de vídeo: leitura por uma consulta só, com o que o Windows mostra",()=>{
@@ -38,7 +63,7 @@ Check("Placa de vídeo: leitura por uma consulta só, com o que o Windows mostra
     Thread.Sleep(1100);
     var second=service.Read(null);
     var after=engines.Collect(out var afterStatus);
-    static string Describe(IReadOnlyList<PdhInstanceValue>? list,uint code)=>list is null?$"falhou (0x{code:X8})":$"{list.Count} motor(es), {list.Count(x=>x.Value is not null)} com valor";
+    static string Describe(IReadOnlyList<PdhInstanceValue>? list,uint code)=>list is null?$"falhou (0x{code:X8})":$"{list.Count} motor(es), {list.Count(x=>x.Value is not null)} com valor (0x{code:X8})";
     Console.WriteLine($"  Controle: primeira coleta {Describe(before,beforeStatus)}; segunda {Describe(after,afterStatus)}. Aetheris: {(first.GpuUsageAvailable?$"{first.GpuUsage:0.#}%":"n/d")}, depois {(second.GpuUsageAvailable?$"{second.GpuUsage:0.#}%":"n/d")}.");
     Assert(!first.GpuUsageAvailable,"a primeira leitura ainda não tem taxa e não pode mostrar um número");
     if(second.GpuUsageAvailable)Assert(second.GpuUsage is >=0 and <=100,$"uso fora de 0 a 100: {second.GpuUsage}");
